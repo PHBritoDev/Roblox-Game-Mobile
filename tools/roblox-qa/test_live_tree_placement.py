@@ -1,35 +1,28 @@
-"""Ensure real package loading path is distinct from bundled fixtures."""
-import unittest
+"""Verify the runtime and QA no longer activate premium tree packages."""
 from pathlib import Path
+import unittest
 
-ROOT=Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[2]
 
 
 class LiveTreePlacementTests(unittest.TestCase):
-    def test_real_mode_never_injects_fixtures_or_forced_failures(self):
-        source=(ROOT/"tools/roblox-qa/snapshot_scene.py").read_text(encoding="utf-8")
-        self.assertIn('parser.add_argument("--live-insertservice"',source)
-        self.assertIn('if args.live_insertservice and (args.without_assets or args.integration_failure)',source)
-        self.assertIn('fixture = ""  # Premium forest fixture removed with the runtime packages.',source)
+    def test_generator_has_no_external_asset_calls_or_ids(self):
+        generator = (ROOT / "src/server/DreamcoreWorld.server.luau").read_text(encoding="utf-8")
+        self.assertNotIn("InsertService:LoadAsset", generator)
+        self.assertNotIn("6933438443", generator)
+        self.assertNotIn("6432306802", generator)
 
-    def test_validates_real_asset_installation(self):
-        source=(ROOT/"tools/roblox-qa/snapshot_scene.py").read_text(encoding="utf-8")
-        self.assertIn('assets.get("source") == "InsertService"',source)
-        self.assertIn('assets.get("syntyLoad") is True',source)
-        self.assertIn('assets.get("forestLoad") is True',source)
-        self.assertIn('meta["forestModels"] >= 5',source)
-        self.assertIn('"minimum_forest_models_5"',source)
-        self.assertIn('"failedChecks"',source)
-        self.assertIn('live_insertservice_checks.json',source)
-        self.assertIn('if diagnostic["failedChecks"]:',source)
-        self.assertIn('out /= "live-insertservice"',source)
+    def test_snapshot_does_not_inject_premium_fixtures(self):
+        snapshot = (ROOT / "tools/roblox-qa/snapshot_scene.py").read_text(encoding="utf-8")
+        self.assertIn('fixture = ""  # Premium forest fixture removed with the runtime packages.', snapshot)
+        self.assertIn('scene["meta"]["bakedEquivalentFixture"] = False', snapshot)
 
-    def test_does_not_modify_game_generator(self):
-        generator=(ROOT/"src/server/DreamcoreWorld.server.luau").read_text(encoding="utf-8")
-        self.assertNotIn("InsertService:LoadAsset",generator)
-        self.assertNotIn("6933438443",generator)
-        self.assertNotIn("6432306802",generator)
+    def test_runtime_validation_workflow_does_not_probe_external_assets(self):
+        workflow = (ROOT / ".github/workflows/validar-arvores-runtime.yml").read_text(encoding="utf-8")
+        self.assertIn("verify_mobile_premium.py", workflow)
+        self.assertNotIn("--live-insertservice", workflow)
+        self.assertNotIn("snapshot_scene.py", workflow)
 
 
-if __name__=="__main__":
+if __name__ == "__main__":
     unittest.main()
