@@ -8,12 +8,12 @@ SOURCE = (Path(__file__).resolve().parents[2] / "src/server/DreamcoreWorld.serve
 
 class FireflyMoodBudgetTests(unittest.TestCase):
     def test_moods_within_mobile_budget(self):
-        rates = [int(x) for x in re.findall(r"fireflyRate=(\d+)", SOURCE)]
-        self.assertEqual(rates, [2, 6, 8, 1])
+        rates = [int(x) for x in re.findall(r"fireflyRate\s*=\s*(\d+)", SOURCE)]
+        self.assertEqual(rates, [1, 1, 3, 6, 8])
         self.assertLessEqual(max(rates), 8)
 
     def test_mood_is_applied_and_interpolated(self):
-        self.assertIn("emitter.Rate=mood.fireflyRate", SOURCE)
+        self.assertIn("emitter.Rate = mood.fireflyRate", SOURCE)
         self.assertIn(
             "emitter.Rate=start.fireflyRate+(target.fireflyRate-start.fireflyRate)*smooth",
             SOURCE,

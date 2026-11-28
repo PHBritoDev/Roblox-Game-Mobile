@@ -98,6 +98,24 @@ class NavigationRegressionTests(unittest.TestCase):
         self.assertTrue(any("intentionally disabled" in warning.lower()
                             for warning in report["assetWarnings"]))
 
+    def test_authored_sakura_forest_passes_without_pack_warnings(self):
+        scene = flat_scene()
+        scene["meta"].update(worldVersion=35, generationComplete=True, forestModels=0, forestUndergrowthModels=0)
+        scene["assets"] = {
+            "source": "AuthoredSakura",
+            "treePolicy": "Authored Sakura Forest",
+            "reserved": 135,
+            "fulfilled": 135,
+            "foliageBalls": 0,
+            "emptyMeshIds": 0,
+            "undergrowthStatus": "Placed",
+            "undergrowthFailures": 0,
+            "undergrowthFirstError": "",
+        }
+        report = evaluate(scene)
+        self.assertTrue(report["pass"])
+        self.assertEqual(report["assetWarnings"], [])
+
     def test_hole_fails_even_with_many_premium_meshes(self):
         self.scene["navigation"]["routes"][0]["samples"][20]["supported"] = False
         self.assertFalse(evaluate(self.scene)["pass"])

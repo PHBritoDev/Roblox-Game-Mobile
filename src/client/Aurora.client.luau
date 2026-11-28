@@ -1,5 +1,6 @@
--- Cortinas de aurora originais para noites da Floresta das Memorias.
--- Beam leve, sem texturas/sons de terceiros, sem fisica ou replicaçao por frame.
+-- Cortinas de aurora originais para noites da Floresta Sakura das Memorias.
+-- Beam leve, sem texturas/sons de terceiros, sem fisica ou replicacao por frame.
+-- Inclui resposta sutil de reflexo na agua e luz ambiente modulada pela abertura da copa.
 -- A aparencia final precisa de captura REAL em cliente Roblox; proxy Blender nao cobre Beams.
 local Players=game:GetService("Players")
 local RunService=game:GetService("RunService")
@@ -14,17 +15,19 @@ local folder=Instance.new("Folder")
 folder.Name="DreamcoreLocalAurora"
 folder.Parent=Workspace
 
-local UPDATE_INTERVAL=0.15 -- maximo 7 Hz, so para VFX
-local MAX_BANDS=4
+local UPDATE_INTERVAL=0.12 -- ~8 Hz, suave e leve no Android
+local MAX_BANDS=6
 local elapsed=0
 local clock=0
 local anchorCenter=nil
 
 local palette={
- Color3.fromRGB(84,182,181),
- Color3.fromRGB(122,137,214),
- Color3.fromRGB(165,99,215),
- Color3.fromRGB(98,175,162),
+ Color3.fromRGB(145,84,218),  -- roxo profundo
+ Color3.fromRGB(186,98,232),  -- violeta luminoso
+ Color3.fromRGB(224,104,196), -- magenta suave
+ Color3.fromRGB(108,136,226), -- azul crepuscular
+ Color3.fromRGB(92,188,186),  -- toque turquesa sutil
+ Color3.fromRGB(168,108,224), -- lavanda atmosferica
 }
 
 local function anchor(name)
@@ -52,12 +55,12 @@ local function createBand(index)
  beam.Attachment1=rightAttach
  beam.FaceCamera=true
  beam.Segments=28
- beam.Width0=26+index*6
- beam.Width1=23+index*5
- beam.LightEmission=0.48
+ beam.Width0=30+index*6
+ beam.Width1=26+index*5
+ beam.LightEmission=0.62
  beam.LightInfluence=0
- beam.CurveSize0=48
- beam.CurveSize1=-46
+ beam.CurveSize0=54
+ beam.CurveSize1=-50
  beam.Enabled=false
  local color=palette[index]
  local blend=palette[(index%#palette)+1]
@@ -67,12 +70,69 @@ local function createBand(index)
   ColorSequenceKeypoint.new(1,color)
  })
  beam.Parent=left
- return {left=left,right=right,beam=beam,index=index,phase=index*1.84}
+ return {left=left,right=right,beam=beam,index=index,phase=index*1.47}
 end
 
 local bands={}
 for index=1,MAX_BANDS do
  bands[index]=createBand(index)
+end
+
+-- Reflexos lentos na superficie do Lago do Reflexo e da travessia do rio.
+local function createWaterShimmer(name,centerPos,span)
+ local left,leftAttach=anchor(name.." A")
+ local right,rightAttach=anchor(name.." B")
+ left.CFrame=CFrame.new(centerPos+Vector3.new(-span,0,-span*0.35))
+ right.CFrame=CFrame.new(centerPos+Vector3.new(span,0,span*0.35))
+ local beam=Instance.new("Beam")
+ beam.Name=name
+ beam.Attachment0=leftAttach
+ beam.Attachment1=rightAttach
+ beam.FaceCamera=false
+ beam.Segments=10
+ beam.Width0=10
+ beam.Width1=10
+ beam.LightEmission=0.45
+ beam.LightInfluence=0
+ beam.CurveSize0=8
+ beam.CurveSize1=-8
+ beam.Enabled=false
+ beam.Color=ColorSequence.new({
+  ColorSequenceKeypoint.new(0,palette[1]),
+  ColorSequenceKeypoint.new(0.5,palette[3]),
+  ColorSequenceKeypoint.new(1,palette[4]),
+ })
+ beam.Parent=left
+ return beam
+end
+
+local lakeShimmer=createWaterShimmer("Reflexo Aurora Lago",Vector3.new(-84,-1.88,-151),13)
+local riverShimmer=createWaterShimmer("Reflexo Aurora Rio",Vector3.new(132,-1.88,-89),12)
+
+-- Luz difusa sutil local modulada pela abertura de copa (sem criar dezenas de luzes).
+local skyFillAnchor=anchor("AuroraSkyFill")
+local skyFillLight=Instance.new("PointLight")
+skyFillLight.Name="LuzBorealAmbiente"
+skyFillLight.Color=Color3.fromRGB(168,116,228)
+skyFillLight.Range=46
+skyFillLight.Brightness=0
+skyFillLight.Shadows=false
+skyFillLight.Enabled=false
+skyFillLight.Parent=skyFillAnchor
+
+local skyCheckParams=RaycastParams.new()
+skyCheckParams.FilterType=Enum.RaycastFilterType.Include
+
+local lastSkySample=-10
+local openSkyFactor=1.0
+local wasAuroraActive=false
+
+local function sampleOpenSky(origin)
+ local generated=Workspace:FindFirstChild("DreamcoreGenerated")
+ if not generated then return 1.0 end
+ skyCheckParams.FilterDescendantsInstances={generated}
+ local hit=Workspace:Raycast(origin+Vector3.new(0,2.5,0),Vector3.new(0,85,0),skyCheckParams)
+ return if hit then 0.35 else 1.0
 end
 
 local function nightVisibility()
@@ -89,23 +149,47 @@ local function updateAurora(dt)
  local factor=nightVisibility()
  if ReplicatedStorage:GetAttribute("ForestState")~="Ready" or not root or factor<0.02 then
   for _,band in bands do band.beam.Enabled=false end
+  lakeShimmer.Enabled=false
+  riverShimmer.Enabled=false
+  skyFillLight.Enabled=false
+  if wasAuroraActive then
+   wasAuroraActive=false
+   localPlayer:SetAttribute("AuroraOpenSkyFactor",0)
+  end
   return
  end
- if not anchorCenter or (anchorCenter-root.Position).Magnitude>175 then
+ wasAuroraActive=true
+ if clock-lastSkySample>=0.75 then
+  lastSkySample=clock
+  openSkyFactor=openSkyFactor+(sampleOpenSky(root.Position)-openSkyFactor)*0.45
+  localPlayer:SetAttribute("AuroraOpenSkyFactor",math.floor(openSkyFactor*100+0.5)/100)
+ end
+ if not anchorCenter or (anchorCenter-root.Position).Magnitude>190 then
   anchorCenter=root.Position
  end
+ local activeColorIndex=math.floor(clock*0.07)%#palette+1
+ local cMain=palette[activeColorIndex]
+ local cNext=palette[(activeColorIndex%#palette)+1]
+ local cBlend=cMain:Lerp(cNext,(clock*0.07)%1)
+
  for _,band in bands do
   local i=band.index
-  local drift=math.sin(clock*0.10+band.phase)*18
-  local wave=math.sin(clock*0.14+band.phase)*11
-  local z=-165-i*26
-  local height=218+i*18
-  band.left.CFrame=CFrame.new(anchorCenter+Vector3.new(-300+drift,height+wave,z))
-  band.right.CFrame=CFrame.new(anchorCenter+Vector3.new(300+drift,height-wave,z))
-  band.beam.CurveSize0=36+math.sin(clock*0.08+band.phase)*23
-  band.beam.CurveSize1=-40+math.cos(clock*0.09+band.phase)*19
-  local strength=(0.14+math.sin(clock*0.11+band.phase)*0.025)*factor
-  -- Bordas invisiveis e miolo suave evitam uma faixa neon opaca.
+  local drift=math.sin(clock*0.085+band.phase)*22
+  local wave=math.sin(clock*0.125+band.phase)*13
+  local z=-180-i*28
+  local height=210+i*18
+  band.left.CFrame=CFrame.new(anchorCenter+Vector3.new(-330+drift,height+wave,z))
+  band.right.CFrame=CFrame.new(anchorCenter+Vector3.new(330+drift,height-wave,z))
+  band.beam.CurveSize0=42+math.sin(clock*0.075+band.phase)*26
+  band.beam.CurveSize1=-44+math.cos(clock*0.085+band.phase)*22
+  local c0=palette[i]:Lerp(cBlend,0.35)
+  local c1=palette[(i%#palette)+1]:Lerp(cNext,0.35)
+  band.beam.Color=ColorSequence.new({
+   ColorSequenceKeypoint.new(0,c0),
+   ColorSequenceKeypoint.new(0.5,c1),
+   ColorSequenceKeypoint.new(1,c0),
+  })
+  local strength=(0.17+math.sin(clock*0.105+band.phase)*0.03)*factor
   local middle=1-strength
   band.beam.Transparency=NumberSequence.new({
    NumberSequenceKeypoint.new(0,1),
@@ -115,10 +199,37 @@ local function updateAurora(dt)
    NumberSequenceKeypoint.new(0.86,1-strength*0.42),
    NumberSequenceKeypoint.new(1,1)
   })
-  band.beam.Width0=25+i*6+math.sin(clock*0.17+band.phase)*4
-  band.beam.Width1=22+i*5+math.cos(clock*0.16+band.phase)*4
+  band.beam.Width0=28+i*6+math.sin(clock*0.15+band.phase)*5
+  band.beam.Width1=24+i*5+math.cos(clock*0.14+band.phase)*5
   band.beam.Enabled=true
  end
+
+ -- Reflexos suaves na agua sincronizados com a aurora
+ local waterPulse=0.11+math.sin(clock*0.28)*0.025
+ local waterAlpha=1-(waterPulse*factor)
+ local shimmerSeq=NumberSequence.new({
+  NumberSequenceKeypoint.new(0,1),
+  NumberSequenceKeypoint.new(0.25,waterAlpha),
+  NumberSequenceKeypoint.new(0.5,math.clamp(waterAlpha-0.04,0.72,1)),
+  NumberSequenceKeypoint.new(0.75,waterAlpha),
+  NumberSequenceKeypoint.new(1,1),
+ })
+ local shimmerColor=ColorSequence.new({
+  ColorSequenceKeypoint.new(0,cMain),
+  ColorSequenceKeypoint.new(0.5,cBlend),
+  ColorSequenceKeypoint.new(1,cNext),
+ })
+ for _,shimmer in {lakeShimmer,riverShimmer} do
+  shimmer.Color=shimmerColor
+  shimmer.Transparency=shimmerSeq
+  shimmer.Enabled=true
+ end
+
+ -- Contribuicao sutil de luz violeta/magenta em areas abertas sob o ceu
+ skyFillAnchor.CFrame=CFrame.new(root.Position+Vector3.new(0,15,0))
+ skyFillLight.Color=cBlend:Lerp(Color3.fromRGB(168,116,228),0.4)
+ skyFillLight.Brightness=0.28*factor*openSkyFactor
+ skyFillLight.Enabled=skyFillLight.Brightness>0.02
 end
 
 local connection=RunService.Heartbeat:Connect(function(dt)

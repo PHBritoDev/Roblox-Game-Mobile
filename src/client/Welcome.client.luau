@@ -28,27 +28,28 @@ local function label(name,y,height,size,content)
  t.Parent=gui
  return t
 end
-local title=label("WorldTitle",0.095,0.07,28,"FLORESTA DAS MEMÓRIAS")
+local title=label("WorldTitle",0.095,0.07,28,"FLORESTA SAKURA")
 title.Font=Enum.Font.GothamBold
-local subtitle=label("WorldSubtitle",0.167,0.06,15,"Mundo I  ·  Onde a luz recorda")
-local hint=label("WorldHint",0.835,0.05,14,"Siga a trilha até a árvore ancestral")
+local subtitle=label("WorldSubtitle",0.167,0.06,15,"Mundo I  ·  Santuário das Pétalas")
+local hint=label("WorldHint",0.835,0.05,14,"Siga a trilha até a Grande Sakura das Memórias")
 -- V30: nao declarar falha apenas porque assets/terrain ainda estao gerando.
 -- O cliente observa explicitamente Ready/Failed e apresenta estado de progresso.
-hint.Text="Preparando a floresta…"
+hint.Text="Preparando a floresta Sakura…"
 hint.TextTransparency=0
 -- Mensagens de progresso reais, derivadas da etapa replicada pelo servidor.
 -- Evita mostrar "gerando solo" durante downloads ou finalizacao no Android.
 local stageHints={
- Starting="Iniciando a floresta…",
- ClearingTerrain="Preparando o terreno…",
- BuildingGround="Modelando o chão e as trilhas…",
- WritingTerrain="Aplicando materiais ao terreno…",
- PlantingForest="Plantando a floresta…",
+ Starting="Iniciando a floresta Sakura…",
+ ClearingTerrain="Preparando o vale e as colinas…",
+ BuildingGround="Modelando o relevo, rio e trilhas…",
+ WritingTerrain="Aplicando solo, musgo e águas…",
+ PlantingForest="Cultivando as Sakuras e o sub-bosque…",
+ BuildingLandmarks="Erguendo o Torii, ponte e santuários…",
  LoadingSynty="Posicionando detalhes da floresta…",
  LoadingForestPack="Preparando árvores e vegetação…",
  ConfiguringLighting="Ajustando a luz da floresta…",
  Finalizing="Finalizando caminhos e colisões…",
- Ready="Siga a trilha até a árvore ancestral",
+ Ready="Siga a trilha até a Grande Sakura das Memórias",
 }
 local function progressHint()
  local stage=tostring(ReplicatedStorage:GetAttribute("ForestStage") or "Starting")
@@ -66,7 +67,7 @@ while state~="Ready" and state~="Failed" and time()<deadline do
  end
 end
 if state=="Ready" then
- hint.Text="Siga a trilha até a árvore ancestral"
+ hint.Text="Siga a trilha até a Grande Sakura das Memórias"
  -- Streaming pode falhar por rede; nao transformar isto em erro de geracao.
  task.spawn(function()
   -- Streaming deve seguir a posicao atual do jogador, nao o spawn fixo:
@@ -116,7 +117,7 @@ else
  task.spawn(function()
   while gui.Parent do
    local current=ReplicatedStorage:GetAttribute("ForestState")
-   if current=="Ready" then hint.Text="Siga a trilha até a árvore ancestral"; break end
+   if current=="Ready" then hint.Text="Siga a trilha até a Grande Sakura das Memórias"; break end
    if current=="Generating" then hint.Text=progressHint() end
    if current=="Failed" then hint.Text="Não foi possível criar a floresta. Tente outro servidor."; break end
    task.wait(2)

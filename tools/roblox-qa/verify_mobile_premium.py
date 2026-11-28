@@ -17,9 +17,9 @@ def validate():
     source = (ROOT / "src/server/DreamcoreWorld.server.luau").read_text(encoding="utf-8")
     assert "InsertService:LoadAsset" not in source, "Runtime still calls InsertService"
     assert all(asset_id not in source for asset_id in ASSET_IDS), "Premium asset ID remains in runtime"
-    assert 'SetAttribute("AssetSource","Disabled")' in source
-    assert "table.clear(forestTreeSites)" in source
-    print("Premium forest assets disabled: no ServerStorage injection or runtime InsertService calls.")
+    assert 'SetAttribute("AssetSource", "AuthoredSakura")' in source or 'SetAttribute("AssetSource","AuthoredSakura")' in source
+    assert 'SetAttribute("VisualTreePolicy", "Authored Sakura Forest")' in source or 'SetAttribute("VisualTreePolicy","Authored Sakura Forest")' in source
+    print("Authored Sakura forest verified: no ServerStorage injection or runtime InsertService calls.")
 
 
 def validate_built_premium(path):

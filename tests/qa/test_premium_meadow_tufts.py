@@ -1,4 +1,4 @@
-"""The former premium meadow layer stays disabled until new foliage is authored."""
+"""Authored Sakura undergrowth replaces retired external meadow templates."""
 from pathlib import Path
 import unittest
 
@@ -12,14 +12,14 @@ class PremiumMeadowTests(unittest.TestCase):
         self.assertNotIn("local meadowPremiumTufts=0", SRC)
         self.assertNotIn("local undergrowthTemplates={}", SRC)
 
-    def test_meadow_telemetry_is_explicitly_disabled(self):
-        self.assertIn('SetAttribute("ForestMeadowPremiumTufts",0)', SRC)
-        self.assertIn('SetAttribute("ForestUndergrowthModels",0)', SRC)
-        self.assertIn('SetAttribute("ForestUndergrowthLoadStatus","Disabled")', SRC)
+    def test_authored_meadow_telemetry_is_placed_and_zero_failures(self):
+        self.assertIn('world:SetAttribute("ForestUndergrowthModels", undergrowthCount)', SRC)
+        self.assertIn('world:SetAttribute("ForestUndergrowthLoadStatus", "Placed")', SRC)
+        self.assertIn('world:SetAttribute("ForestUndergrowthPlacementFailures", 0)', SRC)
 
-    def test_new_foliage_is_reserved_for_a_future_authored_pass(self):
-        self.assertIn("A nova vegetacao sera reconstruida", SRC)
-        self.assertIn('SetAttribute("VisualTreePolicy","Disabled pending new authored forest")', SRC)
+    def test_authored_sakura_policy_is_active(self):
+        self.assertIn('world:SetAttribute("AssetSource", "AuthoredSakura")', SRC)
+        self.assertIn('world:SetAttribute("VisualTreePolicy", "Authored Sakura Forest")', SRC)
 
 
 if __name__ == "__main__":

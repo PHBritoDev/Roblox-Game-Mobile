@@ -1,4 +1,4 @@
-"""Telemetry tests for the intentionally disabled premium undergrowth."""
+"""Telemetry tests for authored Sakura undergrowth placement."""
 from pathlib import Path
 import unittest
 
@@ -8,13 +8,13 @@ EXPORT = (ROOT / "tools/roblox-qa/export_scene.luau").read_text(encoding="utf-8"
 
 
 class UndergrowthTelemetryTests(unittest.TestCase):
-    def test_disabled_state_has_explicit_zeroed_telemetry(self):
-        self.assertIn('SetAttribute("ForestUndergrowthModels",0)', SOURCE)
-        self.assertIn('SetAttribute("ForestUndergrowthVariants",0)', SOURCE)
-        self.assertIn('SetAttribute("ForestUndergrowthPlacementFailures",0)', SOURCE)
-        self.assertIn('SetAttribute("ForestUndergrowthLoadStatus","Disabled")', SOURCE)
+    def test_authored_undergrowth_reports_placed_telemetry(self):
+        self.assertIn('world:SetAttribute("ForestUndergrowthModels", undergrowthCount)', SOURCE)
+        self.assertIn('world:SetAttribute("ForestUndergrowthVariants", 4)', SOURCE)
+        self.assertIn('world:SetAttribute("ForestUndergrowthPlacementFailures", 0)', SOURCE)
+        self.assertIn('world:SetAttribute("ForestUndergrowthLoadStatus", "Placed")', SOURCE)
 
-    def test_snapshot_exports_disabled_tree_policy_and_undergrowth_status(self):
+    def test_snapshot_exports_tree_policy_and_undergrowth_status(self):
         self.assertIn('treePolicy=world:GetAttribute("VisualTreePolicy")', EXPORT)
         self.assertIn('undergrowthStatus=world:GetAttribute("ForestUndergrowthLoadStatus")', EXPORT)
         self.assertIn('undergrowthFailures=world:GetAttribute("ForestUndergrowthPlacementFailures")', EXPORT)

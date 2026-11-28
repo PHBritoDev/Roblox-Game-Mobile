@@ -1,4 +1,5 @@
 import json
+import re
 import unittest
 from pathlib import Path
 
@@ -19,26 +20,23 @@ class BundledAssetTests(unittest.TestCase):
         self.assertNotIn("InsertService:LoadAsset", source)
         self.assertNotIn("6933438443", source)
         self.assertNotIn("6432306802", source)
-        self.assertIn('SetAttribute("AssetSource","Disabled")', source)
-        self.assertIn('SetAttribute("ForestUndergrowthLoadStatus","Disabled")', source)
+        self.assertIn('SetAttribute("AssetSource", "AuthoredSakura")', source)
+        self.assertIn('SetAttribute("ForestUndergrowthLoadStatus", "Placed")', source)
 
-    def test_legacy_tree_population_is_disabled_until_rebuilt(self):
+    def test_authored_sakura_forest_policy_active(self):
         source = (ROOT / "src/server/DreamcoreWorld.server.luau").read_text(encoding="utf-8")
-        self.assertIn("table.clear(meshTreeSites)", source)
-        self.assertIn("table.clear(forestTreeSites)", source)
+        self.assertIn('SetAttribute("VisualTreePolicy", "Authored Sakura Forest")', source)
         self.assertNotIn("branchTree(site.x,site.z,site.s,props)", source)
         self.assertNotIn("local hero=branchTree(", source)
-        self.assertIn('SetAttribute("VisualTreePolicy","Disabled pending new authored forest")', source)
 
     def test_android_loading_reports_each_server_stage(self):
         server = (ROOT / "src/server/DreamcoreWorld.server.luau").read_text(encoding="utf-8")
         client = (ROOT / "src/client/Welcome.client.luau").read_text(encoding="utf-8")
-        import re
         stages = set(re.findall(r'stage\("([^"]+)"\)', server))
         hints = set(re.findall(r'^ ([A-Za-z]+)="', client, re.M))
-        self.assertFalse(stages - hints, f"Stages missing from Android UI: {stages-hints}")
+        self.assertFalse(stages - hints, f"Stages missing from Android UI: {stages - hints}")
         self.assertIn('hint.Text=if state=="Generating" then progressHint()', client)
-        self.assertIn("local spawn=initialSpawn", server)
+        self.assertIn("local spawn = initialSpawn", server)
 
     def test_android_mesh_preload_is_local_and_bounded(self):
         client = (ROOT / "src/client/Welcome.client.luau").read_text(encoding="utf-8")
@@ -54,16 +52,23 @@ class BundledAssetTests(unittest.TestCase):
         self.assertIn("while gui.Parent do", client)
         self.assertIn("task.wait(10)", client)
 
-    def test_scene_quality_checker_still_rejects_broken_snapshots(self):
+    def test_scene_quality_checker_validates_authored_sakura_snapshot(self):
         scene = flat_scene()
-        scene["meta"].update(worldVersion=34, generationComplete=True)
-        scene["assets"] = {"source": "Disabled", "treePolicy": "Disabled pending new authored forest",
-                           "reserved": 0, "fulfilled": 0, "foliageBalls": 0, "emptyMeshIds": 0,
-                           "undergrowthStatus": "Disabled", "undergrowthFailures": 0,
-                           "undergrowthFirstError": ""}
-        self.assertTrue(evaluate(scene)["pass"])
-        self.assertTrue(any("intentionally disabled" in warning.lower()
-                            for warning in evaluate(scene)["assetWarnings"]))
+        scene["meta"].update(worldVersion=35, generationComplete=True)
+        scene["assets"] = {
+            "source": "AuthoredSakura",
+            "treePolicy": "Authored Sakura Forest",
+            "reserved": 120,
+            "fulfilled": 120,
+            "foliageBalls": 0,
+            "emptyMeshIds": 0,
+            "undergrowthStatus": "Placed",
+            "undergrowthFailures": 0,
+            "undergrowthFirstError": "",
+        }
+        report = evaluate(scene)
+        self.assertTrue(report["pass"])
+        self.assertEqual(report["assetWarnings"], [])
 
 
 if __name__ == "__main__":

@@ -167,9 +167,15 @@ def evaluate(scene):
             errors.append("World not ready")
         tree_policy = assets.get("treePolicy")
         trees_intentionally_disabled = tree_policy == "Disabled pending new authored forest"
+        authored_sakura_forest = tree_policy == "Authored Sakura Forest"
         if trees_intentionally_disabled:
             if assets.get("reserved") != 0 or assets.get("fulfilled") != 0:
                 errors.append("Disabled tree policy still reports active tree sites")
+        elif authored_sakura_forest:
+            if assets.get("source") != "AuthoredSakura":
+                errors.append("Authored Sakura forest missing AuthoredSakura AssetSource")
+            if not assets or assets.get("reserved", 0) < 60 or assets.get("fulfilled") != assets.get("reserved"):
+                errors.append("Authored Sakura tree sites incomplete")
         elif not assets or assets.get("reserved",0)<1 or assets.get("fulfilled")!=assets.get("reserved"):
             errors.append("Reserved tree sites lost during asset integration")
         if assets.get("foliageBalls",0)>0 and not (
@@ -235,10 +241,11 @@ def evaluate(scene):
             "Organic emergency tree crowns used in asset-failure simulation; "
             "appearance NOT validated and must not replace premium trees"
         )
-    if meta.get("forestModels", 0) < 25:
-        asset_warnings.append("Forest Pack degraded/unavailable; fallback needs visual review")
-    if meta.get("forestUndergrowthModels", 0) < 12:
-        asset_warnings.append("Textured undergrowth degraded/unavailable")
+    if not (assets.get("treePolicy") == "Authored Sakura Forest"):
+        if meta.get("forestModels", 0) < 25:
+            asset_warnings.append("Forest Pack degraded/unavailable; fallback needs visual review")
+        if meta.get("forestUndergrowthModels", 0) < 12:
+            asset_warnings.append("Textured undergrowth degraded/unavailable")
     return {
         "kind": "engine_geometry_and_navigation_qa",
         "robloxScreenshot": False,

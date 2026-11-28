@@ -139,7 +139,8 @@ else:
         report["errors"].append("Landmark principal ausente: sem tronco hero mesh ou fallback.")
     if by_name.get("Nenufar de memoria", 0) < 3:
         report["warnings"].append("Lago do Reflexo possivelmente incompleto no snapshot.")
-    if by_name.get("Synty — Meshes/Pine_Tree_Pine_Large_01", 0) < 1:
+    asset_source = scene.get("assets", {}).get("source")
+    if asset_source != "AuthoredSakura" and by_name.get("Synty — Meshes/Pine_Tree_Pine_Large_01", 0) < 1:
         report["warnings"].append("Mesh Synty nao presente no snapshot; revisar acesso a InsertService.")
 
 report["warnings"].append("Blender reconstrói caixas para MeshParts e usa Terrain proxy; qualidade final requer gameplay real.")

@@ -1,4 +1,4 @@
-"""Regression tests: old premium and procedural trees stay out of the live map."""
+"""Regression tests: authored Sakura forest replaces disabled external packages."""
 from pathlib import Path
 import unittest
 
@@ -12,17 +12,15 @@ class PremiumTreeVisualTests(unittest.TestCase):
         self.assertNotIn("6933438443", SOURCE)
         self.assertNotIn("6432306802", SOURCE)
 
-    def test_old_tree_sites_and_hero_are_not_spawned(self):
-        self.assertIn("table.clear(meshTreeSites)", SOURCE)
-        self.assertIn("table.clear(forestTreeSites)", SOURCE)
+    def test_old_tree_builders_are_not_present(self):
         self.assertNotIn("branchTree(site.x,site.z,site.s,props)", SOURCE)
         self.assertNotIn("local hero=branchTree(", SOURCE)
 
-    def test_map_records_explicit_disabled_state(self):
-        self.assertIn('SetAttribute("AssetSource","Disabled")', SOURCE)
-        self.assertIn('SetAttribute("PremiumTreeSites",0)', SOURCE)
-        self.assertIn('SetAttribute("VisualTreePolicy","Disabled pending new authored forest")', SOURCE)
-        self.assertIn('SetAttribute("ForestState","Ready")', SOURCE)
+    def test_map_records_authored_sakura_state(self):
+        self.assertIn('world:SetAttribute("AssetSource", "AuthoredSakura")', SOURCE)
+        self.assertIn('world:SetAttribute("PremiumTreeSites", 0)', SOURCE)
+        self.assertIn('world:SetAttribute("VisualTreePolicy", "Authored Sakura Forest")', SOURCE)
+        self.assertIn('ReplicatedStorage:SetAttribute("ForestState","Ready")', SOURCE)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""Diagnostics for legacy tree placement are replaced by an explicit disabled state."""
+"""Diagnostics for authored Sakura forest placement without external asset loading."""
 from pathlib import Path
 import unittest
 
@@ -7,18 +7,16 @@ SOURCE = (ROOT / "src/server/DreamcoreWorld.server.luau").read_text(encoding="ut
 
 
 class ForestPlacementDiagnostics(unittest.TestCase):
-    def test_all_legacy_tree_sites_are_cleared(self):
-        self.assertIn("table.clear(meshTreeSites)", SOURCE)
-        self.assertIn("table.clear(forestTreeSites)", SOURCE)
-        self.assertIn("local reservedCount,fulfilledCount=0,0", SOURCE)
-        self.assertIn('SetAttribute("ReservedTreeSites",reservedCount)', SOURCE)
-        self.assertIn('SetAttribute("FulfilledTreeSites",fulfilledCount)', SOURCE)
+    def test_authored_tree_sites_are_reserved_and_fulfilled(self):
+        self.assertIn('world:SetAttribute("ReservedTreeSites", totalPlantedTrees)', SOURCE)
+        self.assertIn('world:SetAttribute("FulfilledTreeSites", totalPlantedTrees)', SOURCE)
+        self.assertIn('world:SetAttribute("AuthoredTreeCount", authoredTrees)', SOURCE)
 
     def test_legacy_tree_failure_fallback_is_not_called(self):
         self.assertNotIn("branchTree(site.x,site.z,site.s,props)", SOURCE)
         self.assertNotIn("local hero=branchTree(", SOURCE)
-        self.assertIn('SetAttribute("ForestMeshTrees",0)', SOURCE)
-        self.assertIn('SetAttribute("PremiumTreeSites",0)', SOURCE)
+        self.assertIn('world:SetAttribute("ForestMeshTrees", 0)', SOURCE)
+        self.assertIn('world:SetAttribute("PremiumTreeSites", 0)', SOURCE)
 
     def test_external_package_loading_is_absent(self):
         self.assertNotIn("InsertService:LoadAsset", SOURCE)

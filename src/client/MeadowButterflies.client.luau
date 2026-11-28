@@ -30,10 +30,10 @@ ray.FilterDescendantsInstances={Workspace.Terrain}
 ray.IgnoreWater=true
 
 local palette={
- Color3.fromRGB(241,205,144),
- Color3.fromRGB(204,167,222),
- Color3.fromRGB(165,204,191),
- Color3.fromRGB(243,182,174),
+ Color3.fromRGB(248,182,216),
+ Color3.fromRGB(204,167,232),
+ Color3.fromRGB(132,222,228),
+ Color3.fromRGB(255,215,176),
 }
 local function createPart(name,size,color,parent)
  local p=Instance.new("Part")
@@ -87,7 +87,7 @@ local function pathX(z)
  return math.sin((z+5)*0.027)*10+math.sin(z*0.059)*2.5
 end
 local function validGround(x,y,z)
- if x< -340 or x>340 or z< -480 or z>300 or y< -0.3 or y>MAX_ALTITUDE then return false end
+ if x< -460 or x>460 or z< -590 or z>390 or y< -0.3 or y>MAX_ALTITUDE then return false end
  if z>=-258 and z<=36 and math.abs(x-pathX(z))<13 then return false end
  if x>=pathX(-89)-7 and x<=184 and math.abs(z+89)<18 then return false end
  if x>=-74 and x<=pathX(-151)+8 and math.abs(z+151)<16 then return false end
