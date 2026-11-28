@@ -20,7 +20,8 @@ class SnapshotTimeoutRegressionTests(unittest.TestCase):
     def test_workflow_budget_can_cover_three_tasks(self):
         workflow = (ROOT / ".github/workflows/visual-proxy-roblox.yml").read_text(encoding="utf-8")
         self.assertIn("timeout-minutes: 35", workflow)
-        self.assertIn("python3 tools/roblox-qa/snapshot_scene.py --integration-failure", workflow)
+        self.assertIn("python3 tools/roblox-qa/snapshot_scene.py", workflow)
+        self.assertNotIn("--integration-failure", workflow)
 
 
 if __name__ == "__main__":
