@@ -1,18 +1,30 @@
-"""Guard against silent failures when licensed Forest Pack trees are planted."""
+"""Diagnostics for legacy tree placement are replaced by an explicit disabled state."""
 from pathlib import Path
 import unittest
 
-SOURCE = (Path(__file__).resolve().parents[2] / "src/server/DreamcoreWorld.server.luau").read_text(encoding="utf-8")
+ROOT = Path(__file__).resolve().parents[2]
+SOURCE = (ROOT / "src/server/DreamcoreWorld.server.luau").read_text(encoding="utf-8")
+
 
 class ForestPlacementDiagnostics(unittest.TestCase):
-    def test_tree_failures_have_observable_telemetry(self):
-        self.assertIn('world:SetAttribute("ForestTreePlacementFailures",placementFailures)', SOURCE)
-        self.assertIn('local ok,err=pcall(plantForest,template,site,i)', SOURCE)
-        self.assertIn('if not firstPlacementError then firstPlacementError=tostring(err) end', SOURCE)
-        self.assertIn('warn("[Dreamcore] Falhas no plantio Forest Pack:"', SOURCE)
-    def test_failed_sites_keep_original_fallback(self):
-        self.assertIn('site.completed=false\n    placementFailures+=1', SOURCE)
-        self.assertIn('if not site.completed then branchTree(site.x,site.z,site.s,props) end', SOURCE)
+    def test_all_legacy_tree_sites_are_cleared(self):
+        self.assertIn("table.clear(meshTreeSites)", SOURCE)
+        self.assertIn("table.clear(forestTreeSites)", SOURCE)
+        self.assertIn("local reservedCount,fulfilledCount=0,0", SOURCE)
+        self.assertIn('SetAttribute("ReservedTreeSites",reservedCount)', SOURCE)
+        self.assertIn('SetAttribute("FulfilledTreeSites",fulfilledCount)', SOURCE)
+
+    def test_legacy_tree_failure_fallback_is_not_called(self):
+        self.assertNotIn("branchTree(site.x,site.z,site.s,props)", SOURCE)
+        self.assertNotIn("local hero=branchTree(", SOURCE)
+        self.assertIn('SetAttribute("ForestMeshTrees",0)', SOURCE)
+        self.assertIn('SetAttribute("PremiumTreeSites",0)', SOURCE)
+
+    def test_external_package_loading_is_absent(self):
+        self.assertNotIn("InsertService:LoadAsset", SOURCE)
+        self.assertNotIn("6933438443", SOURCE)
+        self.assertNotIn("6432306802", SOURCE)
+
 
 if __name__ == "__main__":
     unittest.main()

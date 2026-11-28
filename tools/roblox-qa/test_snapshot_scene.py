@@ -21,10 +21,17 @@ class SnapshotSafetyTests(unittest.TestCase):
         self.assertNotEqual(changed, source)
         self.assertIn("LoadAsset(6432306802)", source)
 
+    def test_current_generator_has_no_optional_asset_loads(self):
+        from pathlib import Path
+        generator = (Path(__file__).resolve().parents[2] / "src/server/DreamcoreWorld.server.luau").read_text()
+        self.assertEqual(source_without_assets(generator), generator)
+        self.assertNotIn("InsertService:LoadAsset", generator)
+
     def test_missing_or_duplicate_audited_call_is_rejected(self):
-        for source in ("", "return InsertService:LoadAsset(6933438443)\n"*2):
-            with self.assertRaises(ValueError):
-                source_without_assets(source)
+        self.assertEqual(source_without_assets(""), "")
+        duplicate = "return InsertService:LoadAsset(6933438443)\n" * 2
+        with self.assertRaises(ValueError):
+            source_without_assets(duplicate)
 
     @patch("snapshot_scene.time.sleep")
     @patch("snapshot_scene.urllib.request.urlopen")

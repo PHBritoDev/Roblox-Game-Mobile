@@ -1,5 +1,11 @@
 # Regras dos agentes — Roblox Game Mobile
 
+## Estado temporário obrigatório — 28/11/2026
+- Os pacotes externos Synty Nature Pack e Forest Pack e as bibliotecas `ForestLibrary` foram removidos dos builds e desativados no runtime para investigar o carregamento infinito.
+- A geração antiga de árvores procedurais e a árvore heroica também está desativada. O mapa fica temporariamente sem árvores até a nova vegetação autoral ser projetada e implementada.
+- **Não reativar `InsertService:LoadAsset`, `ServerStorage/ForestLibrary`, nem a população antiga de árvores.** As bibliotecas binárias permanecem apenas arquivadas no repositório para recuperação, não devem entrar em nenhum Place.
+- Prioridade imediata: validar entrada no jogo sem bibliotecas; depois reconstruir árvores novas, leves e não genéricas.
+
 ## O que o criador exige
 - Dois desenvolvedores em parceria; melhorar o jogo de forma proativa, sem ficar pedindo testes manuais a cada alteração.
 - Floresta do Mundo 1: atmosfera nostálgica cinematográfica, sombras frias + sol quente, pôr do sol e noite estrelada, composição natural; referências gerais Genshin Impact e jogos de fantasia, **não copiar assets ou músicas**.
@@ -33,7 +39,7 @@
 `tools/roblox-qa/render_scene.py` reconstrói previsualização Blender, não captura o cliente Roblox.
 
 ## Audios e assets
-Assets Roblox Creator Store/royalty-free apenas com licença/autor identificado e após inspeção do conteúdo; evitar scripts arbitrários de terceiros. Synty Nature Pack @Roblox integrado com seleção limitada, testado em Open Cloud.
+Assets Roblox Creator Store/royalty-free apenas com licença/autor identificado e após inspeção do conteúdo; evitar scripts arbitrários de terceiros. Synty Nature Pack e Forest Pack estão temporariamente desativados e excluídos dos builds; não reativar até nova autorização do criador.
 Não inserir música qualquer. Só integrar áudio cuja licença e ID da Creator Store estejam verificados. Som espacial por área, mix suave e silêncio significativo onde necessário.
 
 ## Segurança e honestidade

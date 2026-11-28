@@ -1,3 +1,5 @@
+> **STATUS 28/11/2026:** este documento descreve a integração histórica. Synty Nature Pack, Forest Pack e `ForestLibrary` foram removidos dos builds e desativados no runtime devido a regressões de carregamento. Os arquivos binários permanecem arquivados no GitHub para recuperação, mas não devem ser inseridos no jogo.
+
 ## Evolução: Floresta das Memórias V12 — modelos de alto detalhamento
 
 - **Forest Pack** por **@Roblox**, ID `6432306802` — <https://create.roblox.com/store/asset/6432306802/Forest-Pack>.

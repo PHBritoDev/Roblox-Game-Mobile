@@ -165,7 +165,12 @@ def evaluate(scene):
     if version >= 33:
         if not meta.get("generationComplete"):
             errors.append("World not ready")
-        if not assets or assets.get("reserved",0)<1 or assets.get("fulfilled")!=assets.get("reserved"):
+        tree_policy = assets.get("treePolicy")
+        trees_intentionally_disabled = tree_policy == "Disabled pending new authored forest"
+        if trees_intentionally_disabled:
+            if assets.get("reserved") != 0 or assets.get("fulfilled") != 0:
+                errors.append("Disabled tree policy still reports active tree sites")
+        elif not assets or assets.get("reserved",0)<1 or assets.get("fulfilled")!=assets.get("reserved"):
             errors.append("Reserved tree sites lost during asset integration")
         if assets.get("foliageBalls",0)>0 and not (
                 meta.get("forcedAssetFailure") or meta.get("forcedIntegrationFailure")
@@ -201,10 +206,15 @@ def evaluate(scene):
         failures = assets.get("undergrowthFailures")
         first_error = assets.get("undergrowthFirstError")
         valid = {"Placed", "Partial", "NoTemplates", "Unavailable", "IntegrationFailed"}
+        if trees_intentionally_disabled:
+            valid.add("Disabled")
         if (status not in valid or not isinstance(failures, int)
                 or isinstance(failures, bool) or failures < 0
                 or not isinstance(first_error, str)):
             errors.append("Missing or malformed undergrowth rollback telemetry")
+        elif status == "Disabled" and trees_intentionally_disabled:
+            if failures != 0 or first_error:
+                errors.append("Intentionally disabled undergrowth reports unexpected failures")
         elif status != "Placed" and (failures == 0 or not first_error):
             errors.append("Undergrowth degradation missing explicit cause and failure count")
         elif status == "Placed" and failures != 0:
@@ -218,6 +228,8 @@ def evaluate(scene):
     if meta.get("bakedEquivalentFixture") and assets.get("source")!="Bundled":
         errors.append("Bundled library was not used")
     asset_warnings = []
+    if assets.get("treePolicy") == "Disabled pending new authored forest":
+        asset_warnings.append("Forest tree population intentionally disabled pending a new authored tree system")
     if assets.get("foliageBalls",0)>0:
         asset_warnings.append(
             "Organic emergency tree crowns used in asset-failure simulation; "

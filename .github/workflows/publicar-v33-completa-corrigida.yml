@@ -31,12 +31,11 @@ jobs:
           test -n "$ROBLOX_API_KEY"
           grep -Fq 'SetAttribute("ForestVersion",33)' src/server/DreamcoreWorld.server.luau
           grep -Fq 'local spawn=initialSpawn' src/server/DreamcoreWorld.server.luau
-          grep -Fq 'return InsertService:LoadAsset(6933438443)' src/server/DreamcoreWorld.server.luau
-          grep -Fq 'return InsertService:LoadAsset(6432306802)' src/server/DreamcoreWorld.server.luau
+          ! grep -Eq 'InsertService:LoadAsset|6933438443|6432306802' src/server/DreamcoreWorld.server.luau
           python3 - <<'PY'
           import json
           project=json.load(open('default.project.json'))
-          assert project['tree']['ServerStorage']['ForestLibrary']['$path']=='assets/ForestLibrary.rbxmx'
+          assert 'ServerStorage' not in project['tree']
           PY
       - uses: actions/setup-python@v5
         with:
@@ -60,7 +59,7 @@ jobs:
           set -euo pipefail
           rojo build default.project.json -o DreamcoreV33Completa.rbxlx
           test -s DreamcoreV33Completa.rbxlx
-          grep -Fq 'ForestLibrary' DreamcoreV33Completa.rbxlx
+          ! grep -Fq 'ForestLibrary' DreamcoreV33Completa.rbxlx
       - name: Publicar V33 completa no Roblox
         run: |
           set -euo pipefail
