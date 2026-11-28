@@ -79,6 +79,25 @@ class NavigationRegressionTests(unittest.TestCase):
         self.assertEqual(self.scene["meta"]["partsExported"], len(self.scene["parts"]))
         self.assertTrue(evaluate(self.scene)["pass"])
 
+    def test_intentionally_disabled_tree_population_is_reported_as_warning(self):
+        scene = flat_scene()
+        scene["meta"].update(worldVersion=34, generationComplete=True)
+        scene["assets"] = {
+            "source": "Disabled",
+            "treePolicy": "Disabled pending new authored forest",
+            "reserved": 0,
+            "fulfilled": 0,
+            "foliageBalls": 0,
+            "emptyMeshIds": 0,
+            "undergrowthStatus": "Disabled",
+            "undergrowthFailures": 0,
+            "undergrowthFirstError": "",
+        }
+        report = evaluate(scene)
+        self.assertTrue(report["pass"])
+        self.assertTrue(any("intentionally disabled" in warning.lower()
+                            for warning in report["assetWarnings"]))
+
     def test_hole_fails_even_with_many_premium_meshes(self):
         self.scene["navigation"]["routes"][0]["samples"][20]["supported"] = False
         self.assertFalse(evaluate(self.scene)["pass"])
