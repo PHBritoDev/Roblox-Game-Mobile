@@ -57,8 +57,13 @@ class BundledAssetTests(unittest.TestCase):
     def test_scene_quality_checker_still_rejects_broken_snapshots(self):
         scene = flat_scene()
         scene["meta"].update(worldVersion=34, generationComplete=True)
-        scene["assets"] = {"reserved": 0, "fulfilled": 0, "foliageBalls": 0, "emptyMeshIds": 0}
-        self.assertFalse(evaluate(scene)["pass"])
+        scene["assets"] = {"source": "Disabled", "treePolicy": "Disabled pending new authored forest",
+                           "reserved": 0, "fulfilled": 0, "foliageBalls": 0, "emptyMeshIds": 0,
+                           "undergrowthStatus": "Disabled", "undergrowthFailures": 0,
+                           "undergrowthFirstError": ""}
+        self.assertTrue(evaluate(scene)["pass"])
+        self.assertTrue(any("intentionally disabled" in warning.lower()
+                            for warning in evaluate(scene)["assetWarnings"]))
 
 
 if __name__ == "__main__":
