@@ -183,7 +183,7 @@ def main():
     # The game source and first applied mood are unchanged.
     executed_source = disable_headless_mood_cycle(executed_source)
     # Source and probe share one execution chunk; source file is never modified.
-    fixture = "" if args.without_assets or args.live_insertservice else bundled_fixture()
+    fixture = ""  # Premium forest fixture removed with the runtime packages.
     # A V33 publica o spawn antes de iniciar a floresta completa numa task.
     # O probe headless precisa aguardar Ready/Failed, sem aceitar cena parcial.
     await_generation = """
@@ -236,7 +236,7 @@ assert(snapshotStatus=="Ready",
     scene["meta"]["executedScriptSha256"] = hashlib.sha256(code.encode()).hexdigest()
     scene["meta"]["forcedAssetFailure"] = args.without_assets
     scene["meta"]["forcedIntegrationFailure"] = args.integration_failure
-    scene["meta"]["bakedEquivalentFixture"] = not (args.without_assets or args.live_insertservice)
+    scene["meta"]["bakedEquivalentFixture"] = False
     scene["meta"]["testedLiveInsertService"] = args.live_insertservice
     scene["meta"]["taskPath"] = path
     scene["meta"]["source"] = "Luau Execution Roblox; geometria da engine, sem viewport renderizado"
