@@ -683,7 +683,6 @@ world:SetAttribute("ForestUndergrowthLoadStatus","Disabled")
 world:SetAttribute("ForestMeadowPremiumTufts",0)
 local forestCount=0
 local forestHeroBuilt=false
-stage("ForestAssetsDisabled")
 
 -- Nao gerar as arvores antigas nem usar fallback generico.
 -- Os pontos de plantio ficam desativados ate a nova biblioteca autoral.
