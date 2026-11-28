@@ -1,22 +1,27 @@
-"""Forest Pack failures must remain observable even when loading or the hero fails."""
+"""The retired Forest Pack failure path must not return to the runtime."""
 from pathlib import Path
 import unittest
 
 SOURCE = (Path(__file__).resolve().parents[2] / "src/server/DreamcoreWorld.server.luau").read_text(encoding="utf-8")
 
-class ForestFailureCoverage(unittest.TestCase):
-    def test_counter_initialized_before_integration(self):
-        self.assertLess(SOURCE.index('world:SetAttribute("ForestTreePlacementFailures",0)'), SOURCE.index('local forestIntegrated,forestError='))
-    def test_missing_pack_reports_all_fallback_sites(self):
-        self.assertEqual(SOURCE.count('world:SetAttribute("ForestTreePlacementFailures",#forestTreeSites+1)'), 2)
-    def test_missing_hero_variant_is_counted(self):
-        self.assertIn('warn("[Dreamcore] Arvore principal Forest Pack ausente; fallback ativado.")', SOURCE)
-        self.assertIn('local okHero,heroError=pcall(plantForest', SOURCE)
-        self.assertIn('tostring(heroError)', SOURCE)
 
-    def test_hero_failure_is_counted(self):
-        self.assertIn('if okHero then', SOURCE)
-        self.assertIn('warn("[Dreamcore] Falha ao posicionar arvore principal Forest Pack; fallback ativado:",tostring(heroError))', SOURCE)
+class ForestFailureCoverage(unittest.TestCase):
+    def test_no_pack_load_or_integration_path_remains(self):
+        self.assertNotIn("InsertService:LoadAsset", SOURCE)
+        self.assertNotIn("local forestIntegrated,forestError=", SOURCE)
+        self.assertNotIn("local okHero,heroError=", SOURCE)
+
+    def test_disabled_forest_reports_zero_failures_and_sites(self):
+        self.assertIn('SetAttribute("ForestTreePlacementFailures",0)', SOURCE)
+        self.assertIn('SetAttribute("ForestTreePlacementFailures",0)', SOURCE)
+        self.assertIn("table.clear(forestTreeSites)", SOURCE)
+        self.assertIn('SetAttribute("PremiumTreeSites",0)', SOURCE)
+
+    def test_legacy_hero_and_fallback_are_not_created(self):
+        self.assertNotIn("local hero=branchTree(", SOURCE)
+        self.assertNotIn("plantForest(", SOURCE)
+        self.assertIn('SetAttribute("HeroUsesMeshOnly",false)', SOURCE)
+
 
 if __name__ == "__main__":
     unittest.main()
