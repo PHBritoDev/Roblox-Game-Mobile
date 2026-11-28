@@ -27,12 +27,18 @@ local storedPlaceVersion=game.PlaceVersion
 
 
 def source_without_assets(source):
-    """Change only the two audited calls inside their existing pcall guards."""
+    """Disable optional legacy assets when present; current generator has none."""
+    found = 0
     for asset_id in (6933438443, 6432306802):
         original = f"return InsertService:LoadAsset({asset_id})"
-        if source.count(original) != 1:
-            raise ValueError(f"Expected exactly one audited LoadAsset call for {asset_id}")
-        source = source.replace(original, 'error("QA forced asset failure")', 1)
+        count = source.count(original)
+        if count > 1:
+            raise ValueError(f"Duplicate audited LoadAsset call for {asset_id}")
+        if count == 1:
+            source = source.replace(original, 'error("QA forced asset failure")', 1)
+            found += 1
+    if found not in (0, 2):
+        raise ValueError("Only one of the two legacy asset calls is present")
     source = source.replace('local bundled=game:GetService("ServerStorage"):FindFirstChild("ForestLibrary")', 'local bundled=nil')
     return source
 
