@@ -1,30 +1,26 @@
-"""Outer-meadow premium plants are licensed, bounded, grounded and optional."""
+"""The former premium meadow layer stays disabled until new foliage is authored."""
 from pathlib import Path
 import unittest
-SRC=(Path(__file__).resolve().parents[2]/"src/server/DreamcoreWorld.server.luau").read_text(encoding="utf-8")
-MEADOW=SRC.split("local meadowPremiumTufts=0",1)[1].split('world:SetAttribute("ForestMeadowPremiumTufts",meadowPremiumTufts)',1)[0]
+
+ROOT = Path(__file__).resolve().parents[2]
+SRC = (ROOT / "src/server/DreamcoreWorld.server.luau").read_text(encoding="utf-8")
+
 
 class PremiumMeadowTests(unittest.TestCase):
-    def test_bounded_cost_and_existing_pack_only(self):
-        self.assertIn("for i=1,24 do",MEADOW)
-        self.assertIn("if i%6==0 then task.wait() end",MEADOW)
-        self.assertIn("#undergrowthTemplates>0",MEADOW)
-        self.assertIn("foliage=template:Clone()",MEADOW)
-        self.assertNotIn("LoadAsset(",MEADOW)
-        self.assertNotIn("require(",MEADOW)
+    def test_no_external_meadow_or_forest_templates_are_loaded(self):
+        self.assertNotIn("InsertService:LoadAsset", SRC)
+        self.assertNotIn("local meadowPremiumTufts=0", SRC)
+        self.assertNotIn("local undergrowthTemplates={}", SRC)
 
-    def test_safe_positions_and_no_physics(self):
-        for marker in ("not reservedSite(x,z,11)","math.abs(x-riverX(z))>36",
-                       "hit.Material~=Enum.Material.Water","hit.Normal.Y>0.8",
-                       "hit.Position.Y>=-0.45","optimizeDecorativeMesh(item,false)",
-                       "foliage.Parent=naturalForest"):
-            self.assertIn(marker,MEADOW)
-        self.assertIn("if foliage then foliage:Destroy() end",MEADOW)
+    def test_meadow_telemetry_is_explicitly_disabled(self):
+        self.assertIn('SetAttribute("ForestMeadowPremiumTufts",0)', SRC)
+        self.assertIn('SetAttribute("ForestUndergrowthModels",0)', SRC)
+        self.assertIn('SetAttribute("ForestUndergrowthLoadStatus","Disabled")', SRC)
 
-    def test_fallback_remains_optional_and_clean(self):
-        self.assertIn('world:SetAttribute("ForestMeadowPremiumTufts",0)',SRC)
-        self.assertIn('world:SetAttribute("ForestMeadowPremiumTufts",meadowPremiumTufts)',SRC)
-        self.assertIn("undergrowthPlaced+=1",MEADOW)
-        self.assertIn("undergrowthFailures+=1",MEADOW)
+    def test_new_foliage_is_reserved_for_a_future_authored_pass(self):
+        self.assertIn("aguardando reconstrução", SRC)
+        self.assertIn('SetAttribute("VisualTreePolicy","Disabled pending new authored forest")', SRC)
 
-if __name__=="__main__":unittest.main()
+
+if __name__ == "__main__":
+    unittest.main()
