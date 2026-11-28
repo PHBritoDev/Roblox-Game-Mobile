@@ -666,8 +666,6 @@ table.clear(meshTreeSites)
 -- PACOTES PREMIUM DESATIVADOS TEMPORARIAMENTE.
 -- Os pacotes Synty/Forest Pack foram retirados do carregamento do jogo.
 -- A nova vegetacao sera reconstruida sem InsertService nem bibliotecas externas.
-local curated=group("Vegetacao premium desativada — aguardando reconstrução")
-local naturalForest=group("Bosque premium desativado — aguardando reconstrução")
 world:SetAttribute("AssetSource","Disabled")
 world:SetAttribute("SyntyLoadSucceeded",false)
 world:SetAttribute("SyntyIntegrationSucceeded",false)
@@ -681,8 +679,6 @@ world:SetAttribute("ForestUndergrowthPlacementFailures",0)
 world:SetAttribute("ForestUndergrowthFirstPlacementError","")
 world:SetAttribute("ForestUndergrowthLoadStatus","Disabled")
 world:SetAttribute("ForestMeadowPremiumTufts",0)
-local forestCount=0
-local forestHeroBuilt=false
 
 -- Nao gerar as arvores antigas nem usar fallback generico.
 -- Os pontos de plantio ficam desativados ate a nova biblioteca autoral.
@@ -699,6 +695,7 @@ print("[Dreamcore] Pacotes premium desativados; mapa sem arvores antigas.")
 -- A arvore heroica antiga tambem foi retirada.
 -- O marco central sera reconstruido junto com a nova vegetacao.
 world:SetAttribute("HeroUsesMeshOnly",false)
+local center=Vector3.new(pathX(-245),0,-281)
 
 -- Círculo de pedras cerimoniais, inteligível na aproximação.
 for i=1,12 do
