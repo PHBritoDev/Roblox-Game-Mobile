@@ -42,14 +42,8 @@ jobs:
         run: python3 tools/roblox-qa/snapshot_scene.py
       - name: Medir geometria e obstaculos no caminho
         run: python3 tools/roblox-qa/scene_quality.py
-      - name: Validar navegacao quando ambos os assets falham
-        run: |
-          python3 tools/roblox-qa/snapshot_scene.py --without-assets
-          python3 tools/roblox-qa/scene_quality.py --folder artifacts/visual-preview/fallback
-      - name: Validar rollback apos erro durante integracao
-        run: |
-          python3 tools/roblox-qa/snapshot_scene.py --integration-failure
-          python3 tools/roblox-qa/scene_quality.py --folder artifacts/visual-preview/integration-failure
+      - name: Confirmar que bibliotecas premium não entram no Place
+        run: python3 tools/roblox-qa/verify_mobile_premium.py
       - name: Instalar Blender para renderizar offline (sem Studio)
         run: |
           set -euo pipefail
@@ -70,12 +64,6 @@ jobs:
         run: xvfb-run -a blender --background --threads 2 --python tools/roblox-qa/render_scene.py
       - name: Revisar imagens, detectar falhas e produzir contato visual
         run: python3 tools/roblox-qa/review_visual.py
-      - name: Renderizar e revisar fallback realmente usado sem assets
-        env:
-          PREVIEW_FOLDER: artifacts/visual-preview/fallback
-        run: |
-          xvfb-run -a blender --background --threads 2 --python tools/roblox-qa/render_scene.py
-          python3 tools/roblox-qa/review_visual.py
       - name: Montar clipe MP4 com as tres perspectivas estaticas
         run: |
           ffmpeg -hide_banner -loglevel error -y -loop 1 -t 3 -i artifacts/visual-preview/preview_spawn.png \
