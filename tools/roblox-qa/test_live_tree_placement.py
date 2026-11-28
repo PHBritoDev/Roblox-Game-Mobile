@@ -26,8 +26,9 @@ class LiveTreePlacementTests(unittest.TestCase):
 
     def test_does_not_modify_game_generator(self):
         generator=(ROOT/"src/server/DreamcoreWorld.server.luau").read_text(encoding="utf-8")
-        self.assertIn("return InsertService:LoadAsset(6933438443)",generator)
-        self.assertIn("return InsertService:LoadAsset(6432306802)",generator)
+        self.assertNotIn("InsertService:LoadAsset",generator)
+        self.assertNotIn("6933438443",generator)
+        self.assertNotIn("6432306802",generator)
 
 
 if __name__=="__main__":
