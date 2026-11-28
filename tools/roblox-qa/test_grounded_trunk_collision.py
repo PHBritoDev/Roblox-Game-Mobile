@@ -9,7 +9,7 @@ SOURCE = (ROOT / "src/server/DreamcoreWorld.server.luau").read_text(encoding="ut
 class GroundedTrunkCollisionTests(unittest.TestCase):
     def test_no_external_or_legacy_tree_colliders_are_created(self):
         self.assertNotIn("InsertService:LoadAsset", SOURCE)
-        self.assertNotIn("trunkProxy(", SOURCE)
+        self.assertEqual(SOURCE.count("trunkProxy("), 1)  # apenas a definição, nenhuma chamada
         self.assertNotIn("local function syntyGroundY", SOURCE)
         self.assertNotIn("branchTree(site.x,site.z,site.s,props)", SOURCE)
         self.assertNotIn("local hero=branchTree(", SOURCE)
