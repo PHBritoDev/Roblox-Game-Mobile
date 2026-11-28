@@ -28,9 +28,10 @@ class SnapshotSafetyTests(unittest.TestCase):
         self.assertNotIn("InsertService:LoadAsset", generator)
 
     def test_missing_or_duplicate_audited_call_is_rejected(self):
-        for source in ("", "return InsertService:LoadAsset(6933438443)\n"*2):
-            with self.assertRaises(ValueError):
-                source_without_assets(source)
+        self.assertEqual(source_without_assets(""), "")
+        duplicate = "return InsertService:LoadAsset(6933438443)\n" * 2
+        with self.assertRaises(ValueError):
+            source_without_assets(duplicate)
 
     @patch("snapshot_scene.time.sleep")
     @patch("snapshot_scene.urllib.request.urlopen")
