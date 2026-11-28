@@ -26,6 +26,7 @@ local snapshot = {
 }
 snapshot.assets = {
  source=world:GetAttribute("AssetSource"),
+ treePolicy=world:GetAttribute("VisualTreePolicy"),
  syntyLoad=world:GetAttribute("SyntyLoadSucceeded"),
  forestLoad=world:GetAttribute("ForestPackLoadSucceeded"),
  syntyIntegration=world:GetAttribute("SyntyIntegrationSucceeded"),
