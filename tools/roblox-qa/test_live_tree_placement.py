@@ -10,7 +10,7 @@ class LiveTreePlacementTests(unittest.TestCase):
         source=(ROOT/"tools/roblox-qa/snapshot_scene.py").read_text(encoding="utf-8")
         self.assertIn('parser.add_argument("--live-insertservice"',source)
         self.assertIn('if args.live_insertservice and (args.without_assets or args.integration_failure)',source)
-        self.assertIn('fixture = "" if args.without_assets or args.live_insertservice else bundled_fixture()',source)
+        self.assertIn('fixture = ""  # Premium forest fixture removed with the runtime packages.',source)
 
     def test_validates_real_asset_installation(self):
         source=(ROOT/"tools/roblox-qa/snapshot_scene.py").read_text(encoding="utf-8")
