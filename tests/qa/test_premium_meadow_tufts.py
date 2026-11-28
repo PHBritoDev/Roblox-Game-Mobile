@@ -18,7 +18,7 @@ class PremiumMeadowTests(unittest.TestCase):
         self.assertIn('SetAttribute("ForestUndergrowthLoadStatus","Disabled")', SRC)
 
     def test_new_foliage_is_reserved_for_a_future_authored_pass(self):
-        self.assertIn("aguardando reconstrução", SRC)
+        self.assertIn("A nova vegetacao sera reconstruida", SRC)
         self.assertIn('SetAttribute("VisualTreePolicy","Disabled pending new authored forest")', SRC)
 
 
