@@ -1,5 +1,9 @@
 # Regras dos agentes — Roblox Game Mobile
 
+## Atualização prioritária do criador — 29/11/2026
+- Ler `docs/ORDEM_MESTRA_SAKURA_ANTIGRAVITY.md` antes da próxima rodada do Mundo 1. Esta é a instrução mais recente do criador para rigs, animações corporais/locomoção, câmera, IA de navegação, personagem e cobertura visual da floresta.
+- Em conflitos diretos de escopo com orientações temporárias anteriores, aplicar a instrução mais recente do criador contida nesse documento; preservar todas as regras de estabilidade, QA, segurança, publicação protegida e integridade do projeto.
+
 ## Estado temporário obrigatório — 28/11/2026
 - Os pacotes externos Synty Nature Pack e Forest Pack e as bibliotecas `ForestLibrary` foram removidos dos builds e desativados no runtime para investigar o carregamento infinito.
 - A geração antiga de árvores procedurais e a árvore heroica também está desativada. O mapa fica temporariamente sem árvores até a nova vegetação autoral ser projetada e implementada.
@@ -17,7 +21,7 @@
 - Antes de começar, inspecionar `main`, PRs e workflows recentes; respeitar a branch do outro agente. Priorizar mudanças reais com commits e testes. Agrupar mudanças do mesmo subsistema em uma PR substancial; separar PRs por responsabilidade quando houver concorrência ou rollback independente.
 - Continuar a trabalhar após um primeiro commit: escrever testes, revisar artefatos disponíveis, resolver regressões, conferir custos mobile, procurar o próximo problema independente e reconciliar PRs com segurança. **Não encerrar somente porque um workflow ficou pendente**; não saturar a API com retries em sequência.
 - O tamanho do lote deve ser **expressivo, mas conservador para estabilidade**. A floresta deve crescer em blocos moderados com várias camadas de vegetação e pontos de interesse; evitar expansão vazia ou dezenas de objetos sem propósito. Não introduzir árvores genéricas na cena principal.
-- Direção atual do usuário: manhã dourada nostálgica, poente coral/laranja/roxo, noite estrelada com aurora animada sutil; gramados, flores, aves, coelhos, grilos quando houver som licenciado. Detalhes: `docs/REFERENCIAS_VISUAIS_MUNDO1_2026-11-16.md`. **Não alterar a skin** nesta fase.
+- Direção atual do usuário: manhã dourada nostálgica, poente coral/laranja/roxo, noite estrelada com aurora animada sutil; gramados, flores, aves, coelhos, grilos quando houver som licenciado. Detalhes: `docs/REFERENCIAS_VISUAIS_MUNDO1_2026-11-16.md`. **Atualização do criador em 29/11/2026:** está autorizado ajustar o Tung Tung Sahur conforme a nova referência (remover acessórios herdados do avatar padrão, corrigir expressão e proporções), preservando sua identidade.
 - Testar sempre o que mudou. Só mesclar PR **fora de draft**, sem conflito, com checks necessários concluídos e verdes, risco/rollback revisados e evidência suficiente; se falhar, corrigir ou registrar bloqueio. CI verde não equivale a FPS/visual real de Roblox.
 - Pode haver várias melhorias por rodada, mas **não ampliar o escopo sem limites**: preservar entrada no servidor, colisões, spawn, streaming e o trabalho já aprovado. Publicação Roblox continua manual e protegida.
 - No chat, registrar somente resultados verificáveis e bloqueios excepcionais, em poucas linhas; não alegar evolução que ficou apenas no plano.
