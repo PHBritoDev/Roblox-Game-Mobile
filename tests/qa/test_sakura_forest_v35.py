@@ -46,6 +46,14 @@ class SakuraForestV35Tests(unittest.TestCase):
         self.assertNotIn("6933438443", WORLD)
         self.assertNotIn("6432306802", WORLD)
 
+    def test_cylinder_axes_water_alignment_and_fabric_blossoms(self):
+        self.assertIn('part("Pilar Torii Sakura", Vector3.new(18.5, 2.3, 2.3)', WORLD)
+        self.assertIn('part("Plataforma do mirante", Vector3.new(1.2, 22, 22)', WORLD)
+        self.assertIn("CFrame.new(logPos.X, ly + 0.55, logPos.Z) * CFrame.Angles(0, ang, 0)", WORLD)
+        self.assertIn("local waterSurfaceY = -4.0", WORLD)
+        self.assertIn("Enum.Material.Fabric", WORLD)
+        self.assertIn('"Degrau do mirante"', WORLD)
+
 
 if __name__ == "__main__":
     unittest.main()

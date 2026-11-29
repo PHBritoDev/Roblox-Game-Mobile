@@ -106,8 +106,8 @@ local function createWaterShimmer(name,centerPos,span)
  return beam
 end
 
-local lakeShimmer=createWaterShimmer("Reflexo Aurora Lago",Vector3.new(-84,-1.88,-151),13)
-local riverShimmer=createWaterShimmer("Reflexo Aurora Rio",Vector3.new(132,-1.88,-89),12)
+local lakeShimmer=createWaterShimmer("Reflexo Aurora Lago",Vector3.new(-84,-3.88,-151),13)
+local riverShimmer=createWaterShimmer("Reflexo Aurora Rio",Vector3.new(132,-3.88,-89),12)
 
 -- Luz difusa sutil local modulada pela abertura de copa (sem criar dezenas de luzes).
 local skyFillAnchor=anchor("AuroraSkyFill")
@@ -176,8 +176,8 @@ local function updateAurora(dt)
   local i=band.index
   local drift=math.sin(clock*0.085+band.phase)*22
   local wave=math.sin(clock*0.125+band.phase)*13
-  local z=-180-i*28
-  local height=210+i*18
+  local z=-165-i*24
+  local height=148+i*14
   band.left.CFrame=CFrame.new(anchorCenter+Vector3.new(-330+drift,height+wave,z))
   band.right.CFrame=CFrame.new(anchorCenter+Vector3.new(330+drift,height-wave,z))
   band.beam.CurveSize0=42+math.sin(clock*0.075+band.phase)*26
@@ -189,7 +189,7 @@ local function updateAurora(dt)
    ColorSequenceKeypoint.new(0.5,c1),
    ColorSequenceKeypoint.new(1,c0),
   })
-  local strength=(0.17+math.sin(clock*0.105+band.phase)*0.03)*factor
+  local strength=(0.28+math.sin(clock*0.105+band.phase)*0.04)*factor
   local middle=1-strength
   band.beam.Transparency=NumberSequence.new({
    NumberSequenceKeypoint.new(0,1),

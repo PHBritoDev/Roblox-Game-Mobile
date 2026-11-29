@@ -60,11 +60,11 @@ local function generateWorld()
   bark = Color3.fromRGB(74, 58, 84),
   barkLight = Color3.fromRGB(98, 78, 108),
   barkDark = Color3.fromRGB(56, 44, 68),
-  sakuraDeep = Color3.fromRGB(154, 48, 132),
-  sakuraMid = Color3.fromRGB(224, 98, 176),
-  sakuraBright = Color3.fromRGB(248, 168, 214),
-  sakuraPale = Color3.fromRGB(255, 212, 236),
-  sakuraLavender = Color3.fromRGB(192, 126, 214),
+  sakuraDeep = Color3.fromRGB(194, 72, 162),
+  sakuraMid = Color3.fromRGB(236, 114, 190),
+  sakuraBright = Color3.fromRGB(252, 174, 218),
+  sakuraPale = Color3.fromRGB(255, 216, 238),
+  sakuraLavender = Color3.fromRGB(204, 138, 224),
   stone = Color3.fromRGB(116, 122, 144),
   stoneDark = Color3.fromRGB(78, 82, 104),
   toriiRed = Color3.fromRGB(164, 66, 96),
@@ -218,8 +218,9 @@ local function generateWorld()
   local dSanctuary = math.sqrt((x - center.X)^2 + (z - center.Z)^2) - 52
   local dEast = math.sqrt((x - eastCenter.X)^2 + (z - eastCenter.Z)^2) - 36
   local dHollow = math.sqrt((x - hollowCenter.X)^2 + (z - hollowCenter.Z)^2) - 26
-  local dRiver = if z > -296 then (math.abs(x - riverX(z)) - 22) else 999
-  local dCore = math.min(dMain, dBridge, dLake, dSanctuary, dEast, dHollow, dRiver)
+  local dRiver = if z > -304 then (math.abs(x - riverX(z)) - 22) else 999
+  local dPlunge = math.sqrt((x - waterfallPos.X)^2 + (z - waterfallPos.Z)^2) - 18
+  local dCore = math.min(dMain, dBridge, dLake, dSanctuary, dEast, dHollow, dRiver, dPlunge)
   local flatBlend = smoothstep(0, 34, dCore)
   if flatBlend <= 0.001 then return 0 end
 
@@ -341,7 +342,7 @@ local function generateWorld()
 
  stage("PlantingForest")
  -- Construtores autorais Sakura: zero PartType.Ball nas arvores, troncos solidos enraizados,
- -- copas em leques de cunhas inclinadas com degradê de roxo-magenta ate rosa claro.
+ -- copas suaves em almofadas e leques de tecido floral com degrade roxo-magenta ate rosa claro.
  local function woodSegment(name, a, b, radius, parent, solid, barkColor)
   local len = math.max(0.4, (b - a).Magnitude)
   local beam = part(name, Vector3.new(len, radius * 2, radius * 2),
@@ -363,19 +364,30 @@ local function generateWorld()
   return w
  end
 
- -- Leque lenticular de duas cunhas opostas para massas de floracao Sakura organicas
+ local function sakuraCushion(name, cf, width, thickness, length, color, parent, shadow)
+  local c = part(name, Vector3.new(thickness, width, length),
+   cf * CFrame.Angles(0, 0, PI / 2), color, Enum.Material.Fabric, parent)
+  c.Shape = Enum.PartType.Cylinder
+  optimizeDecorativeMesh(c, shadow)
+  return c
+ end
+
+ -- Copa organica em cupula de cunhas suaves cruzadas (silhueta leve e luminosa sem paredes retas)
  local function sakuraCanopyFan(cf, width, thickness, length, color, parent, shadow)
   for _, side in {-1, 1} do
    sakuraBlade("Copa Sakura em camadas",
-    cf * CFrame.new(0, 0, side * length * 0.25) * CFrame.Angles(0, if side == 1 then 0 else PI, 0),
-    Vector3.new(width, thickness, length * 0.5), color, parent, shadow)
+    cf * CFrame.new(0, 0, side * length * 0.24) * CFrame.Angles(0, if side == 1 then 0 else PI, 0),
+    Vector3.new(width, thickness * 0.92, length * 0.52), color, parent, shadow)
   end
+  sakuraBlade("Pluma floral Sakura",
+   cf * CFrame.new(0, thickness * 0.22, 0) * CFrame.Angles(math.rad(6), PI * 0.42, 0),
+   Vector3.new(width * 0.78, thickness * 0.68, length * 0.72), color, parent, false)
  end
 
  local function sakuraBlossomDrape(topPos, length, spread, color, parent)
   local w = wedge("Ramo pendente Sakura",
-   Vector3.new(spread, length, spread * 0.48),
-   CFrame.new(topPos - Vector3.new(0, length * 0.5, 0)) * CFrame.Angles(PI, rng:NextNumber(0, PI * 2), 0),
+   Vector3.new(spread * 0.42, length, spread * 0.28),
+   CFrame.new(topPos - Vector3.new(0, length * 0.5, 0)) * CFrame.Angles(PI + 0.08, rng:NextNumber(0, PI * 2), 0),
    color, Enum.Material.SmoothPlastic, parent)
   optimizeDecorativeMesh(w, false)
   return w
@@ -393,7 +405,7 @@ local function generateWorld()
   tree:SetAttribute("SakuraArchetype", archetype)
   tree.Parent = family
 
-  local base = Vector3.new(x, gy - 0.35, z)
+  local base = Vector3.new(x, gy - 0.45, z)
   local barkTone = if paletteIdx % 2 == 0 then P.bark else P.barkLight
 
   local cDeep = if paletteIdx == 1 then P.sakuraDeep elseif paletteIdx == 2 then P.sakuraLavender else P.sakuraDeep
@@ -401,92 +413,94 @@ local function generateWorld()
   local cTop = if paletteIdx == 1 then P.sakuraPale elseif paletteIdx == 2 then P.sakuraPale else P.sakuraBright
 
   if archetype == "Horizon" then
-   local h = 23 * s
+   local h = 24 * s
    local top = base + Vector3.new(tr:NextNumber(-2.5, 2.5) * s, h, tr:NextNumber(-2.5, 2.5) * s)
    woodSegment("Tronco horizonte Sakura", base, top, 1.15 * s, tree, true, P.barkDark)
    for j = 1, 3 do
     local a = j * PI * 2 / 3 + tr:NextNumber(-0.35, 0.35)
     local rad = Vector3.new(math.cos(a), 0, math.sin(a))
-    local cf = CFrame.new(top + rad * 4.5 * s + Vector3.new(0, -2.5 * s, 0))
-     * CFrame.Angles(tr:NextNumber(-0.18, 0.18), a, tr:NextNumber(-0.18, 0.18))
-    sakuraBlade("Silhueta Sakura distante", cf, Vector3.new(9.5 * s, 2.2 * s, 11 * s),
+    local cf = CFrame.new(top + rad * 4.5 * s + Vector3.new(0, -2.2 * s, 0))
+     * CFrame.Angles(tr:NextNumber(-0.14, 0.14), a, tr:NextNumber(-0.14, 0.14))
+    sakuraBlade("Silhueta Sakura distante", cf, Vector3.new(10.5 * s, 2.6 * s, 11.5 * s),
      if j == 1 then cMid else cDeep, tree, false)
    end
-   sakuraBlade("Cume Sakura distante", CFrame.new(top + Vector3.new(0, 1.5 * s, 0))
+   sakuraBlade("Cume Sakura distante", CFrame.new(top + Vector3.new(0, 1.6 * s, 0))
     * CFrame.Angles(0, tr:NextNumber(0, PI), 0),
-    Vector3.new(8.5 * s, 2.0 * s, 10 * s), cTop, tree, false)
+    Vector3.new(9.5 * s, 2.3 * s, 10.5 * s), cTop, tree, false)
   elseif archetype == "Arching" then
-   -- Arvore enquadradora inclinada suavemente em direcao a trilha sem obstruir a passagem
+   -- Arvore enquadradora inclinada suavemente com braco curvo em direcao a trilha sem obstruir a passagem
    local toCenter = Vector3.new(pathX(z) - x, 0, 0)
    local leanDir = if toCenter.Magnitude > 0.1 then toCenter.Unit else Vector3.new(1, 0, 0)
-   local h = 21 * s
-   local fork = base + Vector3.new(0, h * 0.55, 0) + leanDir * (3.8 * s)
-   local crown = base + Vector3.new(0, h, 0) + leanDir * (9.5 * s)
-   woodSegment("Tronco inclinado Sakura", base, fork, 1.25 * s, tree, true, barkTone)
-   woodSegment("Tronco arqueado Sakura", fork, crown, 0.72 * s, tree, true, barkTone)
+   local h = 21.5 * s
+   local fork = base + Vector3.new(0, h * 0.54, 0) + leanDir * (3.6 * s)
+   local crown = fork + Vector3.new(0, h * 0.48, 0) + leanDir * (6.2 * s)
+   woodSegment("Tronco inclinado Sakura", base, fork + Vector3.new(0, 0.35 * s, 0), 1.22 * s, tree, true, barkTone)
+   woodSegment("Tronco arqueado Sakura", fork - Vector3.new(0, 0.35 * s, 0), crown, 0.78 * s, tree, true, barkTone)
    for rIdx = 1, 2 do
     local ang = rIdx * PI + tr:NextNumber(-0.5, 0.5)
     local rad = Vector3.new(math.cos(ang), 0, math.sin(ang))
-    woodSegment("Raiz exposta Sakura", base + rad * 3.4 * s, base + Vector3.new(0, 2.6 * s, 0), 0.38 * s, tree, false, P.barkDark)
+    woodSegment("Raiz exposta Sakura", base + rad * 3.5 * s, base + Vector3.new(0, 2.8 * s, 0), 0.42 * s, tree, false, P.barkDark)
    end
    for bIdx = 1, 3 do
-    local ang = (bIdx - 2) * 0.85 + math.atan2(leanDir.Z, leanDir.X)
+    local ang = (bIdx - 2) * 0.82 + math.atan2(leanDir.Z, leanDir.X)
     local rad = Vector3.new(math.cos(ang), 0, math.sin(ang))
-    local tip = fork + rad * (8.5 * s) + Vector3.new(0, h * 0.44 + bIdx * 1.1 * s, 0)
-    woodSegment("Galho arqueado Sakura", fork, tip, 0.44 * s, tree, false, barkTone)
-    local cf = CFrame.new(tip + Vector3.new(0, 1.2 * s, 0)) * CFrame.Angles(tr:NextNumber(-0.14, 0.14), ang, tr:NextNumber(-0.14, 0.14))
-    sakuraCanopyFan(cf, 8.8 * s, 1.8 * s, 10.6 * s, if bIdx == 2 then cMid else cDeep, tree, true)
-    sakuraBlossomDrape(tip - Vector3.new(0, 0.5 * s, 0), 4.2 * s, 2.2 * s, cMid, tree)
+    local elbow = fork + rad * (4.4 * s) + Vector3.new(0, h * 0.24 + bIdx * 0.45 * s, 0)
+    local tip = elbow + rad * (4.8 * s) + Vector3.new(0, h * 0.22 + bIdx * 0.65 * s, 0)
+    woodSegment("Galho arqueado Sakura", fork - Vector3.new(0, 0.2 * s, 0), elbow, 0.50 * s, tree, false, barkTone)
+    woodSegment("Ponta arqueada Sakura", elbow - rad * (0.2 * s), tip, 0.32 * s, tree, false, barkTone)
+    local cf = CFrame.new(tip + Vector3.new(0, 1.3 * s, 0)) * CFrame.Angles(tr:NextNumber(-0.12, 0.12), ang, tr:NextNumber(-0.12, 0.12))
+    sakuraCanopyFan(cf, 9.6 * s, 2.8 * s, 10.2 * s, if bIdx == 2 then cMid else cDeep, tree, true)
+    sakuraBlossomDrape(tip - Vector3.new(0, 0.4 * s, 0), 4.6 * s, 2.2 * s, cMid, tree)
    end
-   sakuraCanopyFan(CFrame.new(crown + Vector3.new(0, 1.4 * s, 0)) * CFrame.Angles(0, tr:NextNumber(0, PI), 0),
-    10.4 * s, 2.1 * s, 12.2 * s, cTop, tree, true)
-   sakuraCanopyFan(CFrame.new(crown + leanDir * (4.2 * s) + Vector3.new(0, 0.2 * s, 0)) * CFrame.Angles(0.12, tr:NextNumber(0, PI), 0),
-    7.8 * s, 1.6 * s, 9.4 * s, cMid, tree, false)
+   sakuraCanopyFan(CFrame.new(crown + Vector3.new(0, 1.5 * s, 0)) * CFrame.Angles(0, tr:NextNumber(0, PI), 0),
+    11.4 * s, 3.2 * s, 11.8 * s, cTop, tree, true)
+   sakuraCanopyFan(CFrame.new(crown + leanDir * (4.4 * s) + Vector3.new(0, 0.3 * s, 0)) * CFrame.Angles(0.10, tr:NextNumber(0, PI), 0),
+    8.8 * s, 2.5 * s, 9.2 * s, cMid, tree, false)
   elseif archetype == "Weeping" then
-   local h = 19 * s
+   local h = 19.5 * s
    local bend = Vector3.new(tr:NextNumber(-2.2, 2.2) * s, 0, tr:NextNumber(-2.2, 2.2) * s)
    local fork = base + Vector3.new(0, h * 0.56, 0) + bend
-   local top = base + Vector3.new(0, h, 0) + bend * 1.4
-   woodSegment("Tronco chorao Sakura", base, fork, 1.15 * s, tree, true, barkTone)
-   woodSegment("Copa tronco chorao", fork, top, 0.65 * s, tree, true, barkTone)
+   local top = fork + Vector3.new(0, h * 0.44, 0) + bend * 0.45
+   woodSegment("Tronco chorao Sakura", base, fork + Vector3.new(0, 0.3 * s, 0), 1.15 * s, tree, true, barkTone)
+   woodSegment("Copa tronco chorao", fork - Vector3.new(0, 0.3 * s, 0), top, 0.72 * s, tree, true, barkTone)
    for rIdx = 1, 2 do
     local ang = rIdx * PI + tr:NextNumber(-0.4, 0.4)
     local rad = Vector3.new(math.cos(ang), 0, math.sin(ang))
-    woodSegment("Raiz ribeirinha Sakura", base + rad * 3.1 * s, base + Vector3.new(0, 2.4 * s, 0), 0.35 * s, tree, false, P.barkDark)
+    woodSegment("Raiz ribeirinha Sakura", base + rad * 3.1 * s, base + Vector3.new(0, 2.4 * s, 0), 0.38 * s, tree, false, P.barkDark)
    end
    for bIdx = 1, 3 do
     local ang = bIdx * PI * 2 / 3 + tr:NextNumber(-0.25, 0.25)
     local rad = Vector3.new(math.cos(ang), 0, math.sin(ang))
     local tip = fork + rad * (7.2 * s) + Vector3.new(0, h * 0.34, 0)
-    woodSegment("Galho chorao Sakura", fork, tip, 0.38 * s, tree, false, barkTone)
-    local cf = CFrame.new(tip + Vector3.new(0, 0.8 * s, 0)) * CFrame.Angles(0.12, ang, 0)
-    sakuraCanopyFan(cf, 8.0 * s, 1.6 * s, 9.6 * s, cMid, tree, false)
-    sakuraBlossomDrape(tip, 6.2 * s, 2.5 * s, cDeep, tree)
-    sakuraBlossomDrape(tip + rad * (2.6 * s) - Vector3.new(0, 0.8 * s, 0), 5.4 * s, 2.1 * s, cTop, tree)
+    woodSegment("Galho chorao Sakura", fork, tip, 0.40 * s, tree, false, barkTone)
+    local cf = CFrame.new(tip + Vector3.new(0, 0.9 * s, 0)) * CFrame.Angles(0.10, ang, 0)
+    sakuraCanopyFan(cf, 9.0 * s, 2.6 * s, 9.4 * s, cMid, tree, false)
+    sakuraBlossomDrape(tip, 6.4 * s, 2.4 * s, cDeep, tree)
+    sakuraBlossomDrape(tip + rad * (2.6 * s) - Vector3.new(0, 0.7 * s, 0), 5.6 * s, 2.0 * s, cTop, tree)
    end
-   sakuraCanopyFan(CFrame.new(top + Vector3.new(0, 1.1 * s, 0)) * CFrame.Angles(0, tr:NextNumber(0, PI), 0),
-    8.6 * s, 1.8 * s, 10.2 * s, cTop, tree, false)
+   sakuraCanopyFan(CFrame.new(top + Vector3.new(0, 1.3 * s, 0)) * CFrame.Angles(0, tr:NextNumber(0, PI), 0),
+    9.6 * s, 2.8 * s, 10.0 * s, cTop, tree, false)
   else
    -- Grove (padrao de floresta com variedade de porte e galhos)
    local h = 21 * s
    local bend = Vector3.new(tr:NextNumber(-2.4, 2.4) * s, 0, tr:NextNumber(-2.4, 2.4) * s)
    local fork = base + Vector3.new(0, h * 0.54, 0) + bend
-   local top = base + Vector3.new(0, h, 0) + bend * 1.6
-   woodSegment("Tronco Sakura", base, fork, 1.15 * s, tree, true, barkTone)
-   woodSegment("Tronco superior Sakura", fork, top, 0.64 * s, tree, true, barkTone)
+   local top = fork + Vector3.new(0, h * 0.46, 0) + bend * 0.55
+   woodSegment("Tronco Sakura", base, fork + Vector3.new(0, 0.3 * s, 0), 1.15 * s, tree, true, barkTone)
+   woodSegment("Tronco superior Sakura", fork - Vector3.new(0, 0.3 * s, 0), top, 0.72 * s, tree, true, barkTone)
    for bIdx = 1, 3 do
     local ang = bIdx * PI * 2 / 3 + tr:NextNumber(-0.35, 0.35)
     local rad = Vector3.new(math.cos(ang), 0, math.sin(ang))
     local tip = fork + rad * (6.8 * s) + Vector3.new(0, h * (0.28 + bIdx * 0.06), 0)
     if bIdx <= 2 then
-     woodSegment("Galho Sakura", fork, tip, 0.38 * s, tree, false, barkTone)
+     woodSegment("Galho Sakura", fork, tip, 0.40 * s, tree, false, barkTone)
     end
-    local cf = CFrame.new(tip + Vector3.new(0, 0.9 * s, 0))
-     * CFrame.Angles(tr:NextNumber(-0.12, 0.12), ang, tr:NextNumber(-0.12, 0.12))
-    sakuraCanopyFan(cf, 8.2 * s, 1.65 * s, 9.8 * s, if bIdx == 1 then cDeep else cMid, tree, false)
+    local cf = CFrame.new(tip + Vector3.new(0, 1.0 * s, 0))
+     * CFrame.Angles(tr:NextNumber(-0.10, 0.10), ang, tr:NextNumber(-0.10, 0.10))
+    sakuraCanopyFan(cf, 9.2 * s, 2.6 * s, 9.6 * s, if bIdx == 1 then cDeep else cMid, tree, false)
    end
-   sakuraCanopyFan(CFrame.new(top + Vector3.new(0, 1.1 * s, 0)) * CFrame.Angles(0, tr:NextNumber(0, PI), 0),
-    9.0 * s, 1.85 * s, 10.8 * s, cTop, tree, true)
+   sakuraCanopyFan(CFrame.new(top + Vector3.new(0, 1.3 * s, 0)) * CFrame.Angles(0, tr:NextNumber(0, PI), 0),
+    10.0 * s, 2.9 * s, 10.4 * s, cTop, tree, true)
   end
 
   if gNormal.Y < 0.96 then
@@ -624,50 +638,62 @@ local function generateWorld()
  heroModel:SetAttribute("SakuraArchetype", "Hero")
  heroModel.Parent = heroFolder
 
- -- Nucleo solido + nervuras sulcadas + raizes monumentais
- local heroCore = woodSegment("Cerne antigo", heroBase, heroBase + Vector3.new(0, 36, 0), 4.6, heroModel, true, P.barkDark)
+ -- Nucleo solido em duas camadas + nervuras sulcadas + raizes monumentais + almofadas de petalas
+ local heroCore = woodSegment("Cerne antigo", heroBase, heroBase + Vector3.new(0, 22, 0), 4.8, heroModel, true, P.barkDark)
  heroCore.CastShadow = true
+ local heroUpperCore = woodSegment("Cerne antigo superior", heroBase + Vector3.new(0, 20.5, 0), heroBase + Vector3.new(0, 38, 0), 3.3, heroModel, true, P.bark)
+ heroUpperCore.CastShadow = true
  for rib = 1, 6 do
   local a = rib * PI / 3
-  local offset = Vector3.new(math.cos(a) * 3.1, 0, math.sin(a) * 3.1)
-  woodSegment("Nervura ancestral", heroBase + offset, heroBase + offset * 0.55 + Vector3.new(0, 32, 0), 1.65, heroModel, false, P.bark)
+  local offset = Vector3.new(math.cos(a) * 3.2, 0, math.sin(a) * 3.2)
+  woodSegment("Nervura ancestral", heroBase + offset, heroBase + offset * 0.55 + Vector3.new(0, 33, 0), 1.65, heroModel, false, P.bark)
   -- Raizes expostas estendidas ate o chao
-  local rootMid = heroBase + Vector3.new(math.cos(a) * 9.5, 4.2, math.sin(a) * 9.5)
-  local rootEnd = heroBase + Vector3.new(math.cos(a) * 16.5, 0.2, math.sin(a) * 16.5)
-  woodSegment("Raiz monumental", heroBase + Vector3.new(0, 8.5, 0), rootMid, 1.45, heroModel, true, P.barkDark)
-  woodSegment("Ponta de raiz", rootMid, rootEnd, 0.78, heroModel, false, P.bark)
+  local rootMid = heroBase + Vector3.new(math.cos(a) * 9.5, 4.4, math.sin(a) * 9.5)
+  local rootEnd = heroBase + Vector3.new(math.cos(a) * 17.0, 0.2, math.sin(a) * 17.0)
+  woodSegment("Raiz monumental", heroBase + Vector3.new(0, 8.8, 0), rootMid, 1.48, heroModel, true, P.barkDark)
+  woodSegment("Ponta de raiz", rootMid - Vector3.new(math.cos(a) * 0.4, 0.1, math.sin(a) * 0.4), rootEnd, 0.82, heroModel, false, P.bark)
+  local petalPos = heroBase + Vector3.new(math.cos(a + 0.26) * 8.4, 0.82, math.sin(a + 0.26) * 8.4)
+  sakuraCushion("Tapete floral de raiz", CFrame.new(petalPos) * CFrame.Angles(0, a, 0), 5.6, 0.28, 4.4,
+   if rib % 2 == 0 then P.sakuraMid else P.sakuraBright, heroModel, false)
  end
 
- -- 7 grandes bracos ancestrais arqueados + sub-galhos + camadas multi-tom de floracao + cortinas pendentes
+ -- 7 grandes bracos ancestrais em 3 segmentos curvos ascendentes + sub-galhos + pingentes luminosos
  for bIdx = 1, 7 do
   local a = (bIdx - 1) * 2 * PI / 7 + 0.18
   local rad = Vector3.new(math.cos(a), 0, math.sin(a))
   local startPt = heroBase + Vector3.new(0, 27 + (bIdx % 3) * 2.5, 0)
-  local midPt = heroBase + rad * (15 + (bIdx % 2) * 3) + Vector3.new(0, 42 + (bIdx % 3) * 2, 0)
-  local tipPt = heroBase + rad * (28 + (bIdx % 2) * 4) + Vector3.new(0, 48 + (bIdx % 3) * 3, 0)
-  woodSegment("Braco ancestral", startPt, midPt, 1.75, heroModel, false, P.bark)
-  woodSegment("Braco ancestral", midPt, tipPt, 1.05, heroModel, false, P.barkLight)
+  local midPt = heroBase + rad * (14 + (bIdx % 2) * 2.5) + Vector3.new(0, 39 + (bIdx % 3) * 2, 0)
+  local elbowPt = heroBase + rad * (23 + (bIdx % 2) * 3) + Vector3.new(0, 45 + (bIdx % 3) * 2.5, 0)
+  local tipPt = heroBase + rad * (29 + (bIdx % 2) * 3.5) + Vector3.new(0, 52 + (bIdx % 3) * 2.5, 0)
+  woodSegment("Braco ancestral", startPt, midPt, 1.78, heroModel, false, P.bark)
+  woodSegment("Braco ancestral", midPt - rad * 0.4, elbowPt, 1.24, heroModel, false, P.barkLight)
+  woodSegment("Braco ancestral", elbowPt - rad * 0.3, tipPt, 0.84, heroModel, false, P.barkLight)
 
   for sub = -1, 1, 2 do
-   local subAng = a + sub * 0.45
+   local subAng = a + sub * 0.46
    local subRad = Vector3.new(math.cos(subAng), 0, math.sin(subAng))
-   local subTip = midPt + subRad * 13 + Vector3.new(0, 9.5, 0)
-   woodSegment("Ramo secundario ancestral", midPt, subTip, 0.62, heroModel, false, P.barkLight)
-   sakuraCanopyFan(CFrame.new(subTip + Vector3.new(0, 2.2, 0)) * CFrame.Angles(0.1, subAng, 0),
-    15, 3.2, 18, if sub == 1 then P.sakuraMid else P.sakuraDeep, heroModel, true)
+   local subTip = midPt + subRad * 13.5 + Vector3.new(0, 10.5, 0)
+   woodSegment("Ramo secundario ancestral", midPt, subTip, 0.65, heroModel, false, P.barkLight)
+   sakuraCanopyFan(CFrame.new(subTip + Vector3.new(0, 2.2, 0)) * CFrame.Angles(0.08, subAng, 0),
+    15.5, 3.8, 17.5, if sub == 1 then P.sakuraMid else P.sakuraDeep, heroModel, true)
   end
 
-  sakuraCanopyFan(CFrame.new(tipPt + Vector3.new(0, 2.8, 0)) * CFrame.Angles(0.08, a, 0),
-   18, 3.6, 21, P.sakuraBright, heroModel, true)
-  sakuraCanopyFan(CFrame.new(tipPt + Vector3.new(0, 5.4, 0)) * CFrame.Angles(-0.08, a + 0.5, 0),
-   14, 3.0, 16, P.sakuraPale, heroModel, false)
-  sakuraBlossomDrape(tipPt - Vector3.new(0, 1.2, 0), 9.5, 4.4, P.sakuraMid, heroModel)
-  sakuraBlossomDrape(midPt + rad * 4, 8.2, 3.8, P.sakuraDeep, heroModel)
+  sakuraCanopyFan(CFrame.new(tipPt + Vector3.new(0, 2.6, 0)) * CFrame.Angles(0.06, a, 0),
+   18.5, 4.4, 20.5, P.sakuraBright, heroModel, true)
+  sakuraCanopyFan(CFrame.new(tipPt + Vector3.new(0, 5.4, 0)) * CFrame.Angles(-0.06, a + 0.5, 0),
+   14.5, 3.6, 16.0, P.sakuraPale, heroModel, false)
+  sakuraBlossomDrape(tipPt - Vector3.new(0, 1.0, 0), 10.2, 4.2, P.sakuraMid, heroModel)
+  sakuraBlossomDrape(elbowPt + rad * 2.2, 8.6, 3.6, P.sakuraDeep, heroModel)
+  local charm = part("Amuleto cristalino ancestral", Vector3.new(0.45, 1.7, 0.45),
+   CFrame.new(elbowPt - Vector3.new(0, 5.2, 0)) * CFrame.Angles(0, a, 0),
+   P.lanternCrystal, Enum.Material.Neon, heroModel)
+  charm.Transparency = 0.12
+  optimizeDecorativeMesh(charm, false)
  end
 
- -- Cume luminoso da Grande Sakura (~62 studs de altura)
- sakuraCanopyFan(CFrame.new(heroBase + Vector3.new(0, 56, 0)) * CFrame.Angles(0, 0.4, 0), 26, 4.8, 28, P.sakuraBright, heroModel, true)
- sakuraCanopyFan(CFrame.new(heroBase + Vector3.new(0, 60.5, 0)) * CFrame.Angles(0, 1.5, 0), 20, 4.0, 22, P.sakuraPale, heroModel, false)
+ -- Cume luminoso da Grande Sakura (~64 studs de altura)
+ sakuraCanopyFan(CFrame.new(heroBase + Vector3.new(0, 56, 0)) * CFrame.Angles(0, 0.4, 0), 26.5, 5.4, 27.5, P.sakuraBright, heroModel, true)
+ sakuraCanopyFan(CFrame.new(heroBase + Vector3.new(0, 61.2, 0)) * CFrame.Angles(0, 1.5, 0), 20.5, 4.4, 21.5, P.sakuraPale, heroModel, false)
  totalPlantedTrees += 1
 
  world:SetAttribute("AssetSource", "AuthoredSakura")
@@ -709,32 +735,38 @@ local function generateWorld()
   local bladeCount = if kind == "fern" or isGlow then 4 else 3
   for j = 1, bladeCount do
    local a = j * (PI * 2 / bladeCount) + plantRng:NextNumber(0, 0.45)
-   local pose = base * CFrame.Angles(0, a, 0) * CFrame.new(0, 0.55 * scale, 0.58 * scale) * CFrame.Angles(-0.32, 0, 0)
+   local pose = base * CFrame.Angles(0, a, 0) * CFrame.new(0, 0.48 * scale, 0.72 * scale) * CFrame.Angles(-0.58, 0, 0)
    local tint = if isGlow then (if j % 2 == 0 then P.cyanGlow else P.cyanDeep)
     elseif j % 2 == 0 then P.mossLight
     else P.moss
    local mat = if isGlow then Enum.Material.Neon else Enum.Material.Grass
-   local leaf = wedge("Folhagem de sub-bosque", Vector3.new(0.44 * scale, 1.6 * scale, 0.75 * scale), pose, tint, mat, understory)
+   local leaf = wedge("Folhagem de sub-bosque", Vector3.new(0.52 * scale, 1.48 * scale, 0.88 * scale), pose, tint, mat, understory)
    optimizeDecorativeMesh(leaf, false)
   end
   undergrowthCount += 1
   return true
  end
 
- -- Tapetes de petalas caidas ao longo da trilha, raizes e clareiras
- for i = 1, 130 do
-  local z = 32 - i * 2.45
+ -- Tapetes organicos de petalas caidas em aglomerados suaves ao longo da trilha e raizes
+ for i = 1, 78 do
+  local z = 32 - i * 4.1
   local side = if i % 2 == 0 then 1 else -1
-  local x = pathX(z) + side * rng:NextNumber(7.5, 22)
+  local x = pathX(z) + side * rng:NextNumber(8.0, 23)
   if not inWalkway(x, z, -2) then
    local hit = Workspace:Raycast(Vector3.new(x, 60, z), Vector3.new(0, -100, 0), groundParams)
    if hit and hit.Material ~= Enum.Material.Water and hit.Normal.Y > 0.78 then
-    local pColor = if i % 5 == 0 then P.sakuraPale elseif i % 3 == 0 then P.sakuraMid else P.sakuraBright
-    local petal = wedge("Tapete de petalas Sakura",
-     Vector3.new(rng:NextNumber(0.75, 1.65), 0.11, rng:NextNumber(1.1, 2.2)),
-     CFrame.new(hit.Position + Vector3.new(0, 0.08, 0)) * CFrame.Angles(0, rng:NextNumber(0, 2 * PI), 0),
-     pColor, Enum.Material.SmoothPlastic, details)
-    optimizeDecorativeMesh(petal, false)
+    for sub = 1, 2 do
+     local ox = x + (sub - 1.5) * rng:NextNumber(1.1, 2.2)
+     local oz = z + (sub - 1.5) * rng:NextNumber(-1.6, 1.6)
+     local pColor = if (i + sub) % 5 == 0 then P.sakuraPale elseif (i + sub) % 3 == 0 then P.sakuraMid else P.sakuraBright
+     local diam = rng:NextNumber(1.6, 3.2)
+     local petal = part("Tapete de petalas Sakura",
+      Vector3.new(0.08, diam, diam * rng:NextNumber(0.85, 1.15)),
+      CFrame.new(hit.Position + Vector3.new(ox - x, 0.05, oz - z)) * CFrame.Angles(0, rng:NextNumber(0, 2 * PI), PI / 2),
+      pColor, Enum.Material.Fabric, details)
+     petal.Shape = Enum.PartType.Cylinder
+     optimizeDecorativeMesh(petal, false)
+    end
    end
   end
  end
@@ -758,11 +790,20 @@ local function generateWorld()
   if i % 10 == 0 then task.wait() end
  end
 
- -- Samambaias bioluminescentes ciano/turquesa no Vale Secreto e margens sombreadas
+ -- Samambaias bioluminescentes ciano/turquesa no Vale Secreto, chegada e perimetro do Santuario
  for i = 1, 14 do
   local ang = i * 2 * PI / 14
   local rad = plantRng:NextNumber(4.5, 18)
   groundPlant(hollowCenter.X + math.cos(ang) * rad, hollowCenter.Z + math.sin(ang) * rad, "glowFern")
+ end
+ for _, gSpot in ipairs({
+  {pathX(4) - 18.5, 6}, {pathX(-12) + 19.5, -14}, {pathX(-52) - 19, -52}, {pathX(-92) + 20, -92},
+  {-108, -146}, {-109, -162}, {center.X - 31, center.Z + 18}, {center.X + 32, center.Z + 18},
+  {center.X - 34, center.Z - 14}, {center.X + 34, center.Z - 12},
+ }) do
+  if not inWalkway(gSpot[1], gSpot[2], 2) then
+   groundPlant(gSpot[1], gSpot[2], "glowFern")
+  end
  end
 
  local meadowRng = Random.new(20261116)
@@ -910,18 +951,29 @@ local function generateWorld()
   local gy = terrainGroundAt(pos.X, pos.Z)
   local basePos = Vector3.new(pos.X, gy, pos.Z)
   local cf = CFrame.new(basePos) * CFrame.Angles(0, yaw, 0)
-  local plinth = part("Base da lanterna", Vector3.new(1.5, 0.7, 1.5), cf * CFrame.new(0, 0.35, 0), P.stoneDark, Enum.Material.Slate, parent)
+  local plinth = part("Base da lanterna", Vector3.new(1.7, 0.75, 1.7), cf * CFrame.new(0, 0.38, 0), P.stoneDark, Enum.Material.Slate, parent)
   solidMesh(plinth, "Lantern")
-  local post = part("Poste da lanterna", Vector3.new(0.55, 7.2, 0.55), cf * CFrame.new(0, 4.1, 0), P.lanternBody, Enum.Material.Metal, parent)
+  local plinthStep = part("Degrau da lanterna", Vector3.new(1.15, 0.45, 1.15), cf * CFrame.new(0, 0.95, 0), P.stone, Enum.Material.Slate, parent)
+  optimizeDecorativeMesh(plinthStep, false)
+  local post = part("Poste da lanterna", Vector3.new(0.52, 7.2, 0.52), cf * CFrame.new(0, 4.4, 0), P.lanternBody, Enum.Material.Metal, parent)
   solidMesh(post, "Lantern")
-  local arm = part("Braco da lanterna", Vector3.new(0.32, 0.32, 2.2), cf * CFrame.new(0, 7.6, -0.9) * CFrame.Angles(math.rad(-10), 0, 0), P.lanternBody, Enum.Material.Metal, parent)
+  local crownRing = part("Coroa da lanterna", Vector3.new(2.2, 0.34, 0.52), cf * CFrame.new(0, 7.9, 0), P.toriiTrim, Enum.Material.Metal, parent)
+  optimizeDecorativeMesh(crownRing, false)
+  local finialSpire = wedge("Pinaculo da lanterna", Vector3.new(0.45, 1.1, 0.45), cf * CFrame.new(0, 8.6, 0), P.toriiTrim, Enum.Material.Slate, parent)
+  optimizeDecorativeMesh(finialSpire, false)
+  local arm = part("Braco da lanterna", Vector3.new(0.32, 0.32, 2.3), cf * CFrame.new(0, 7.65, -0.95) * CFrame.Angles(math.rad(-10), 0, 0), P.lanternBody, Enum.Material.Metal, parent)
   optimizeDecorativeMesh(arm, false)
-  local cap = part("Capitel da lanterna", Vector3.new(1.3, 0.45, 1.3), cf * CFrame.new(0, 6.85, -1.85), P.toriiTrim, Enum.Material.Slate, parent)
+  local cap = part("Capitel da lanterna", Vector3.new(1.35, 0.45, 1.35), cf * CFrame.new(0, 6.85, -1.85), P.toriiTrim, Enum.Material.Slate, parent)
   optimizeDecorativeMesh(cap, false)
   local crystal = orb("Cristal da lanterna Sakura", (cf * CFrame.new(0, 5.95, -1.85)).Position, 0.95, P.lanternCrystal, Enum.Material.Neon, parent)
-  crystal.Size = Vector3.new(0.85, 1.25, 0.85)
+  crystal.Size = Vector3.new(0.88, 1.28, 0.88)
   crystal.Transparency = 0.14
   optimizeDecorativeMesh(crystal, false)
+  for _, side in {-1, 1} do
+   local charm = orb("Orbe pendente da lanterna", (cf * CFrame.new(side * 1.0, 7.2, 0)).Position, 0.44, P.sakuraMid, Enum.Material.Neon, parent)
+   charm.Transparency = 0.2
+   optimizeDecorativeMesh(charm, false)
+  end
  end
 
  -- Portal Torii Sakura de chegada (Z = -8, pilares afastados +/-16.5 studs fora do corredor)
@@ -930,29 +982,39 @@ local function generateWorld()
  for _, side in {-1, 1} do
   local pPos = toriiCF * CFrame.new(side * 16.5, 0, 0)
   local pGround = terrainGroundAt(pPos.X, pPos.Z)
-  local basePedestal = part("Pedestal Torii", Vector3.new(4.2, 2.2, 4.2),
+  local basePedestal = part("Pedestal Torii", Vector3.new(4.4, 2.2, 4.4),
    CFrame.new(pPos.X, pGround + 1.0, pPos.Z), P.stoneDark, Enum.Material.Slate, landmarks)
   solidMesh(basePedestal, "Landmark")
-  local pillar = part("Pilar Torii Sakura", Vector3.new(2.2, 18.5, 2.2),
-   CFrame.new(pPos.X, pGround + 10.2, pPos.Z), P.toriiRed, Enum.Material.Wood, landmarks)
+  local collar = part("Anel base Torii", Vector3.new(3.2, 0.85, 3.2),
+   CFrame.new(pPos.X, pGround + 2.35, pPos.Z), P.toriiTrim, Enum.Material.Slate, landmarks)
+  optimizeDecorativeMesh(collar, false)
+  -- Cylinder usa Size.X como comprimento quando rotacionado (0, 0, PI/2)
+  local pillar = part("Pilar Torii Sakura", Vector3.new(18.5, 2.3, 2.3),
+   CFrame.new(pPos.X, pGround + 10.6, pPos.Z), P.toriiRed, Enum.Material.Wood, landmarks)
   pillar.Shape = Enum.PartType.Cylinder
-  pillar.CFrame = CFrame.new(pPos.X, pGround + 10.2, pPos.Z) * CFrame.Angles(0, 0, PI / 2)
+  pillar.CFrame = CFrame.new(pPos.X, pGround + 10.6, pPos.Z) * CFrame.Angles(0, 0, PI / 2)
   solidMesh(pillar, "Landmark")
+  local guardStone = part("Marco lateral Torii", Vector3.new(2.2, 1.4, 2.2),
+   (toriiCF * CFrame.new(side * 20.5, pGround + 0.65, 0)), P.stone, Enum.Material.Rock, landmarks)
+  solidMesh(guardStone, "Monument")
  end
  local kasagiMain = part("Travessa superior Torii", Vector3.new(42, 1.65, 2.8),
   toriiCF * CFrame.new(0, 19.2, 0), P.toriiTrim, Enum.Material.Wood, landmarks)
  optimizeDecorativeMesh(kasagiMain, true)
- local kasagiTop = part("Cumeeira Torii", Vector3.new(44.5, 0.9, 3.3),
+ local kasagiTop = part("Cumeeira Torii", Vector3.new(45, 0.95, 3.3),
   toriiCF * CFrame.new(0, 20.3, 0), P.toriiRed, Enum.Material.Slate, landmarks)
  optimizeDecorativeMesh(kasagiTop, false)
  local nukiBeam = part("Travessa inferior Torii", Vector3.new(36, 1.15, 1.5),
   toriiCF * CFrame.new(0, 15.6, 0), P.toriiRed, Enum.Material.Wood, landmarks)
  optimizeDecorativeMesh(nukiBeam, false)
  for _, side in {-1, 1} do
-  local wingTip = wedge("Ponta curva Torii", Vector3.new(3.3, 1.5, 4.2),
-   toriiCF * CFrame.new(side * 21.8, 20.8, 0) * CFrame.Angles(0, if side == 1 then PI / 2 else -PI / 2, 0),
+  local wingTip = wedge("Ponta curva Torii", Vector3.new(3.4, 1.8, 4.6),
+   toriiCF * CFrame.new(side * 22.4, 20.9, 0) * CFrame.Angles(0, if side == 1 then PI / 2 else -PI / 2, 0),
    P.toriiTrim, Enum.Material.Slate, landmarks)
   optimizeDecorativeMesh(wingTip, false)
+  local strut = part("Esteio do Torii", Vector3.new(0.85, 3.0, 0.95),
+   toriiCF * CFrame.new(side * 8.5, 17.4, 0), P.toriiRed, Enum.Material.Wood, landmarks)
+  optimizeDecorativeMesh(strut, false)
  end
  local plaque = part("Placa do Santuario Torii", Vector3.new(2.8, 3.4, 0.8),
   toriiCF * CFrame.new(0, 17.4, 0), P.stoneDark, Enum.Material.Slate, landmarks)
@@ -1122,8 +1184,8 @@ local function generateWorld()
  stoneColumn("Pilar do santuario", center.X - 27, center.Z + 25, 20, math.rad(2))
  stoneColumn("Pilar do santuario", center.X + 28, center.Z + 25, 16, math.rad(-4))
  local fallen = between("Travessa tombada",
-  Vector3.new(center.X - 24, 2, center.Z + 17), Vector3.new(center.X + 10, 3, center.Z + 13),
-  2.8, P.stoneDark, Enum.Material.Slate, relics)
+  Vector3.new(center.X - 38, 1.0, center.Z + 18), Vector3.new(center.X - 22, 0.9, center.Z + 8),
+  2.6, P.stoneDark, Enum.Material.Slate, relics)
  optimizeDecorativeMesh(fallen, false)
 
  local ruinRng = Random.new(67173)
@@ -1208,16 +1270,17 @@ local function generateWorld()
  sigil.Transparency = 0.34
  optimizeDecorativeMesh(sigil, false)
 
+ local waterSurfaceY = -4.0
  for i = 1, 7 do
   local ang = (i / 7) * PI * 2
   local radius = 6 + (i % 3) * 3
   local leaf = orb("Nenufar de memoria",
-   Vector3.new(poolCenter.X + math.cos(ang) * radius, -1.8, poolCenter.Z + math.sin(ang) * radius),
+   Vector3.new(poolCenter.X + math.cos(ang) * radius, waterSurfaceY + 0.08, poolCenter.Z + math.sin(ang) * radius),
    3.7, P.mossLight, Enum.Material.Grass, reflection)
   leaf.Size = Vector3.new(leaf.Size.X, 0.2, leaf.Size.Z)
   optimizeDecorativeMesh(leaf, false)
   if i % 2 == 1 then
-   local blossom = Vector3.new(leaf.Position.X, -1.52, leaf.Position.Z)
+   local blossom = Vector3.new(leaf.Position.X, waterSurfaceY + 0.34, leaf.Position.Z)
    for petalIndex = 1, 4 do
     local angle = petalIndex * 2 * PI / 4 + i * 0.37
     local petal = part("Petala de nenufar", Vector3.new(0.62, 0.14, 1.12),
@@ -1258,7 +1321,7 @@ local function generateWorld()
  local boatModel = Instance.new("Model")
  boatModel.Name = "Barco de Madeira nas Margens"
  boatModel.Parent = reflection
- local boatCF = CFrame.new(-69.5, -1.55, -138.5) * CFrame.Angles(math.rad(1.5), math.rad(38), math.rad(-2))
+ local boatCF = CFrame.new(-76.5, waterSurfaceY + 0.22, -144.5) * CFrame.Angles(math.rad(1.5), math.rad(38), math.rad(-2))
  local hullBottom = part("Casco do barco", Vector3.new(3.6, 0.32, 9.4), boatCF, P.woodDark, Enum.Material.WoodPlanks, boatModel)
  optimizeDecorativeMesh(hullBottom, false)
  for _, side in ipairs({-1, 1}) do
@@ -1285,11 +1348,26 @@ local function generateWorld()
  -- Mirante das Estrelas (elevado no platô noroeste, Y ~ +14)
  local outlook = group("Mirante das Estrelas — Santuario Noroeste")
  local outlookGroundY = terrainGroundAt(outlookCenter.X, outlookCenter.Z)
- local outlookDais = part("Plataforma do mirante", Vector3.new(22, 1.2, 22),
+ -- Cylinder usa Size.X como espessura quando rotacionado (0, 0, PI/2)
+ local outlookDais = part("Plataforma do mirante", Vector3.new(1.2, 22, 22),
   CFrame.new(outlookCenter.X, outlookGroundY + 0.35, outlookCenter.Z), P.stoneDark, Enum.Material.Slate, outlook)
  outlookDais.Shape = Enum.PartType.Cylinder
  outlookDais.CFrame = CFrame.new(outlookCenter.X, outlookGroundY + 0.35, outlookCenter.Z) * CFrame.Angles(0, 0, PI / 2)
  solidMesh(outlookDais, "Landmark")
+ local outlookSeal = part("Selo astral do mirante", Vector3.new(0.14, 11.5, 11.5),
+  CFrame.new(outlookCenter.X, outlookGroundY + 0.96, outlookCenter.Z) * CFrame.Angles(0, 0, PI / 2),
+  P.lanternCrystal, Enum.Material.Neon, outlook)
+ outlookSeal.Shape = Enum.PartType.Cylinder
+ outlookSeal.Transparency = 0.58
+ optimizeDecorativeMesh(outlookSeal, false)
+ for stepIdx = 1, 8 do
+  local sx = outlookCenter.X + 12.5 + stepIdx * 4.4
+  local sz = outlookCenter.Z + 12.5 + stepIdx * 4.4
+  local sy = terrainGroundAt(sx, sz)
+  local stepPart = part("Degrau do mirante", Vector3.new(5.4, 0.9, 4.2),
+   CFrame.new(sx, sy + 0.28, sz) * CFrame.Angles(0, -PI * 0.25, 0), P.stone, Enum.Material.Slate, outlook)
+  solidMesh(stepPart, "Landmark")
+ end
  for idx = 1, 6 do
   local ang = (idx / 6) * PI * 2
   local pillarPos = Vector3.new(outlookCenter.X + math.cos(ang) * 14, 0, outlookCenter.Z + math.sin(ang) * 14)
@@ -1306,12 +1384,32 @@ local function generateWorld()
   end
  end
 
+ -- Helper para telhado de pagode em 4 aguas
+ local function buildPagodaRoof(namePrefix, centerPos, width, height, color, parent, castShadow)
+  local halfSpan = width * 0.25
+  local specs = {
+   {Vector3.new(0, 0, -halfSpan), 0},
+   {Vector3.new(0, 0, halfSpan), PI},
+   {Vector3.new(-halfSpan, 0, 0), PI * 0.5},
+   {Vector3.new(halfSpan, 0, 0), -PI * 0.5},
+  }
+  for _, s in ipairs(specs) do
+   local slope = wedge(namePrefix, Vector3.new(width, height, width * 0.5),
+    CFrame.new(centerPos + s[1]) * CFrame.Angles(0, s[2], 0), color, Enum.Material.Slate, parent)
+   slope.CastShadow = castShadow
+   optimizeDecorativeMesh(slope, castShadow)
+  end
+ end
+
  -- Clareira do Orvalho Dourado e Pavilhao do Santuario Leste (alem da ponte)
  local easternClearing = group("Clareira do Orvalho Dourado — Bosque Leste")
  local eastGroundY = terrainGroundAt(eastCenter.X, eastCenter.Z)
  local shrineFloor = part("Base do pavilhao leste", Vector3.new(18, 1.0, 18),
   CFrame.new(eastCenter.X, eastGroundY + 0.45, eastCenter.Z), P.stoneDark, Enum.Material.Slate, easternClearing)
  solidMesh(shrineFloor, "Landmark")
+ local shrineStep = part("Degrau do pavilhao leste", Vector3.new(2.6, 0.55, 8.2),
+  CFrame.new(eastCenter.X - 10.2, eastGroundY + 0.24, eastCenter.Z), P.stone, Enum.Material.Slate, easternClearing)
+ solidMesh(shrineStep, "Landmark")
  for _, sx in {-6.5, 6.5} do
   for _, sz in {-6.5, 6.5} do
    local post = part("Coluna do pavilhao", Vector3.new(1.1, 10.5, 1.1),
@@ -1319,12 +1417,17 @@ local function generateWorld()
    solidMesh(post, "Landmark")
   end
  end
- local roofLower = part("Telhado inferior pavilhao", Vector3.new(21, 1.2, 21),
-  CFrame.new(eastCenter.X, eastGroundY + 11.4, eastCenter.Z), P.toriiTrim, Enum.Material.Slate, easternClearing)
+ local roofLower = part("Telhado inferior pavilhao", Vector3.new(21, 0.9, 21),
+  CFrame.new(eastCenter.X, eastGroundY + 11.1, eastCenter.Z), P.toriiTrim, Enum.Material.Slate, easternClearing)
  optimizeDecorativeMesh(roofLower, true)
- local roofUpper = part("Telhado superior pavilhao", Vector3.new(14, 1.4, 14),
-  CFrame.new(eastCenter.X, eastGroundY + 12.7, eastCenter.Z), P.toriiRed, Enum.Material.Slate, easternClearing)
+ buildPagodaRoof("Agua inferior pavilhao", Vector3.new(eastCenter.X, eastGroundY + 12.6, eastCenter.Z), 20.5, 2.2, P.toriiRed, easternClearing, false)
+ local roofUpper = part("Telhado superior pavilhao", Vector3.new(14, 0.9, 14),
+  CFrame.new(eastCenter.X, eastGroundY + 13.8, eastCenter.Z), P.toriiTrim, Enum.Material.Slate, easternClearing)
  optimizeDecorativeMesh(roofUpper, false)
+ buildPagodaRoof("Agua superior pavilhao", Vector3.new(eastCenter.X, eastGroundY + 15.3, eastCenter.Z), 13.5, 2.4, P.toriiRed, easternClearing, false)
+ local pavilionFinial = part("Pinaculo do pavilhao", Vector3.new(0.85, 2.4, 0.85),
+  CFrame.new(eastCenter.X, eastGroundY + 17.5, eastCenter.Z), P.lanternCrystal, Enum.Material.Neon, easternClearing)
+ optimizeDecorativeMesh(pavilionFinial, false)
  local shrineOrb = orb("Orbe do orvalho leste", Vector3.new(eastCenter.X, eastGroundY + 3.2, eastCenter.Z),
   1.6, P.cyanGlow, Enum.Material.Neon, easternClearing)
  shrineOrb.Transparency = 0.15
@@ -1334,7 +1437,7 @@ local function generateWorld()
   local logPos = Vector3.new(eastCenter.X + math.cos(ang) * 16, 0, eastCenter.Z + math.sin(ang) * 16)
   local ly = terrainGroundAt(logPos.X, logPos.Z)
   local fallenLog = part("Tronco musgoso caido", Vector3.new(7.5, 1.45, 1.45),
-   CFrame.new(logPos.X, ly + 0.55, logPos.Z) * CFrame.Angles(0, ang, math.rad(90)),
+   CFrame.new(logPos.X, ly + 0.55, logPos.Z) * CFrame.Angles(0, ang, 0),
    P.bark, Enum.Material.Wood, easternClearing)
   fallenLog.Shape = Enum.PartType.Cylinder
   optimizeDecorativeMesh(fallenLog, false)
@@ -1347,35 +1450,52 @@ local function generateWorld()
  -- Cascata das Petalas na nascente norte do rio
  local cascade = group("Cascata das Petalas — Nascente Norte")
  local fallTopY = 25
+ for ledge = 1, 3 do
+  local ledgeY = 3.5 + ledge * 5.8
+  local ledgeRock = part("Degrau rochoso da cascata", Vector3.new(23, 2.8, 5.5),
+   CFrame.new(waterfallPos.X, ledgeY, waterfallPos.Z - 19.5 - ledge * 1.1), P.stoneDark, Enum.Material.Rock, cascade)
+  optimizeDecorativeMesh(ledgeRock, false)
+ end
  for idx = -2, 2 do
   local xOff = idx * 4.2
-  local sheet = part("Queda dagua da cascata", Vector3.new(5.2, 28, 1.4),
-   CFrame.new(waterfallPos.X + xOff, 11.5, waterfallPos.Z - 14) * CFrame.Angles(math.rad(14), 0, 0),
+  local sheet = part("Queda dagua da cascata", Vector3.new(5.2, 30, 1.4),
+   CFrame.new(waterfallPos.X + xOff, 10.5, waterfallPos.Z - 14) * CFrame.Angles(math.rad(14), 0, 0),
    P.waterSheet, Enum.Material.Glass, cascade)
   sheet.Transparency = 0.34
   optimizeDecorativeMesh(sheet, false)
+  if idx % 2 == 0 then
+   local foamStreak = part("Veio de espuma da cascata", Vector3.new(1.8, 29, 0.6),
+    CFrame.new(waterfallPos.X + xOff, 10.6, waterfallPos.Z - 13.1) * CFrame.Angles(math.rad(14), 0, 0),
+    P.foam, Enum.Material.SmoothPlastic, cascade)
+   foamStreak.Transparency = 0.42
+   optimizeDecorativeMesh(foamStreak, false)
+  end
  end
  for idx = 1, 5 do
   local ang = idx * PI * 2 / 5
-  local foam = orb("Espuma da cascata", Vector3.new(waterfallPos.X + math.cos(ang) * 6.5, -1.6, waterfallPos.Z - 4 + math.sin(ang) * 4.5),
+  local foam = orb("Espuma da cascata", Vector3.new(waterfallPos.X + math.cos(ang) * 6.5, waterSurfaceY + 0.16, waterfallPos.Z - 4 + math.sin(ang) * 4.5),
    3.8, P.foam, Enum.Material.SmoothPlastic, cascade)
   foam.Size = Vector3.new(4.4, 0.55, 3.6)
   foam.Transparency = 0.28
   optimizeDecorativeMesh(foam, false)
  end
  for _, side in {-1, 1} do
-  local cliffRock = part("Paredao da cascata", Vector3.new(14, fallTopY + 4, 16),
-   CFrame.new(waterfallPos.X + side * 15, (fallTopY - 2) * 0.5, waterfallPos.Z - 16) * CFrame.Angles(0, side * 0.25, 0),
+  local cliffRock = part("Paredao da cascata", Vector3.new(13, fallTopY + 6, 15),
+   CFrame.new(waterfallPos.X + side * 14.5, (fallTopY - 4) * 0.5, waterfallPos.Z - 16) * CFrame.Angles(math.rad(6), side * 0.28, side * -0.06),
    P.stoneDark, Enum.Material.Rock, cascade)
   solidMesh(cliffRock, "Boulder")
+  local shoulderRock = part("Contraforte da cascata", Vector3.new(10, 14, 12),
+   CFrame.new(waterfallPos.X + side * 20, 5.5, waterfallPos.Z - 12) * CFrame.Angles(0, side * 0.45, side * -0.1),
+   P.stone, Enum.Material.Rock, cascade)
+  solidMesh(shoulderRock, "Boulder")
  end
 
  -- Torre do Santuario das Nuvens na crista norte (silhueta ao fundo da Grande Sakura)
  local spire = group("Torre do Santuario das Nuvens")
  local spireX, spireZ = center.X + 26, -398
  local spireY = terrainGroundAt(spireX, spireZ)
- local spireBase = part("Embasamento da torre", Vector3.new(26, 8, 26),
-  CFrame.new(spireX, spireY + 3, spireZ), P.stoneDark, Enum.Material.Slate, spire)
+ local spireBase = part("Embasamento da torre", Vector3.new(26, 16, 26),
+  CFrame.new(spireX, spireY - 1, spireZ), P.stoneDark, Enum.Material.Slate, spire)
  solidMesh(spireBase, "Monument")
  local tierWidths = {18, 14, 10, 6.5}
  local curY = spireY + 7
@@ -1383,10 +1503,15 @@ local function generateWorld()
   local body = part("Pavimento da torre " .. tIdx, Vector3.new(tw, 8.5, tw),
    CFrame.new(spireX, curY + 4.25, spireZ), P.stone, Enum.Material.Slate, spire)
   optimizeDecorativeMesh(body, false)
-  local eaves = part("Beiral da torre " .. tIdx, Vector3.new(tw + 6.5, 1.3, tw + 6.5),
-   CFrame.new(spireX, curY + 8.8, spireZ), P.toriiTrim, Enum.Material.Slate, spire)
+  local windowGlow = part("Janela iluminada da torre " .. tIdx, Vector3.new(tw * 0.28, 3.4, tw + 0.4),
+   CFrame.new(spireX, curY + 4.2, spireZ), P.lanternCrystal, Enum.Material.Neon, spire)
+  windowGlow.Transparency = 0.24
+  optimizeDecorativeMesh(windowGlow, false)
+  local eaves = part("Beiral da torre " .. tIdx, Vector3.new(tw + 6.5, 1.0, tw + 6.5),
+   CFrame.new(spireX, curY + 8.6, spireZ), P.toriiTrim, Enum.Material.Slate, spire)
   optimizeDecorativeMesh(eaves, false)
-  curY += 9.8
+  buildPagodaRoof("Telhado da torre " .. tIdx, Vector3.new(spireX, curY + 10.2, spireZ), tw + 5.8, 2.2, P.toriiRed, spire, false)
+  curY += 10.2
  end
  local finial = part("Pinaculo da torre", Vector3.new(1.6, 8.5, 1.6),
   CFrame.new(spireX, curY + 4, spireZ), P.lanternCrystal, Enum.Material.Neon, spire)
@@ -1528,10 +1653,10 @@ local function generateWorld()
    haze = 0.58, density = 0.18, bloom = 0.17,
   },
   {
-   name = "Starry Dream Night", clock = 23.75, brightness = 1.05,
-   ambient = Color3.fromRGB(44, 52, 108), outdoor = Color3.fromRGB(68, 82, 134),
+   name = "Starry Dream Night", clock = 23.75, brightness = 1.15,
+   ambient = Color3.fromRGB(64, 72, 128), outdoor = Color3.fromRGB(94, 108, 162),
    atm = Color3.fromRGB(92, 108, 182), decay = Color3.fromRGB(46, 52, 114),
-   tint = Color3.fromRGB(194, 204, 255), exposure = -0.14,
+   tint = Color3.fromRGB(204, 212, 255), exposure = -0.04,
    sunTint = Color3.fromRGB(18, 20, 46), shadeTint = Color3.fromRGB(6, 10, 28),
    cloud = Color3.fromRGB(112, 126, 188), cloudCover = 0.14, cloudDensity = 0.14, stars = 3200, rays = 0.0, glow = 1.85, fireflyRate = 8,
    haze = 0.34, density = 0.12, bloom = 0.14,
