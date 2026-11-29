@@ -753,6 +753,29 @@ O Antigravity deve pesquisar e estudar técnicas atuais por conta própria, alé
 
 **Importante sobre o material de referência:** o criador enviará novamente a imagem do Tung Tung Sahur, a imagem de pétalas no chão e os vídeos de referência de movimento. Assim que forem anexados, o agente deve inspecioná-los no contexto completo e atualizar as decisões visuais/de locomoção. Não alegar que viu referências ainda não recebidas.
 
-### 15.11 Limite desta revisão
+### 15.11 Referências de combate e apresentação cinematográfica
 
-Esta revisão especifica rigs, animação corporal/locomoção, câmera, navegação de NPCs, aparência do personagem e ambiente. Ela não contém instruções de manejo, coreografia ou uso de armas. Não improvisar uma seção desse tipo; manter a implementação dentro do escopo seguro e descrito aqui.
+Os vídeos que o criador reenviar também devem ser analisados como referências de **ritmo, fluidez, velocidade percebida, enquadramento, leitura visual, continuidade de movimento, sensação de impacto e progressão de combos estilizados**. Não ignorar essa parte dos vídeos.
+
+- O combate deve transmitir energia, rapidez e precisão de videogame de ação/RPG, sem ficar travado, lento ou com movimentos repetidos.
+- Em termos de animação e deslocamento de jogo, sequências de combo devem ter continuidade visual e avanço direcional convincente: o personagem acompanha o foco do confronto e progride para a frente quando a ação pede, em vez de executar toda a sequência parado no mesmo lugar.
+- A orientação do personagem e a câmera devem acompanhar o alvo de forma estável, evitando que a ação visual pareça direcionada para o lado oposto.
+- Preservar controle responsivo, janelas claras de entrada, recuperação, aterrissagem e transições entre solo e ar. Os vídeos definem a sensação desejada; o agente deve estudar e propor uma implementação própria compatível com o projeto.
+- A apresentação deve ser estilizada e própria do universo do jogo, sem copiar animações, assets ou coreografias protegidas de outros títulos.
+
+### 15.12 Elevação de qualidade dos VFX de todo o elenco
+
+Revisar os efeitos atuais do jogador, de **cada tipo de inimigo, Mini Boss e Boss Final**. Não considerar os VFX concluídos só porque existem partículas básicas.
+
+- Dar a cada personagem uma assinatura visual reconhecível, coerente com sua madeira, flores, energia, personalidade, raridade e nível de ameaça. Não reutilizar o mesmo pacote visual com apenas troca de cor.
+- Criar acabamento em camadas: forma/núcleo visual legível, rastro ou movimento, partículas secundárias, resposta de impacto e dissipação limpa. Cada efeito deve ter silhueta e timing próprios.
+- Melhorar especialmente a qualidade percebida dos efeitos em movimento: rastros elegantes, transições suaves, partículas bem distribuídas, boa leitura em câmera próxima e ausência de explosões visuais sem propósito.
+- Sincronizar visualmente os efeitos com as animações e eventos do jogo, evitando efeitos que apareçam atrasados, continuem depois da ação ou se separem do personagem.
+- O jogador deve ter VFX próprios para movimentação e habilidades; cada família de inimigos deve ter identidade distinta; Mini Boss e Boss Final devem ter presença visual progressivamente mais marcante.
+- Pesquisar técnicas atuais de VFX no Roblox e testar soluções próprias. Não depender apenas de fumaça, partículas padrão ou um único efeito genérico.
+- Manter a tela legível: efeitos não podem esconder o personagem, o alvo, os indicadores importantes ou o cenário. Implementar níveis de qualidade e redução inteligente por distância/dispositivo, sem destruir a identidade visual em Android.
+- Medir custo de partículas, transparências, emitters, luzes e objetos temporários; reutilizar e limpar recursos. Preferir qualidade visual obtida por composição e timing, não por quantidade indiscriminada.
+
+### 15.13 Critério de interpretação e ausência de bloqueio criativo
+
+Esta ordem não limita o agente a corrigir apenas rigs, locomoção ou floresta. Os vídeos de combate fazem parte das referências desta rodada e devem orientar a apresentação e a sensação do sistema. O agente pode sugerir e implementar melhorias adicionais coerentes com a visão do jogo, respeitando estabilidade, desempenho, direitos de uso, identidade dos personagens e as regras de publicação já definidas.
