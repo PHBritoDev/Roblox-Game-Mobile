@@ -20,6 +20,9 @@
         }
       }
     },
+    "ReplicatedStorage": {
+      "$path": "src/shared"
+    },
     "ServerScriptService": {
       "$path": "src/server"
     },

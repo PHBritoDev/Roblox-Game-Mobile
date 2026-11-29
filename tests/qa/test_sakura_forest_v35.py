@@ -54,6 +54,71 @@ class SakuraForestV35Tests(unittest.TestCase):
         self.assertIn("Enum.Material.Fabric", WORLD)
         self.assertIn('"Degrau do mirante"', WORLD)
 
+    def test_blender_3d_assets_pbr_textures_and_exports_exist(self):
+        blend_file = ROOT / "assets/blender/SakuraForestV35.blend"
+        builder_script = ROOT / "tools/blender/build_sakura_assets.py"
+        self.assertTrue(blend_file.is_file() and blend_file.stat().st_size > 100_000)
+        self.assertTrue(builder_script.is_file() and builder_script.stat().st_size > 10_000)
+
+        for stem in ("SakuraHero", "SakuraArching", "SakuraWeeping", "SakuraGrove", "SakuraHorizon", "SakuraProps"):
+            fbx = ROOT / f"assets/blender/exports/{stem}.fbx"
+            glb = ROOT / f"assets/blender/exports/{stem}.glb"
+            self.assertTrue(fbx.is_file() and fbx.stat().st_size > 10_000, f"Missing/empty {fbx}")
+            self.assertTrue(glb.is_file() and glb.stat().st_size > 10_000, f"Missing/empty {glb}")
+
+        for tex_name in (
+            "sakura_bark_albedo.png",
+            "sakura_bark_normal.png",
+            "sakura_bark_roughness.png",
+            "sakura_blossom_albedo.png",
+            "sakura_blossom_normal.png",
+            "sakura_blossom_roughness.png",
+            "mossy_rock_albedo.png",
+            "mossy_rock_normal.png",
+            "mossy_rock_roughness.png",
+            "woodland_fern_albedo.png",
+            "glow_bloom_albedo.png",
+        ):
+            tex = ROOT / f"assets/blender/textures/{tex_name}"
+            self.assertTrue(tex.is_file() and tex.stat().st_size > 1_000, f"Missing/empty {tex}")
+
+    def test_client_blender_mesh_renderer_falling_petals_and_rojo_projects(self):
+        for mod_name in (
+            "init.luau",
+            "Textures.luau",
+            "HeroData.luau",
+            "ArchingWeepingData.luau",
+            "GroveHorizonData.luau",
+            "PropsData.luau",
+        ):
+            mod_path = ROOT / f"src/shared/SakuraMeshes/{mod_name}"
+            self.assertTrue(mod_path.is_file() and mod_path.stat().st_size > 500, f"Missing {mod_path}")
+
+        init_src = (ROOT / "src/shared/SakuraMeshes/init.luau").read_text(encoding="utf-8")
+        self.assertIn("FixedSize = true", init_src)
+        self.assertNotIn("RenderFidelity", init_src)
+        self.assertNotIn("InsertService", init_src)
+
+        renderer_path = ROOT / "src/client/SakuraBlenderRenderer.client.luau"
+        petals_path = ROOT / "src/client/SakuraFallingPetals.client.luau"
+        self.assertTrue(renderer_path.is_file())
+        self.assertTrue(petals_path.is_file())
+        renderer_src = renderer_path.read_text(encoding="utf-8")
+        petals_src = petals_path.read_text(encoding="utf-8")
+        self.assertIn("DreamcoreLocalBlenderForest", renderer_src)
+        self.assertIn("BlenderTreesRendered", renderer_src)
+        self.assertIn("DreamcoreLocalFallingPetals", petals_src)
+        self.assertIn("SakuraPetal3D", petals_src)
+
+        proj_texts = [
+            (ROOT / name).read_text(encoding="utf-8")
+            for name in ("default.project.json", "bundled.project.json", "mobile-premium.project.json")
+        ]
+        self.assertEqual(len(set(proj_texts)), 1, "Rojo project files diverged")
+        self.assertIn('"ReplicatedStorage"', proj_texts[0])
+        self.assertIn('"src/shared"', proj_texts[0])
+        self.assertNotIn("ServerStorage", proj_texts[0])
+
 
 if __name__ == "__main__":
     unittest.main()

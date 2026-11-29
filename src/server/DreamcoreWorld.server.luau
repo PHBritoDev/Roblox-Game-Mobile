@@ -221,23 +221,23 @@ local function generateWorld()
   local dRiver = if z > -304 then (math.abs(x - riverX(z)) - 22) else 999
   local dPlunge = math.sqrt((x - waterfallPos.X)^2 + (z - waterfallPos.Z)^2) - 18
   local dCore = math.min(dMain, dBridge, dLake, dSanctuary, dEast, dHollow, dRiver, dPlunge)
-  local flatBlend = smoothstep(0, 34, dCore)
+  local flatBlend = smoothstep(0, 26, dCore)
   if flatBlend <= 0.001 then return 0 end
 
-  -- Rampas e patamares especificos
+  -- Rampas e patamares especificos para profundidade multi-plano (1o, 2o e 3o planos)
   local dOverlook = math.sqrt((x - outlookCenter.X)^2 + (z - outlookCenter.Z)^2)
-  local overlookElev = 14 * (1 - smoothstep(22, 68, dOverlook))
-  local dFallCliff = math.sqrt((x - waterfallPos.X)^2 + (z - (waterfallPos.Z - 42))^2)
-  local fallCliffElev = 26 * (1 - smoothstep(22, 66, dFallCliff))
+  local overlookElev = 16 * (1 - smoothstep(22, 68, dOverlook))
+  local dFallCliff = math.sqrt((x - waterfallPos.X)^2 + (z - (waterfallPos.Z - 44))^2)
+  local fallCliffElev = 32 * (1 - smoothstep(22, 68, dFallCliff))
 
-  local northRise = 30 * smoothstep(-328, -510, z)
-  local westRise = 26 * smoothstep(-215, -455, x)
-  local eastRise = 24 * smoothstep(278, 465, x)
-  local southRise = 18 * smoothstep(68, 305, z)
+  local northRise = 40 * smoothstep(-318, -515, z)
+  local westRise = 34 * smoothstep(-195, -455, x)
+  local eastRise = 32 * smoothstep(262, 465, x)
+  local southRise = 22 * smoothstep(58, 305, z)
 
-  local rolling = math.max(0, (math.noise(x / 92, z / 92, 3.1) + 0.34) * 9.5)
+  local rolling = math.max(0, (math.noise(x / 84, z / 84, 3.1) + 0.36) * 11.5)
   local ridge = math.max(northRise, fallCliffElev, westRise, eastRise, southRise, overlookElev)
-  return flatBlend * math.clamp(rolling + ridge, 0, 42)
+  return flatBlend * math.clamp(rolling + ridge, 0, 46)
  end
 
  stage("BuildingGround")
@@ -403,6 +403,14 @@ local function generateWorld()
   tree.Name = "Sakura " .. archetype
   tree:SetAttribute("AuthoredTree", true)
   tree:SetAttribute("SakuraArchetype", archetype)
+  tree:SetAttribute("TreeBasePos", Vector3.new(x, gy, z))
+  tree:SetAttribute("TreeScale", s)
+  tree:SetAttribute("PaletteIdx", paletteIdx or 1)
+  local treeYaw = tr:NextNumber(0, PI * 2)
+  if archetype == "Arching" then
+   treeYaw = (if x <= pathX(z) then 0 else PI) + tr:NextNumber(-0.22, 0.22)
+  end
+  tree:SetAttribute("TreeYaw", treeYaw)
   tree.Parent = family
 
   local base = Vector3.new(x, gy - 0.45, z)
@@ -509,6 +517,11 @@ local function generateWorld()
   end
 
   authoredTrees += 1
+  for _, partObj in ipairs(tree:GetDescendants()) do
+   if partObj:IsA("BasePart") then
+    partObj:SetAttribute("BlenderVisualProxy", true)
+   end
+  end
   if authoredTrees % 10 == 0 then task.wait() end
   return tree
  end
@@ -609,14 +622,30 @@ local function generateWorld()
   recordTreeSite(forestTreeSites, entry[1], entry[2], entry[3], "Weeping", idx % 3 + 1)
  end
 
- -- 4) Bosque de horizonte nas cristas altas (3o plano profundo, ~40 exemplares)
+ -- 3b) Enquadramento monumental de chegada (1o plano perto do spawn) e bosquetes de encosta (2o plano)
+ for _, fg in ipairs({
+  {pathX(16) - 20.5, 16, 1.48, "Arching", 1},
+  {pathX(16) + 20.5, 16, 1.54, "Arching", 2},
+  {pathX(-210) - 42, -210, 1.52, "Grove", 1},
+  {pathX(-210) + 42, -210, 1.46, "Grove", 3},
+  {center.X - 66, center.Z - 26, 1.58, "Grove", 2},
+  {center.X + 68, center.Z - 22, 1.52, "Grove", 1},
+  {-155, -245, 1.42, "Grove", 2},
+  {185, -240, 1.44, "Grove", 3},
+  {-260, -140, 1.50, "Grove", 1},
+  {280, -110, 1.48, "Grove", 2},
+ }) do
+  recordTreeSite(forestTreeSites, fg[1], fg[2], fg[3], fg[4], fg[5])
+ end
+
+ -- 4) Bosque de horizonte nas cristas altas (3o plano profundo, ~48 exemplares)
  local horizon = group("Bosque de horizonte")
- for i = 0, 39 do
-  local angle = i * 2 * PI / 40
+ for i = 0, 47 do
+  local angle = i * 2 * PI / 48
   local x = math.cos(angle) * 435
   local z = -100 + math.sin(angle) * 480
   if z < -325 or math.abs(x - riverX(z)) > 36 then
-   table.insert(forestTreeSites, {x = x, z = z, s = 1.65 + (i % 4) * 0.25, archetype = "Horizon", paletteIdx = i % 3 + 1, horizon = true})
+   table.insert(forestTreeSites, {x = x, z = z, s = 1.72 + (i % 4) * 0.25, archetype = "Horizon", paletteIdx = i % 3 + 1, horizon = true})
   end
  end
 
@@ -636,6 +665,10 @@ local function generateWorld()
  heroModel.Name = "Grande Sakura das Memorias"
  heroModel:SetAttribute("AuthoredTree", true)
  heroModel:SetAttribute("SakuraArchetype", "Hero")
+ heroModel:SetAttribute("TreeBasePos", Vector3.new(center.X, heroGroundY, center.Z))
+ heroModel:SetAttribute("TreeScale", 1.0)
+ heroModel:SetAttribute("TreeYaw", 0.22)
+ heroModel:SetAttribute("PaletteIdx", 1)
  heroModel.Parent = heroFolder
 
  -- Nucleo solido em duas camadas + nervuras sulcadas + raizes monumentais + almofadas de petalas
@@ -694,6 +727,11 @@ local function generateWorld()
  -- Cume luminoso da Grande Sakura (~64 studs de altura)
  sakuraCanopyFan(CFrame.new(heroBase + Vector3.new(0, 56, 0)) * CFrame.Angles(0, 0.4, 0), 26.5, 5.4, 27.5, P.sakuraBright, heroModel, true)
  sakuraCanopyFan(CFrame.new(heroBase + Vector3.new(0, 61.2, 0)) * CFrame.Angles(0, 1.5, 0), 20.5, 4.4, 21.5, P.sakuraPale, heroModel, false)
+ for _, partObj in ipairs(heroModel:GetDescendants()) do
+  if partObj:IsA("BasePart") and partObj.Name ~= "Amuleto cristalino ancestral" and partObj.Name ~= "Tapete floral de raiz" then
+   partObj:SetAttribute("BlenderVisualProxy", true)
+  end
+ end
  totalPlantedTrees += 1
 
  world:SetAttribute("AssetSource", "AuthoredSakura")
@@ -730,9 +768,10 @@ local function generateWorld()
   local right = Vector3.new(0, 0, 1):Cross(normal).Unit
   local back = right:Cross(normal).Unit
   local base = CFrame.fromMatrix(hit.Position + normal * 0.06, right, normal, back)
-  local scale = plantRng:NextNumber(0.78, 1.35)
+  local scale = plantRng:NextNumber(0.85, 1.45)
   local isGlow = (kind == "glowFern")
   local bladeCount = if kind == "fern" or isGlow then 4 else 3
+  local propYaw = plantRng:NextNumber(0, PI * 2)
   for j = 1, bladeCount do
    local a = j * (PI * 2 / bladeCount) + plantRng:NextNumber(0, 0.45)
    local pose = base * CFrame.Angles(0, a, 0) * CFrame.new(0, 0.48 * scale, 0.72 * scale) * CFrame.Angles(-0.58, 0, 0)
@@ -742,6 +781,14 @@ local function generateWorld()
    local mat = if isGlow then Enum.Material.Neon else Enum.Material.Grass
    local leaf = wedge("Folhagem de sub-bosque", Vector3.new(0.52 * scale, 1.48 * scale, 0.88 * scale), pose, tint, mat, understory)
    optimizeDecorativeMesh(leaf, false)
+   leaf:SetAttribute("BlenderVisualProxy", true)
+   if j == 1 then
+    leaf:SetAttribute("PropType", if isGlow then "GlowBloom" else "SakuraFern")
+    leaf:SetAttribute("PropBasePos", hit.Position)
+    leaf:SetAttribute("PropNormal", normal)
+    leaf:SetAttribute("PropScale", if isGlow then scale * 1.3 else scale)
+    leaf:SetAttribute("PropYaw", propYaw)
+   end
   end
   undergrowthCount += 1
   return true
@@ -797,9 +844,11 @@ local function generateWorld()
   groundPlant(hollowCenter.X + math.cos(ang) * rad, hollowCenter.Z + math.sin(ang) * rad, "glowFern")
  end
  for _, gSpot in ipairs({
-  {pathX(4) - 18.5, 6}, {pathX(-12) + 19.5, -14}, {pathX(-52) - 19, -52}, {pathX(-92) + 20, -92},
-  {-108, -146}, {-109, -162}, {center.X - 31, center.Z + 18}, {center.X + 32, center.Z + 18},
-  {center.X - 34, center.Z - 14}, {center.X + 34, center.Z - 12},
+  {pathX(12) - 14.5, 12}, {pathX(10) + 14.5, 10}, {pathX(4) - 18.5, 6}, {pathX(-12) + 19.5, -14},
+  {pathX(-26) - 15.5, -26}, {pathX(-52) - 19, -52}, {pathX(-92) + 20, -92}, {pathX(-132) - 16, -132},
+  {-108, -146}, {-109, -162}, {-92, -130}, {center.X - 31, center.Z + 18}, {center.X + 32, center.Z + 18},
+  {center.X - 34, center.Z - 14}, {center.X + 34, center.Z - 12}, {center.X - 18, center.Z + 32},
+  {center.X + 18, center.Z + 32},
  }) do
   if not inWalkway(gSpot[1], gSpot[2], 2) then
    groundPlant(gSpot[1], gSpot[2], "glowFern")
@@ -875,6 +924,12 @@ local function generateWorld()
       else
        optimizeDecorativeMesh(rock, false)
       end
+      rock:SetAttribute("BlenderVisualProxy", true)
+      rock:SetAttribute("PropType", "MossyBoulder")
+      rock:SetAttribute("PropBasePos", ground.Position)
+      rock:SetAttribute("PropNormal", ground.Normal)
+      rock:SetAttribute("PropScale", width * 0.45)
+      rock:SetAttribute("PropYaw", angle)
       stonePieces += 1
      end
     end
@@ -1441,10 +1496,17 @@ local function generateWorld()
    P.bark, Enum.Material.Wood, easternClearing)
   fallenLog.Shape = Enum.PartType.Cylinder
   optimizeDecorativeMesh(fallenLog, false)
+  fallenLog:SetAttribute("BlenderVisualProxy", true)
+  fallenLog:SetAttribute("PropType", "FallenMossyLog")
+  fallenLog:SetAttribute("PropBasePos", Vector3.new(logPos.X, ly, logPos.Z))
+  fallenLog:SetAttribute("PropNormal", Vector3.new(0, 1, 0))
+  fallenLog:SetAttribute("PropScale", 1.0)
+  fallenLog:SetAttribute("PropYaw", ang)
   local mossTop = part("Cobertura de musgo antigo", Vector3.new(6.8, 0.22, 1.15),
    CFrame.new(logPos.X, ly + 1.25, logPos.Z) * CFrame.Angles(0, ang, 0),
    P.mossLight, Enum.Material.Grass, easternClearing)
   optimizeDecorativeMesh(mossTop, false)
+  mossTop:SetAttribute("BlenderVisualProxy", true)
  end
 
  -- Cascata das Petalas na nascente norte do rio
@@ -1666,9 +1728,9 @@ local function generateWorld()
  local atmosphere = Lighting:FindFirstChildOfClass("Atmosphere") or Instance.new("Atmosphere")
  atmosphere.Name = "DreamcoreAtmosphere"
  atmosphere.Density = 0.16
- atmosphere.Offset = 0.14
+ atmosphere.Offset = 0.22
  atmosphere.Haze = 0.56
- atmosphere.Glare = 0.12
+ atmosphere.Glare = 0.22
  atmosphere.Parent = Lighting
 
  local bloom = Lighting:FindFirstChild("DreamcoreBloom") or Instance.new("BloomEffect")
@@ -1691,10 +1753,10 @@ local function generateWorld()
 
  local depth = Lighting:FindFirstChild("DreamcoreDepth") or Instance.new("DepthOfFieldEffect")
  depth.Name = "DreamcoreDepth"
- depth.FarIntensity = 0.03
+ depth.FarIntensity = 0.08
  depth.NearIntensity = 0
- depth.FocusDistance = 120
- depth.InFocusRadius = 95
+ depth.FocusDistance = 135
+ depth.InFocusRadius = 110
  depth.Parent = Lighting
 
  local sky = Lighting:FindFirstChild("DreamcoreSky") or Instance.new("Sky")
