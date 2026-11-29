@@ -3,7 +3,7 @@ from pathlib import Path
 import unittest
 
 SRC = (Path(__file__).resolve().parents[2] / "src/server/DreamcoreWorld.server.luau").read_text(encoding="utf-8")
-SITES = SRC.split("local meshTreeSites = {}", 1)[1].split("-- 3) Paisagem ribeirinha", 1)[0]
+SITES = SRC.split("local meshTreeSites = {}", 1)[1].split("-- 3) Anel monumental de horizonte", 1)[0]
 
 
 class TreeSpacingTests(unittest.TestCase):

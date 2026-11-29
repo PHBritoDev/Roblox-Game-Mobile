@@ -22,12 +22,10 @@ class AuroraMobileTests(unittest.TestCase):
             "p.CastShadow=false",
             "connection:Disconnect()",
             "folder:Destroy()",
-            "Reflexo Aurora Lago",
-            "Reflexo Aurora Rio",
             "sampleOpenSky(",
         ]:
             self.assertIn(phrase, SRC)
-        for disallowed in ["SoundId", "RemoteEvent", "InsertService", "require("]:
+        for disallowed in ["SoundId", "RemoteEvent", "InsertService", "require(", "Reflexo Aurora Lago", "Reflexo Aurora Rio"]:
             self.assertNotIn(disallowed, SRC)
 
     def test_daylight_and_unready_world_are_hidden(self):
@@ -36,8 +34,6 @@ class AuroraMobileTests(unittest.TestCase):
         self.assertIn("return 0", SRC)
         self.assertIn('ForestState")~="Ready"', SRC)
         self.assertIn("band.beam.Enabled=false", SRC)
-        self.assertIn("lakeShimmer.Enabled=false", SRC)
-        self.assertIn("riverShimmer.Enabled=false", SRC)
 
     def test_subtle_motion_and_gradient(self):
         self.assertTrue(re.search(r"math\.sin\(clock\*0\.\d+\+band\.phase\)", SRC))

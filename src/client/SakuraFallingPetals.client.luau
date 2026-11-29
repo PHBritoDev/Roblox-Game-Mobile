@@ -17,11 +17,11 @@ local folder = Instance.new("Folder")
 folder.Name = "DreamcoreLocalFallingPetals"
 folder.Parent = Workspace
 
-local PLAYER_PETALS = 48
-local HERO_PETALS = 16
+local PLAYER_PETALS = 64
+local HERO_PETALS = 20
 local TOTAL_PETALS = PLAYER_PETALS + HERO_PETALS
 local UPDATE_INTERVAL = 0.033 -- 30 Hz suave para queda e rodopio organico
-local HERO_CENTER = Vector3.new(math.sin((-245 + 5) * 0.027) * 10 + math.sin(-245 * 0.059) * 2.5, 22, -281)
+local HERO_CENTER = Vector3.new(math.sin((-340 + 5) * 0.022) * 14 + math.sin(-340 * 0.048) * 3.5, 28, -340)
 
 local PETAL_COLORS = {
 	Color3.fromRGB(255, 224, 240),

@@ -130,9 +130,9 @@ def generate_pbr_textures(size=256):
             idx = y * size + x
             bark_h[idx] = h
             bark_r[idx] = clamp01(0.84 - h * 0.16)
-            base_r = lerp(0.18, 0.36, h) + lenticel * 0.12
-            base_g = lerp(0.12, 0.24, h) + lenticel * 0.08
-            base_b = lerp(0.22, 0.38, h) + lenticel * 0.10
+            base_r = lerp(0.36, 0.68, h) + lenticel * 0.10
+            base_g = lerp(0.30, 0.60, h) + lenticel * 0.08
+            base_b = lerp(0.42, 0.72, h) + lenticel * 0.10
             p = idx * 4
             bark_alb[p] = clamp01(base_r)
             bark_alb[p + 1] = clamp01(base_g)
@@ -295,9 +295,9 @@ def add_organic_branch(
     flute_freq=3,
     twist_rate=0.6,
     seed=1.0,
-    bark_dark=(0.24, 0.16, 0.28),
-    bark_mid=(0.44, 0.34, 0.48),
-    moss_tint=(0.24, 0.50, 0.42),
+    bark_dark=(0.34, 0.28, 0.38),
+    bark_mid=(0.66, 0.58, 0.68),
+    moss_tint=(0.26, 0.58, 0.48),
 ):
     p0, p1, p2, p3 = [Vector(p) for p in points]
     r_start, r_end = radii
@@ -393,13 +393,13 @@ def add_blossom_cluster(
     radii,
     subdivisions=2,
     noise_scale=0.14,
-    noise_amp=0.38,
+    noise_amp=0.50,
     seed=1.0,
     tilt_euler=(0.0, 0.0, 0.0),
-    c_deep=(0.56, 0.18, 0.56),
-    c_mid=(0.90, 0.38, 0.72),
-    c_bright=(1.0, 0.74, 0.88),
-    c_pale=(1.0, 0.91, 0.97),
+    c_deep=(0.44, 0.08, 0.50),
+    c_mid=(0.86, 0.22, 0.72),
+    c_bright=(1.0, 0.64, 0.90),
+    c_pale=(1.0, 0.90, 0.98),
 ):
     temp = bmesh.new()
     bmesh.ops.create_icosphere(temp, subdivisions=subdivisions, radius=1.0)

@@ -78,37 +78,6 @@ for index=1,MAX_BANDS do
  bands[index]=createBand(index)
 end
 
--- Reflexos lentos na superficie do Lago do Reflexo e da travessia do rio.
-local function createWaterShimmer(name,centerPos,span)
- local left,leftAttach=anchor(name.." A")
- local right,rightAttach=anchor(name.." B")
- left.CFrame=CFrame.new(centerPos+Vector3.new(-span,0,-span*0.35))
- right.CFrame=CFrame.new(centerPos+Vector3.new(span,0,span*0.35))
- local beam=Instance.new("Beam")
- beam.Name=name
- beam.Attachment0=leftAttach
- beam.Attachment1=rightAttach
- beam.FaceCamera=false
- beam.Segments=10
- beam.Width0=10
- beam.Width1=10
- beam.LightEmission=0.45
- beam.LightInfluence=0
- beam.CurveSize0=8
- beam.CurveSize1=-8
- beam.Enabled=false
- beam.Color=ColorSequence.new({
-  ColorSequenceKeypoint.new(0,palette[1]),
-  ColorSequenceKeypoint.new(0.5,palette[3]),
-  ColorSequenceKeypoint.new(1,palette[4]),
- })
- beam.Parent=left
- return beam
-end
-
-local lakeShimmer=createWaterShimmer("Reflexo Aurora Lago",Vector3.new(-84,-3.88,-151),13)
-local riverShimmer=createWaterShimmer("Reflexo Aurora Rio",Vector3.new(132,-3.88,-89),12)
-
 -- Luz difusa sutil local modulada pela abertura de copa (sem criar dezenas de luzes).
 local skyFillAnchor=anchor("AuroraSkyFill")
 local skyFillLight=Instance.new("PointLight")
@@ -149,8 +118,6 @@ local function updateAurora(dt)
  local factor=nightVisibility()
  if ReplicatedStorage:GetAttribute("ForestState")~="Ready" or not root or factor<0.02 then
   for _,band in bands do band.beam.Enabled=false end
-  lakeShimmer.Enabled=false
-  riverShimmer.Enabled=false
   skyFillLight.Enabled=false
   if wasAuroraActive then
    wasAuroraActive=false
@@ -202,27 +169,6 @@ local function updateAurora(dt)
   band.beam.Width0=28+i*6+math.sin(clock*0.15+band.phase)*5
   band.beam.Width1=24+i*5+math.cos(clock*0.14+band.phase)*5
   band.beam.Enabled=true
- end
-
- -- Reflexos suaves na agua sincronizados com a aurora
- local waterPulse=0.11+math.sin(clock*0.28)*0.025
- local waterAlpha=1-(waterPulse*factor)
- local shimmerSeq=NumberSequence.new({
-  NumberSequenceKeypoint.new(0,1),
-  NumberSequenceKeypoint.new(0.25,waterAlpha),
-  NumberSequenceKeypoint.new(0.5,math.clamp(waterAlpha-0.04,0.72,1)),
-  NumberSequenceKeypoint.new(0.75,waterAlpha),
-  NumberSequenceKeypoint.new(1,1),
- })
- local shimmerColor=ColorSequence.new({
-  ColorSequenceKeypoint.new(0,cMain),
-  ColorSequenceKeypoint.new(0.5,cBlend),
-  ColorSequenceKeypoint.new(1,cNext),
- })
- for _,shimmer in {lakeShimmer,riverShimmer} do
-  shimmer.Color=shimmerColor
-  shimmer.Transparency=shimmerSeq
-  shimmer.Enabled=true
  end
 
  -- Contribuicao sutil de luz violeta/magenta em areas abertas sob o ceu

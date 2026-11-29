@@ -1,12 +1,13 @@
--- Renderizador local de malhas 3D esculpidas no Blender 5.3 para a Floresta Sakura V35.
--- Mantem fisica/colisoes de troncos no servidor intactas, substituindo apenas a camada visual
--- por MeshParts autorais via EditableMesh (zero downloads externos, suporta StreamingEnabled).
+-- Renderizador local 3D hibrido da Floresta Sakura V36 (Blender 5.3 + malhas 3D reais texturizadas).
+-- Mantem colisoes leves no servidor e renderiza 100% da floresta, flora e marcos em 3D real (zero blocos genericos).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local localPlayer = Players.LocalPlayer
-local SakuraMeshes = require(ReplicatedStorage:WaitForChild("SakuraMeshes"))
+local SakuraMeshesFolder = ReplicatedStorage:WaitForChild("SakuraMeshes")
+local SakuraMeshes = require(SakuraMeshesFolder)
+local StudioAssets = require(SakuraMeshesFolder:WaitForChild("StudioAssets"))
 
 local oldFolder = Workspace:FindFirstChild("DreamcoreLocalBlenderForest")
 if oldFolder then
@@ -18,58 +19,44 @@ renderFolder.Name = "DreamcoreLocalBlenderForest"
 renderFolder.Parent = Workspace
 
 local PALETTE_TINTS = {
-	Color3.fromRGB(255, 248, 252),
-	Color3.fromRGB(238, 224, 255),
-	Color3.fromRGB(255, 226, 242),
+	Color3.fromRGB(255, 250, 255),
+	Color3.fromRGB(246, 224, 255),
+	Color3.fromRGB(255, 228, 246),
 }
 
 local templatesReady = false
-local treeTemplates = {}
-local propTemplates = {}
-local templatesLoaded = 0
-
-local function countValidTemplates()
-	local total = 0
-	for _, bundle in pairs(treeTemplates) do
-		if bundle.trunk and bundle.canopy then
-			total += 2
-		end
-	end
-	for _, spec in pairs(propTemplates) do
-		if spec then
-			total += 1
-		end
-	end
-	return total
-end
+local studioTemplates = {}
+local blenderTreeTemplates = {}
+local blenderPropTemplates = {}
 
 local function ensureTemplates()
 	if templatesReady then
 		return
 	end
-	for _, archetype in ipairs({ "Hero", "Arching", "Weeping", "Grove" }) do
+	local loaded = 0
+	for key in pairs(StudioAssets.CATALOG) do
+		local entry = StudioAssets.createTemplate(key)
+		if entry then
+			studioTemplates[key] = entry
+			loaded += 1
+		end
+	end
+
+	-- Arvore arqueada e flora complementar esculpidas no Blender 5.3 (casca cinza-lavanda clara)
+	for _, archetype in ipairs({ "Arching", "Weeping" }) do
 		local trunk = SakuraMeshes.createTemplate(archetype .. "Trunk", Enum.Material.SmoothPlastic, false, "SakuraBark")
 		local canopy = SakuraMeshes.createTemplate(archetype .. "Canopy", Enum.Material.SmoothPlastic, true, "SakuraBlossom")
 		if trunk and canopy then
-			treeTemplates[archetype] = { trunk = trunk, canopy = canopy }
+			blenderTreeTemplates[archetype] = { trunk = trunk, canopy = canopy }
+			loaded += 2
 		end
 	end
-	local horizonTrunk = SakuraMeshes.createTemplate("HorizonTrunk", Enum.Material.SmoothPlastic, false, "SakuraBark")
-	local horizonCanopy = SakuraMeshes.createTemplate("HorizonCanopy", Enum.Material.SmoothPlastic, true, "SakuraBlossom")
-	if horizonTrunk and horizonCanopy then
-		treeTemplates.Horizon = { trunk = horizonTrunk, canopy = horizonCanopy }
-	elseif treeTemplates.Grove then
-		treeTemplates.Horizon = treeTemplates.Grove
-	end
+	blenderPropTemplates.SakuraFern = SakuraMeshes.createTemplate("SakuraFern", Enum.Material.Grass, true, nil)
+	blenderPropTemplates.GlowBloom = SakuraMeshes.createTemplate("GlowBloom", Enum.Material.Neon, true, nil)
+	if blenderPropTemplates.SakuraFern then loaded += 1 end
+	if blenderPropTemplates.GlowBloom then loaded += 1 end
 
-	propTemplates.GlowBloom = SakuraMeshes.createTemplate("GlowBloom", Enum.Material.Neon, true, nil)
-	propTemplates.SakuraFern = SakuraMeshes.createTemplate("SakuraFern", Enum.Material.Grass, true, nil)
-	propTemplates.MossyBoulder = SakuraMeshes.createTemplate("MossyBoulder", Enum.Material.Rock, false, "MossyRock")
-	propTemplates.FallenMossyLog = SakuraMeshes.createTemplate("FallenMossyLog", Enum.Material.SmoothPlastic, false, "SakuraBark")
-	propTemplates.SakuraWildflower = SakuraMeshes.createTemplate("SakuraWildflower", Enum.Material.SmoothPlastic, true, "SakuraBlossom") or propTemplates.GlowBloom
-
-	templatesLoaded = countValidTemplates()
-	localPlayer:SetAttribute("BlenderTemplatesLoaded", templatesLoaded)
+	localPlayer:SetAttribute("BlenderTemplatesLoaded", loaded)
 	templatesReady = true
 end
 
@@ -85,6 +72,36 @@ local function hideProxyPart(partObj)
 	end
 end
 
+local function placeStudioMesh(assetKey, basePos, scale, yaw, normal, tintColor, castShadow, namePrefix)
+	local spec = studioTemplates[assetKey]
+	if not spec or not spec.template then
+		return false
+	end
+	local up = if typeof(normal) == "Vector3" and normal.Magnitude >= 0.1 then normal.Unit else Vector3.new(0, 1, 0)
+	local right = Vector3.new(0, 0, 1):Cross(up)
+	if right.Magnitude < 0.01 then
+		right = Vector3.new(1, 0, 0)
+	else
+		right = right.Unit
+	end
+	local back = right:Cross(up).Unit
+	local scaledSize = spec.size * scale
+	local yLift = scaledSize.Y * (0.5 - (spec.sinkRatio or 0.05))
+	local baseCF = CFrame.fromMatrix(basePos, right, up, back) * CFrame.Angles(0, yaw or 0, 0)
+
+	local mp = spec.template:Clone()
+	mp.Name = (namePrefix or "Asset3D_") .. assetKey
+	mp.Size = scaledSize
+	mp.CFrame = baseCF * CFrame.new(0, yLift, 0)
+	mp.CastShadow = castShadow == true
+	if tintColor then
+		mp.Color = tintColor
+	end
+	mp.Parent = renderFolder
+	meshPartsCreated += 1
+	return true
+end
+
 local function mountTree(treeModel)
 	if mounted[treeModel] then
 		return
@@ -94,38 +111,54 @@ local function mountTree(treeModel)
 	local scale = treeModel:GetAttribute("TreeScale")
 	local yaw = treeModel:GetAttribute("TreeYaw")
 	local paletteIdx = tonumber(treeModel:GetAttribute("PaletteIdx")) or 1
-	local bundle = archetype and treeTemplates[archetype]
-	if not bundle or not bundle.trunk or not bundle.canopy or typeof(basePos) ~= "Vector3" or type(scale) ~= "number" then
+	local visualKind = treeModel:GetAttribute("VisualAsset3D")
+	if typeof(basePos) ~= "Vector3" or type(scale) ~= "number" then
+		return
+	end
+
+	local tint = PALETTE_TINTS[((paletteIdx - 1) % #PALETTE_TINTS) + 1]
+	local castShadow = (archetype == "Hero" or archetype == "Arching" or archetype == "Grove")
+	local success = false
+
+	-- Usa as malhas 3D texturizadas reais (HeroSakura, WideArchSakura, PurpleSakura) e mescla
+	-- com a Sakura arqueada do Blender 5.3 para moldura dramatica de primeiro plano.
+	if visualKind and studioTemplates[visualKind] then
+		success = placeStudioMesh(visualKind, basePos, scale, yaw, Vector3.new(0, 1, 0), tint, castShadow, "Sakura3D_")
+	elseif archetype == "Arching" and blenderTreeTemplates.Arching then
+		local bundle = blenderTreeTemplates.Arching
+		local baseCF = CFrame.new(basePos) * CFrame.Angles(0, yaw or 0, 0)
+		local trunkMesh = bundle.trunk.template:Clone()
+		trunkMesh.Name = "BlenderTronco_Arching"
+		trunkMesh.Size = bundle.trunk.size * scale
+		trunkMesh.CFrame = baseCF * CFrame.new(bundle.trunk.center * scale)
+		trunkMesh.CastShadow = true
+		trunkMesh.Color = Color3.fromRGB(255, 250, 255)
+		trunkMesh.Parent = renderFolder
+
+		local canopyMesh = bundle.canopy.template:Clone()
+		canopyMesh.Name = "BlenderCopa_Arching"
+		canopyMesh.Size = bundle.canopy.size * scale
+		canopyMesh.CFrame = baseCF * CFrame.new(bundle.canopy.center * scale)
+		canopyMesh.CastShadow = true
+		canopyMesh.Color = tint
+		canopyMesh.Parent = renderFolder
+		meshPartsCreated += 2
+		success = true
+	else
+		local fallbackKey = if archetype == "Hero" then "HeroSakura"
+			elseif paletteIdx == 2 then "PurpleSakura"
+			elseif paletteIdx == 3 then "WideArchSakura"
+			else "HeroSakura"
+		success = placeStudioMesh(fallbackKey, basePos, scale, yaw, Vector3.new(0, 1, 0), tint, castShadow, "Sakura3D_")
+	end
+
+	if not success then
 		return
 	end
 	mounted[treeModel] = true
-
 	for _, desc in ipairs(treeModel:GetDescendants()) do
 		hideProxyPart(desc)
 	end
-
-	local baseCF = CFrame.new(basePos) * CFrame.Angles(0, yaw or 0, 0)
-	local castShadow = (archetype == "Hero" or archetype == "Arching")
-
-	local tSpec = bundle.trunk
-	local trunkMesh = tSpec.template:Clone()
-	trunkMesh.Name = "BlenderTronco_" .. archetype
-	trunkMesh.Size = tSpec.size * scale
-	trunkMesh.CFrame = baseCF * CFrame.new(tSpec.center * scale)
-	trunkMesh.CastShadow = castShadow
-	trunkMesh.Color = Color3.fromRGB(255, 250, 255)
-	trunkMesh.Parent = renderFolder
-	meshPartsCreated += 1
-
-	local cSpec = bundle.canopy
-	local canopyMesh = cSpec.template:Clone()
-	canopyMesh.Name = "BlenderCopa_" .. archetype
-	canopyMesh.Size = cSpec.size * scale
-	canopyMesh.CFrame = baseCF * CFrame.new(cSpec.center * scale)
-	canopyMesh.CastShadow = castShadow
-	canopyMesh.Color = PALETTE_TINTS[((paletteIdx - 1) % #PALETTE_TINTS) + 1]
-	canopyMesh.Parent = renderFolder
-	meshPartsCreated += 1
 
 	treesMounted += 1
 	localPlayer:SetAttribute("BlenderTreesRendered", treesMounted)
@@ -137,39 +170,43 @@ local function mountProp(proxyPart)
 		return
 	end
 	local propType = proxyPart:GetAttribute("PropType")
-	local spec = propType and propTemplates[propType]
 	local basePos = proxyPart:GetAttribute("PropBasePos")
 	local scale = proxyPart:GetAttribute("PropScale")
-	if not spec or not spec.template or typeof(basePos) ~= "Vector3" or type(scale) ~= "number" then
+	if not propType or typeof(basePos) ~= "Vector3" or type(scale) ~= "number" then
+		return
+	end
+	local normal = proxyPart:GetAttribute("PropNormal")
+	local yaw = tonumber(proxyPart:GetAttribute("PropYaw")) or 0
+	local castShadow = proxyPart:GetAttribute("PropShadow") == true
+
+	local success = false
+	if studioTemplates[propType] then
+		local upright = (propType == "ShrineArch" or propType == "SanctuarySpire" or propType == "MultiOrbLamp" or propType == "CrystalLamp" or propType == "Runestone")
+		local useNormal = if upright then Vector3.new(0, 1, 0) else normal
+		success = placeStudioMesh(propType, basePos, scale, yaw, useNormal, Color3.new(1, 1, 1), castShadow, "Prop3D_")
+	elseif blenderPropTemplates[propType] then
+		local spec = blenderPropTemplates[propType]
+		local up = if typeof(normal) == "Vector3" and normal.Magnitude >= 0.1 then normal.Unit else Vector3.new(0, 1, 0)
+		local right = Vector3.new(0, 0, 1):Cross(up)
+		if right.Magnitude < 0.01 then right = Vector3.new(1, 0, 0) else right = right.Unit end
+		local back = right:Cross(up).Unit
+		local baseCF = CFrame.fromMatrix(basePos, right, up, back) * CFrame.Angles(0, yaw, 0)
+
+		local propMesh = spec.template:Clone()
+		propMesh.Name = "BlenderProp_" .. propType
+		propMesh.Size = spec.size * scale
+		propMesh.CFrame = baseCF * CFrame.new(spec.center * scale)
+		propMesh.CastShadow = false
+		propMesh.Parent = renderFolder
+		meshPartsCreated += 1
+		success = true
+	end
+
+	if not success then
 		return
 	end
 	mounted[proxyPart] = true
 	hideProxyPart(proxyPart)
-
-	local normal = proxyPart:GetAttribute("PropNormal")
-	if typeof(normal) ~= "Vector3" or normal.Magnitude < 0.1 then
-		normal = Vector3.new(0, 1, 0)
-	else
-		normal = normal.Unit
-	end
-	local yaw = tonumber(proxyPart:GetAttribute("PropYaw")) or 0
-	local right = Vector3.new(0, 0, 1):Cross(normal)
-	if right.Magnitude < 0.01 then
-		right = Vector3.new(1, 0, 0)
-	else
-		right = right.Unit
-	end
-	local back = right:Cross(normal).Unit
-	local baseCF = CFrame.fromMatrix(basePos, right, normal, back) * CFrame.Angles(0, yaw, 0)
-
-	local propMesh = spec.template:Clone()
-	propMesh.Name = "BlenderProp_" .. propType
-	propMesh.Size = spec.size * scale
-	propMesh.CFrame = baseCF * CFrame.new(spec.center * scale)
-	propMesh.CastShadow = false
-	propMesh.Parent = renderFolder
-	meshPartsCreated += 1
-
 	propsMounted += 1
 	localPlayer:SetAttribute("BlenderPropsRendered", propsMounted)
 	localPlayer:SetAttribute("BlenderMeshPartCount", meshPartsCreated)
@@ -207,7 +244,7 @@ local function startRenderer()
 	for _, desc in ipairs(generated:GetDescendants()) do
 		if processInstance(desc) then
 			batchCount += 1
-			if batchCount % 16 == 0 then
+			if batchCount % 20 == 0 then
 				task.wait()
 			end
 		end

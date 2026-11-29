@@ -12,16 +12,18 @@ class WorldExpansionV35Tests(unittest.TestCase):
         self.assertIn('bootstrapSafetyFloor.Name = "PisoSegurancaBootstrap"', WORLD)
         self.assertLess(
             WORLD.index('bootstrapSafetyFloor.Name = "PisoSegurancaBootstrap"'),
-            WORLD.index("task.spawn(function()\nlocal generated, generationError"),
+            WORLD.index("task.spawn(function()\n local generated, generationError"),
         )
 
-    def test_sunset_rowboat_landmark_and_expanded_pois_are_non_colliding(self):
-        self.assertIn('boatModel.Name = "Barco de Madeira nas Margens"', WORLD)
-        self.assertIn('world:SetAttribute("RowboatLandmarkPresent", true)', WORLD)
-        self.assertIn("Mirante das Estrelas — Santuario Noroeste", WORLD)
-        self.assertIn("Clareira do Orvalho Dourado — Bosque Leste", WORLD)
+    def test_dry_expanded_3d_sanctuary_and_zero_water_landmarks(self):
+        self.assertIn('world:SetAttribute("TerrainBounds", "X -704..704 | Z -864..544")', WORLD)
         self.assertIn('world:SetAttribute("ExpandedPOICount", 5)', WORLD)
-        self.assertIn('world:SetAttribute("TrailSteppingStones", steppingStones)', WORLD)
+        self.assertIn("Torre do Santuario das Nuvens", WORLD)
+        self.assertIn("ShrineArch", WORLD)
+        self.assertIn("SanctuarySpire", WORLD)
+        self.assertNotIn("Enum.Material.Water", WORLD.split("local function groundPlant", 1)[0])
+        self.assertNotIn("Barco de Madeira nas Margens", WORLD)
+        self.assertNotIn("Ponte de madeira antiga", WORLD)
 
     def test_ambient_wind_is_bounded_and_client_only(self):
         self.assertIn("local UPDATE_INTERVAL=0.125", WIND)

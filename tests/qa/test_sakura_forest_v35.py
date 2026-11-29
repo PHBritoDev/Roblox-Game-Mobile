@@ -19,24 +19,25 @@ class SakuraForestV35Tests(unittest.TestCase):
             self.assertIn(archetype, WORLD)
         self.assertIn('heroModel.Name = "Grande Sakura das Memorias"', WORLD)
         self.assertIn('"Cerne antigo"', WORLD)
-        self.assertIn('"Braco ancestral"', WORLD)
         # Tree builder must never use PartType.Ball for foliage
         tree_section = WORLD.split("local function buildSakuraTree", 1)[1].split("world:SetAttribute(\"AssetSource\"", 1)[0]
         self.assertNotIn("PartType.Ball", tree_section)
 
-    def test_multi_sector_landmarks_present(self):
+    def test_multi_sector_3d_landmarks_and_dry_1408_expansion(self):
         for marker in (
-            "Pilar Torii Sakura",
-            "Cristal da lanterna Sakura",
-            "Cascata das Petalas — Nascente Norte",
+            "Portal do Santuario — Chegada",
             "Torre do Santuario das Nuvens",
-            "Vale Secreto Bioluminescente",
-            "Mirante das Estrelas — Santuario Noroeste",
-            "Clareira do Orvalho Dourado — Bosque Leste",
-            "Lago do Reflexo — recanto nostalgico",
-            "Ponte de madeira antiga",
+            "ShrineArch",
+            "SanctuarySpire",
+            "MultiOrbLamp",
+            "SilverBush",
+            "MagentaBush",
+            "CyanFlowers",
+            "NaturalBoulder",
+            "Runestone",
         ):
             self.assertIn(marker, WORLD)
+        self.assertIn('world:SetAttribute("TerrainBounds", "X -704..704 | Z -864..544")', WORLD)
 
     def test_mobile_vfx_and_lighting_budget(self):
         self.assertEqual(WORLD.count('Instance.new("PointLight")'), 1)  # helper called 4 times
@@ -46,13 +47,13 @@ class SakuraForestV35Tests(unittest.TestCase):
         self.assertNotIn("6933438443", WORLD)
         self.assertNotIn("6432306802", WORLD)
 
-    def test_cylinder_axes_water_alignment_and_fabric_blossoms(self):
-        self.assertIn('part("Pilar Torii Sakura", Vector3.new(18.5, 2.3, 2.3)', WORLD)
-        self.assertIn('part("Plataforma do mirante", Vector3.new(1.2, 22, 22)', WORLD)
-        self.assertIn("CFrame.new(logPos.X, ly + 0.55, logPos.Z) * CFrame.Angles(0, ang, 0)", WORLD)
-        self.assertIn("local waterSurfaceY = -4.0", WORLD)
-        self.assertIn("Enum.Material.Fabric", WORLD)
-        self.assertIn('"Degrau do mirante"', WORLD)
+    def test_studio_assets_registry_exists(self):
+        studio_assets = ROOT / "src/shared/SakuraMeshes/StudioAssets.luau"
+        self.assertTrue(studio_assets.is_file() and studio_assets.stat().st_size > 1_000)
+        src = studio_assets.read_text(encoding="utf-8")
+        for key in ("HeroSakura", "WideArchSakura", "PurpleSakura", "ShrineArch", "SanctuarySpire", "MultiOrbLamp"):
+            self.assertIn(key, src)
+        self.assertNotIn("InsertService", src)
 
     def test_blender_3d_assets_pbr_textures_and_exports_exist(self):
         blend_file = ROOT / "assets/blender/SakuraForestV35.blend"
