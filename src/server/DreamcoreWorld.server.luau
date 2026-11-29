@@ -1,12 +1,14 @@
--- Mundo 1 | Floresta Sakura das Memorias (V36): Santuario 3D expandido (1408x1408), zero agua e zero blocos genericos.
--- Direcao de arte: referencia crepuscular violeta-azulada, arvores 3D esculpidas (Blender 5.3 + malhas 3D texturizadas),
--- profundidade multi-plano com torres distantes, flora ciano/prateada/magenta e ciclo de 5 periodos otimizado para mobile.
+-- Mundo 1 | Floresta Sakura das Memorias (V37): RPG completo em mapa 1600x1600.
+-- Spawn central (0,0,0) com Sakura Gigante, Praca Concentrica, 1 Casa de Melhorias, NPC Misterioso,
+-- floresta organizada com profundidade real e 4 zonas territoriais (A, B, C e 3 Arenas do Boss Final D).
 local Workspace = game:GetService("Workspace")
 local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local CombatConfig = require(ReplicatedStorage:WaitForChild("CombatConfig"))
+
 ReplicatedStorage:SetAttribute("ForestState","Generating")
-ReplicatedStorage:SetAttribute("ForestVersion",36)
+ReplicatedStorage:SetAttribute("ForestVersion",37)
 ReplicatedStorage:SetAttribute("ForestStage","Starting")
 ReplicatedStorage:SetAttribute("ForestErrorCode","")
 
@@ -27,6 +29,17 @@ local function smoothstep(edge0, edge1, x)
  return t * t * (3 - 2 * t)
 end
 
+local function distToSegment2D(px, pz, ax, az, bx, bz)
+ local abx, abz = bx - ax, bz - az
+ local len2 = abx * abx + abz * abz
+ if len2 < 1e-4 then
+  return math.sqrt((px - ax)^2 + (pz - az)^2)
+ end
+ local t = math.clamp(((px - ax) * abx + (pz - az) * abz) / len2, 0, 1)
+ local cx, cz = ax + abx * t, az + abz * t
+ return math.sqrt((px - cx)^2 + (pz - cz)^2)
+end
+
 local function generateWorld()
  local generationStartedAt = os.clock()
  local old = Workspace:FindFirstChild("DreamcoreGenerated")
@@ -38,17 +51,20 @@ local function generateWorld()
  stage("ClearingTerrain")
  terrain:Clear()
  -- Decoration e GrassLength sao NotScriptable na engine Roblox; nunca alterar via script.
- -- Terreno 100% seco com paleta esmeralda-turquesa, trilha ocre ensolarada e rocha lavanda nas cristas.
- terrain:SetMaterialColor(Enum.Material.Grass, Color3.fromRGB(44, 148, 130))
- terrain:SetMaterialColor(Enum.Material.LeafyGrass, Color3.fromRGB(34, 118, 114))
- terrain:SetMaterialColor(Enum.Material.Ground, Color3.fromRGB(160, 134, 98))
- terrain:SetMaterialColor(Enum.Material.Rock, Color3.fromRGB(96, 98, 134))
- terrain:SetMaterialColor(Enum.Material.Slate, Color3.fromRGB(84, 88, 124))
- Workspace.GlobalWind = Vector3.new(5.8, 0, 2.4)
+ terrain:SetMaterialColor(Enum.Material.Grass, Color3.fromRGB(48, 148, 126))
+ terrain:SetMaterialColor(Enum.Material.LeafyGrass, Color3.fromRGB(36, 118, 108))
+ terrain:SetMaterialColor(Enum.Material.Ground, Color3.fromRGB(162, 134, 102))
+ terrain:SetMaterialColor(Enum.Material.Rock, Color3.fromRGB(98, 98, 134))
+ terrain:SetMaterialColor(Enum.Material.Slate, Color3.fromRGB(84, 86, 122))
+ Workspace.GlobalWind = Vector3.new(5.6, 0, 2.3)
 
  local P = {
   moss = Color3.fromRGB(48, 136, 120),
   bark = Color3.fromRGB(122, 108, 132),
+  stoneDark = Color3.fromRGB(48, 44, 62),
+  stonePlaza = Color3.fromRGB(152, 154, 162),
+  woodRail = Color3.fromRGB(94, 52, 46),
+  sakuraGlow = Color3.fromRGB(255, 116, 198),
   cyanGlow = Color3.fromRGB(84, 236, 228),
   lanternCrystal = Color3.fromRGB(228, 148, 255),
   firefly = Color3.fromRGB(255, 226, 162),
@@ -102,73 +118,100 @@ local function generateWorld()
  local landmarks = group("Pontos de interesse")
  local effects = group("Luzes e atmosfera diegetica")
 
- -- Trilha principal sinuosa ate a Grande Sakura (Z = +30 .. -340) + trilhas secundarias leste/oeste
+ local center = CombatConfig.GIANT_TREE_POS
+ local plazaCenter = CombatConfig.WORLD_CENTER
+ local upgradeHousePos = CombatConfig.UPGRADE_HOUSE_POS
+ local questNpcPos = CombatConfig.QUEST_NPC_POS
+
+ -- Trilhas principais sinuosas conectando o Spawn Central as Zonas A, B, C e 3 Arenas da Zona D
  pathX = function(z)
-  return math.sin((z + 5) * 0.022) * 14 + math.sin(z * 0.048) * 3.5
+  return math.sin(z * 0.016) * 16
  end
 
- local center = Vector3.new(pathX(-340), 0, -340)
- local eastCenter = Vector3.new(295, 0, -210)
- local westCenter = Vector3.new(-285, 0, -215)
- local northOutlook = Vector3.new(-240, 0, -490)
- local hollowCenter = Vector3.new(-220, 0, -45)
+ local trailSegments = {
+  -- Corredor Norte (Praca -> Arena Boss Norte)
+  { 0, -40, 0, -560 },
+  -- Corredor Sul (Praca -> Zona A Sul & Zona B Sul)
+  { 0, 40, 15, 330 },
+  -- Corredor Leste (Praca -> Zona A3 -> Zona B1 -> Arena Boss Leste)
+  { 40, 0, 165, -45 },
+  { 165, -45, 330, -170 },
+  { 165, -45, 560, 130 },
+  { 330, -170, 375, -375 },
+  -- Corredor Oeste (Praca -> Zona B2 -> Arena Boss Oeste & Zona C2)
+  { -40, 0, -330, -165 },
+  { -140, 125, -560, 130 },
+  { -330, -165, -375, -375 },
+  -- Ramais Zona A Sudeste / Sudoeste
+  { 15, 45, 135, 125 },
+  { -15, 45, -140, 125 },
+ }
+
+ local function minTrailDistance(x, z)
+  local best = 9999
+  for _, seg in ipairs(trailSegments) do
+   local d = distToSegment2D(x, z, seg[1], seg[2], seg[3], seg[4])
+   if d < best then best = d end
+  end
+  return best
+ end
 
  local function inWalkway(x, z, margin)
-  return (z >= -320 and z <= 48 and math.abs(x - pathX(z)) < 12 + margin)
-   or (x >= pathX(-130) - 4 and x <= 295 and math.abs(z + 130 + (x - pathX(-130)) * 0.27) < 10 + margin)
-   or (x >= -285 and x <= pathX(-150) + 4 and math.abs(z + 150 + (pathX(-150) - x) * 0.22) < 10 + margin)
+  return minTrailDistance(x, z) < (11 + (margin or 0))
+ end
+
+ -- Checagem de areas reservadas: Praca Central, Casa, NPC, todas as Zonas A/B/C e 3 Arenas Zona D
+ local function distanceToZones(x, z)
+  local best = math.sqrt(x * x + z * z) - 66 -- Praca Central + Sakura Gigante + Casa
+  local dTree = math.sqrt((x - center.X)^2 + (z - center.Z)^2) - 42
+  best = math.min(best, dTree)
+  for _, zList in pairs({ CombatConfig.ZONES.ZoneA, CombatConfig.ZONES.ZoneB, CombatConfig.ZONES.ZoneC }) do
+   for _, zone in ipairs(zList) do
+    local d = math.sqrt((x - zone.center.X)^2 + (z - zone.center.Z)^2) - (zone.radius + 8)
+    if d < best then best = d end
+   end
+  end
+  for _, arena in ipairs(CombatConfig.ZONES.ZoneD) do
+   local d = math.sqrt((x - arena.center.X)^2 + (z - arena.center.Z)^2) - 82
+   local dp = math.sqrt((x - (arena.center.X + arena.palaceOffset.X))^2 + (z - (arena.center.Z + arena.palaceOffset.Z))^2) - 56
+   best = math.min(best, d, dp)
+  end
+  return best
  end
 
  local function reservedSite(x, z, margin)
-  return inWalkway(x, z, margin)
-   or ((x - center.X)^2 + (z - center.Z)^2) < (38 + margin)^2
-   or ((x - eastCenter.X)^2 + (z - eastCenter.Z)^2) < (26 + margin)^2
-   or ((x - westCenter.X)^2 + (z - westCenter.Z)^2) < (26 + margin)^2
-   or ((x - hollowCenter.X)^2 + (z - hollowCenter.Z)^2) < (20 + margin)^2
-   or (x * x + (z - 8)^2) < (20 + margin)^2
+  return inWalkway(x, z, margin) or distanceToZones(x, z) < (margin or 0)
  end
 
- -- Relevo 3D expansivo (1408x1408): vale central fluido em Y=0 cercado por colinas onduladas
- -- e cristas monumentais de ate +58 studs para profundidade cinematografica em 3 planos.
+ -- Relevo 3D expansivo 1600x1600: praca, trilhas e arenas planos em Y=0; colinas e cristas ate +56 studs
  local function terrainElevation(x, z)
-  local zc = math.clamp(z, -335, 52)
-  local dMain = math.sqrt((x - pathX(zc))^2 + (z - zc)^2) - 22
-  local dSanctuary = math.sqrt((x - center.X)^2 + (z - center.Z)^2) - 58
-  local dEast = math.sqrt((x - eastCenter.X)^2 + (z - eastCenter.Z)^2) - 38
-  local dWest = math.sqrt((x - westCenter.X)^2 + (z - westCenter.Z)^2) - 38
-  local dHollow = math.sqrt((x - hollowCenter.X)^2 + (z - hollowCenter.Z)^2) - 30
-  local dCore = math.min(dMain, dSanctuary, dEast, dWest, dHollow)
-  local flatBlend = smoothstep(0, 34, dCore)
+  local dTrail = minTrailDistance(x, z) - 18
+  local dZones = distanceToZones(x, z)
+  local dCore = math.min(dTrail, dZones)
+  local flatBlend = smoothstep(0, 38, dCore)
   if flatBlend <= 0.001 then return 0 end
 
-  local northRise = 52 * smoothstep(-380, -760, z)
-  local westRise = 44 * smoothstep(-310, -640, x)
-  local eastRise = 44 * smoothstep(320, 640, x)
-  local southRise = 30 * smoothstep(90, 440, z)
-
-  local dOverlook = math.sqrt((x - northOutlook.X)^2 + (z - northOutlook.Z)^2)
-  local overlookElev = 24 * (1 - smoothstep(26, 92, dOverlook))
-
-  local rolling = math.max(0, (math.noise(x / 108, z / 108, 3.1) + 0.34) * 14.5)
-  local microHill = math.max(0, math.noise(x / 52, z / 52, 8.7) * 5.2)
-  local ridge = math.max(northRise, westRise, eastRise, southRise, overlookElev)
-  return flatBlend * math.clamp(rolling + microHill + ridge, 0, 58)
+  local edgeDist = math.max(math.abs(x), math.abs(z))
+  local rimRise = 46 * smoothstep(560, 780, edgeDist)
+  local rolling = math.max(0, (math.noise(x / 115, z / 115, 3.1) + 0.34) * 14.0)
+  local microHill = math.max(0, math.noise(x / 54, z / 54, 8.7) * 5.0)
+  return flatBlend * math.clamp(rolling + microHill + rimRise, 0, 56)
  end
 
  stage("BuildingGround")
- -- Base solida cobrindo 1408x1408 studs (X: -704..704, Z: -864..544)
- terrain:FillBlock(CFrame.new(0, -26, -160), Vector3.new(1408, 20, 1408), Enum.Material.Ground)
+ -- Base solida cobrindo 1600x1600 studs (X: -800..800, Z: -800..800)
+ terrain:FillBlock(CFrame.new(0, -26, 0), Vector3.new(1600, 20, 1600), Enum.Material.Ground)
 
  stage("WritingTerrain")
- -- 4x4 chunks (88x88x20 celulas de 4 studs) = 1408x1408 studs, 100% terreno seco (zero agua).
- local chunkCellsX = 88
- local chunkCellsZ = 88
+ -- 4x4 chunks (100x100x20 celulas de 4 studs) = 1600x1600 studs, 100% terreno seco (zero agua).
+ local chunkCellsX = 100
+ local chunkCellsZ = 100
  local yLayers = 20 -- Y: -16 .. +64
  for cx = 0, 3 do
   for cz = 0, 3 do
    local materials, occupancies = {}, {}
-   local x0 = -704 + cx * chunkCellsX * 4
-   local z0 = -864 + cz * chunkCellsZ * 4
+   local x0 = -800 + cx * chunkCellsX * 4
+   local z0 = -800 + cz * chunkCellsZ * 4
    for ix = 1, chunkCellsX do
     materials[ix] = {}
     occupancies[ix] = {}
@@ -181,7 +224,7 @@ local function generateWorld()
      local z = z0 + (iz - 0.5) * 4
      local elev = terrainElevation(x, z)
      local bed = -2 + elev
-     local n = math.noise(x / 46, z / 46, 6.7) + 0.32 * math.noise(x / 16, z / 16, 2)
+     local n = math.noise(x / 48, z / 48, 6.7) + 0.32 * math.noise(x / 16, z / 16, 2)
      local trail = inWalkway(x, z, 1.2 * math.noise(x / 13, z / 13, 4))
      local macro = math.noise(x / 96, z / 96, 11.3)
      local stonePatch = math.noise(x / 26, z / 26, 19.1)
@@ -204,7 +247,7 @@ local function generateWorld()
    task.wait()
   end
  end
- world:SetAttribute("TerrainBounds", "X -704..704 | Z -864..544")
+ world:SetAttribute("TerrainBounds", "X -800..800 | Z -800..800")
 
  local readiness = RaycastParams.new()
  readiness.FilterType = Enum.RaycastFilterType.Include
@@ -216,7 +259,7 @@ local function generateWorld()
  repeat
   task.wait(0.15)
   floorReady = true
-  for _, point in {Vector3.new(0, 14, 24), Vector3.new(center.X, 14, center.Z), Vector3.new(120, 14, -140), Vector3.new(-120, 14, -160)} do
+  for _, point in {Vector3.new(0, 14, 10), Vector3.new(0, 14, -630), Vector3.new(630, 14, 130), Vector3.new(-630, 14, 130)} do
    local hit = Workspace:Raycast(point, Vector3.new(0, -28, 0), readiness)
    if not hit then
     floorReady = false
@@ -231,58 +274,20 @@ local function generateWorld()
   return terrainElevation(x, z), Vector3.new(0, 1, 0)
  end
 
- -- Spawn discreto integrado a trilha de chegada
+ -- Spawn Central exatamente no meio da Praca (olhando para a Grande Sakura Gigante ao norte)
  local spawn = initialSpawn
  spawn.Name = "Nascimento Dreamcore"
- spawn.Size = Vector3.new(13, 1, 13)
- spawn.CFrame = CFrame.new(pathX(8), -0.45, 8)
+ spawn.Size = Vector3.new(12, 1, 12)
+ spawn.CFrame = CFrame.new(CombatConfig.SPAWN_POS.X, 0.25, CombatConfig.SPAWN_POS.Z)
  spawn.Anchored = true
  spawn.Neutral = true
- spawn.Material = Enum.Material.Grass
- spawn.Color = P.moss
+ spawn.Material = Enum.Material.Slate
+ spawn.Color = P.stonePlaza
  spawn.Transparency = 1
  spawn.CanTouch = false
  spawn.Duration = 0
  spawn.CanCollide = true
  spawn.Parent = Workspace
-
- stage("PlantingForest")
- -- Proxies leves invisiveis (zero blocos visiveis): cada arvore e renderizada em 3D real no cliente
- -- usando as malhas esculpidas no Blender 5.3 + malhas 3D texturizadas de fantasia Sakura.
- local authoredTrees = 0
-
- local function buildSakuraTree(x, z, s, parent, archetype, paletteIdx, visualAsset)
-  local gy, gNormal = terrainGroundAt(x, z)
-  if gy < -4 or gNormal.Y < 0.65 then return nil end
-
-  local tree = Instance.new("Model")
-  tree.Name = "Sakura " .. (archetype or "Grove")
-  tree:SetAttribute("AuthoredTree", true)
-  tree:SetAttribute("SakuraArchetype", archetype or "Grove")
-  tree:SetAttribute("VisualAsset3D", visualAsset or "")
-  tree:SetAttribute("TreeBasePos", Vector3.new(x, gy, z))
-  tree:SetAttribute("TreeScale", s)
-  local tr = Random.new(math.floor(math.abs(x * 73 + z * 137 + s * 997)) + 1)
-  local yaw = tr:NextNumber(0, PI * 2)
-  if archetype == "Arching" then
-   yaw = if x < pathX(z) then tr:NextNumber(-0.35, 0.35) else PI + tr:NextNumber(-0.35, 0.35)
-  end
-  tree:SetAttribute("TreeYaw", yaw)
-  tree:SetAttribute("PaletteIdx", paletteIdx or 1)
-  tree.Parent = parent
-
-  -- Apenas cilindro invisivel de colisao do tronco (zero geometria generica visivel)
-  local trunkH = math.clamp(14 * s, 10, 26)
-  local trunkD = math.clamp(3.2 * s, 2.2, 6.2)
-  local collider = part("Colisao de tronco", Vector3.new(trunkD, trunkH, trunkD),
-   CFrame.new(x, gy + trunkH * 0.5, z), P.bark, Enum.Material.Wood, tree)
-  collider.Transparency = 1
-  solidMesh(collider, "Trunk")
-
-  authoredTrees += 1
-  if authoredTrees % 24 == 0 then task.wait() end
-  return tree
- end
 
  -- Helper para posicionar qualquer prop/marco 3D real sem blocos visiveis
  local function placeProp3D(name, propType, x, z, scale, yaw, parent, solidRadius, solidHeight, castShadow)
@@ -307,14 +312,159 @@ local function generateWorld()
   return proxy, gy, gNormal
  end
 
- -- Posicionamento deterministico com prevencao de sobreposicao de troncos (contrato QA preservado)
+ -- =========================================================================
+ -- FASE 1: SPAWN CENTRAL — PRACA CONCENTRICA, SAKURA GIGANTE, 1 CASA E NPC
+ -- =========================================================================
+ stage("BuildingCentralSpawn")
+ local centralHub = group("Spawn Central — Praca da Grande Sakura")
+ local plazaGy = terrainGroundAt(plazaCenter.X, plazaCenter.Z)
+
+ -- Piso fisico nivelado e seguro sob a praca circular + visual 3D esculpido no Blender 5.3 (SpawnPlaza3D)
+ local plazaFloorCol = part("Colisao Praca Central", Vector3.new(1.0, 84, 84),
+  CFrame.new(plazaCenter.X, plazaGy - 0.12, plazaCenter.Z) * CFrame.Angles(0, 0, PI / 2),
+  P.stonePlaza, Enum.Material.Slate, centralHub)
+ plazaFloorCol.Shape = Enum.PartType.Cylinder
+ plazaFloorCol.Transparency = 1
+ solidMesh(plazaFloorCol, "PlazaFloor")
+
+ local plazaVisual = part("Praca Circular Blender3D", Vector3.new(1, 1, 1),
+  CFrame.new(plazaCenter.X, plazaGy, plazaCenter.Z), P.stonePlaza, Enum.Material.Slate, centralHub)
+ plazaVisual.Transparency = 1
+ optimizeDecorativeMesh(plazaVisual, false)
+ plazaVisual:SetAttribute("BlenderVisualProxy", true)
+ plazaVisual:SetAttribute("PropType", "SpawnPlaza3D")
+ plazaVisual:SetAttribute("PropBasePos", Vector3.new(plazaCenter.X, plazaGy + 0.05, plazaCenter.Z))
+ plazaVisual:SetAttribute("PropNormal", Vector3.new(0, 1, 0))
+ plazaVisual:SetAttribute("PropScale", 1.0)
+ plazaVisual:SetAttribute("PropYaw", 0)
+
+ -- 4 arcos baixos de guarda-corpo de madeira tradicional na borda da praca (deixando 4 saidas cardeais amplas)
+ for quad = 0, 3 do
+  local baseAng = quad * (PI * 0.5) + PI * 0.25
+  for seg = -1, 1 do
+   local ang = baseAng + seg * 0.18
+   local rx = plazaCenter.X + math.cos(ang) * 40.2
+   local rz = plazaCenter.Z + math.sin(ang) * 40.2
+   local rail = part("Guarda-corpo da praca", Vector3.new(7.2, 2.2, 0.55),
+    CFrame.new(rx, plazaGy + 1.4, rz) * CFrame.Angles(0, -ang + PI * 0.5, 0),
+    P.woodRail, Enum.Material.Wood, centralHub)
+   solidMesh(rail, "PlazaRail")
+  end
+  -- Lanterna japonesa de pedra esculpida 3D marcando cada saida da praca
+  local lAng = quad * (PI * 0.5) + 0.34
+  placeProp3D("LanternaPraca_" .. quad, "JapaneseStoneLantern",
+   plazaCenter.X + math.cos(lAng) * 38, plazaCenter.Z + math.sin(lAng) * 38, 1.0, lAng, centralHub, 2.2, 6, true)
+ end
+
+ -- APENAS 1 Casa de Melhorias Japonesa Artesanal na lateral oeste da praca (sem bloquear a arvore ou saidas)
+ local houseProxy, houseGy = placeProp3D("Casa de Melhorias", "JapaneseUpgradeHouse",
+  upgradeHousePos.X, upgradeHousePos.Z, 1.15, math.rad(78), centralHub, 22, 20, true)
+ if houseProxy and houseGy then
+  local interactPad = part("Interacao Casa de Melhorias", Vector3.new(6, 5, 6),
+   CFrame.new(upgradeHousePos.X + 15.5, houseGy + 2.5, upgradeHousePos.Z + 2), P.sakuraGlow, Enum.Material.SmoothPlastic, centralHub)
+  interactPad.Transparency = 1
+  optimizeDecorativeMesh(interactPad, false)
+  local prompt = Instance.new("ProximityPrompt")
+  prompt.Name = "UpgradeHousePrompt"
+  prompt.ActionText = "Melhorias"
+  prompt.ObjectText = "Casa de Melhorias Sakura"
+  prompt.MaxActivationDistance = 16
+  prompt.HoldDuration = 0
+  prompt.RequiresLineOfSight = false
+  prompt.Parent = interactPad
+
+  local bb = Instance.new("BillboardGui")
+  bb.Size = UDim2.fromOffset(220, 48)
+  bb.StudsOffset = Vector3.new(0, 12, 0)
+  bb.AlwaysOnTop = false
+  bb.MaxDistance = 95
+  bb.Parent = interactPad
+  local lbl = Instance.new("TextLabel")
+  lbl.Size = UDim2.fromScale(1, 1)
+  lbl.BackgroundTransparency = 1
+  lbl.Text = "Casa de Melhorias"
+  lbl.Font = Enum.Font.GothamBold
+  lbl.TextSize = 18
+  lbl.TextColor3 = Color3.fromRGB(255, 226, 178)
+  lbl.TextStrokeTransparency = 0.2
+  lbl.Parent = bb
+ end
+
+ -- NPC Misterioso Encapuzado de Missoes (visivel a partir do spawn, voltado para o jogador)
+ local npcProxy, npcGy = placeProp3D("Sabio das Petalas — NPC Missoes", "MysteriousQuestNPC",
+  questNpcPos.X, questNpcPos.Z, 1.12, math.rad(40), centralHub, 2.6, 7.5, true)
+ if npcProxy and npcGy then
+  local npcPrompt = Instance.new("ProximityPrompt")
+  npcPrompt.Name = "QuestNPCPrompt"
+  npcPrompt.ActionText = "Conversar"
+  npcPrompt.ObjectText = "Viajante Encapuzado (Missoes)"
+  npcPrompt.MaxActivationDistance = 16
+  npcPrompt.HoldDuration = 0
+  npcPrompt.RequiresLineOfSight = false
+  npcPrompt.Parent = npcProxy
+
+  local bb = Instance.new("BillboardGui")
+  bb.Size = UDim2.fromOffset(240, 56)
+  bb.StudsOffset = Vector3.new(0, 6.2, 0)
+  bb.AlwaysOnTop = false
+  bb.MaxDistance = 110
+  bb.Parent = npcProxy
+  local lbl = Instance.new("TextLabel")
+  lbl.Size = UDim2.fromScale(1, 1)
+  lbl.BackgroundTransparency = 1
+  lbl.Text = "Viajante Encapuzado\n[ Missoes ]"
+  lbl.Font = Enum.Font.GothamBold
+  lbl.TextSize = 16
+  lbl.TextColor3 = Color3.fromRGB(224, 172, 255)
+  lbl.TextStrokeTransparency = 0.2
+  lbl.Parent = bb
+ end
+
+ -- =========================================================================
+ -- PLANTIO ORGANIZADO DA FLORESTA SAKURA (PROFUNDIDADE E CLAREIRAS)
+ -- =========================================================================
+ stage("PlantingForest")
+ local authoredTrees = 0
+
+ local function buildSakuraTree(x, z, s, parent, archetype, paletteIdx, visualAsset)
+  local gy, gNormal = terrainGroundAt(x, z)
+  if gy < -4 or gNormal.Y < 0.65 then return nil end
+
+  local tree = Instance.new("Model")
+  tree.Name = "Sakura " .. (archetype or "Grove")
+  tree:SetAttribute("AuthoredTree", true)
+  tree:SetAttribute("SakuraArchetype", archetype or "Grove")
+  tree:SetAttribute("VisualAsset3D", visualAsset or "")
+  tree:SetAttribute("TreeBasePos", Vector3.new(x, gy, z))
+  tree:SetAttribute("TreeScale", s)
+  local tr = Random.new(math.floor(math.abs(x * 73 + z * 137 + s * 997)) + 1)
+  local yaw = tr:NextNumber(0, PI * 2)
+  if archetype == "Arching" then
+   yaw = if x < 0 then tr:NextNumber(-0.35, 0.35) else PI + tr:NextNumber(-0.35, 0.35)
+  end
+  tree:SetAttribute("TreeYaw", yaw)
+  tree:SetAttribute("PaletteIdx", paletteIdx or 1)
+  tree.Parent = parent
+
+  local trunkH = math.clamp(14 * s, 10, 26)
+  local trunkD = math.clamp(3.2 * s, 2.2, 6.2)
+  local collider = part("Colisao de tronco", Vector3.new(trunkD, trunkH, trunkD),
+   CFrame.new(x, gy + trunkH * 0.5, z), P.bark, Enum.Material.Wood, tree)
+  collider.Transparency = 1
+  solidMesh(collider, "Trunk")
+
+  authoredTrees += 1
+  if authoredTrees % 24 == 0 then task.wait() end
+  return tree
+ end
+
  local meshTreeSites = {}
  local forestTreeSites = {}
  local treeSitesRelocated = 0
  local treeSitesRejected = 0
 
  local function isTreeSiteClear(x, z, s)
-  if x < -665 or x > 665 or z < -820 or z > 495 or reservedSite(x, z, 5) then
+  if x < -760 or x > 760 or z < -760 or z > 760 or reservedSite(x, z, 5) then
    return false
   end
   for _, sites in {forestTreeSites, meshTreeSites} do
@@ -355,53 +505,64 @@ local function generateWorld()
 
  local function pickTreeVisual(idx, archetype)
   if archetype == "Hero" then return "HeroSakura" end
-  if archetype == "Arching" and idx % 2 == 0 then return "" end -- usa Blender 5.3 Arching com galhos arqueados
+  if archetype == "Arching" and idx % 3 == 0 then return "" end
   local mod = idx % 3
   if mod == 0 then return "WideArchSakura"
   elseif mod == 1 then return "PurpleSakura"
   else return "HeroSakura" end
  end
 
- -- 1) Enquadramento dramatico de primeiro plano e corredor principal (36 Sakuras)
- for row = 0, 17 do
-  local z = 34 - row * 21
-  for _, side in ipairs({-1, 1}) do
-   local width = rng:NextNumber(24, 38)
-   local x = pathX(z) + side * width
-   local treeZ = z + rng:NextNumber(-6, 6)
-   local scale = rng:NextNumber(1.10, 1.55)
-   local arch = if row % 2 == 0 then "Arching" else "Grove"
-   local pIdx = (row + (if side == 1 then 1 else 2)) % 3 + 1
-   recordTreeSite(forestTreeSites, x, treeZ, scale, arch, pIdx, pickTreeVisual(row + (if side == 1 then 1 else 0), arch))
+ -- 1) Agrupamentos organicos emoldurando as 4 trilhas principais (espacados, sem formar parede)
+ for segIdx, seg in ipairs(trailSegments) do
+  local steps = 6
+  for k = 1, steps do
+   local t = k / (steps + 1)
+   local bx = seg[1] + (seg[3] - seg[1]) * t
+   local bz = seg[2] + (seg[4] - seg[2]) * t
+   local dx, dz = seg[3] - seg[1], seg[4] - seg[2]
+   local len = math.max(1, math.sqrt(dx * dx + dz * dz))
+   local nx, nz = -dz / len, dx / len
+   local side = if (k + segIdx) % 2 == 0 then 1 else -1
+   local dist = rng:NextNumber(24, 42)
+   local arch = if k % 2 == 0 then "Arching" else "Grove"
+   plantOrReserve(bx + nx * side * dist, bz + nz * side * dist, rng:NextNumber(1.05, 1.55), arch, (k + segIdx) % 3 + 1, pickTreeVisual(k + segIdx, arch))
   end
  end
 
- -- 2) Bosques densos nas colinas e vales expandidos (X: -620..620, Z: -740..440)
- for i = 1, 210 do
-  local x = rng:NextNumber(-615, 615)
-  local z = rng:NextNumber(-730, 420)
-  local scale = rng:NextNumber(0.95, 1.68)
-  local arch = if i % 5 == 0 then "Weeping" else "Grove"
-  recordTreeSite(forestTreeSites, x, z, scale, arch, i % 3 + 1, pickTreeVisual(i, arch))
+ -- 2) Agrupamentos naturais (clusters de 2-3 arvores) nos planos medios sem sobrepor clareiras de combate
+ for cluster = 1, 58 do
+  local cx = rng:NextNumber(-660, 660)
+  local cz = rng:NextNumber(-660, 660)
+  if not reservedSite(cx, cz, 14) then
+   local count = if cluster % 3 == 0 then 3 else 2
+   for j = 1, count do
+    local ang = j * 2.1 + cluster * 0.7
+    local rad = if j == 1 then 0 else rng:NextNumber(24, 38)
+    local tx, tz = cx + math.cos(ang) * rad, cz + math.sin(ang) * rad
+    local arch = if (cluster + j) % 5 == 0 then "Weeping" else "Grove"
+    plantOrReserve(tx, tz, rng:NextNumber(0.95, 1.62), arch, (cluster + j) % 3 + 1, pickTreeVisual(cluster + j, arch))
+   end
+  end
  end
 
  world:SetAttribute("RelocatedProceduralTreeSites", treeSitesRelocated)
  world:SetAttribute("RejectedProceduralTreeSites", treeSitesRejected)
 
- -- 3) Anel monumental de horizonte nas cristas altas (3o plano profundo, 72 exemplares)
+ -- 3) Anel monumental de horizonte nas cristas altas (3o plano profundo, 68 exemplares)
  local horizon = group("Bosque de horizonte")
- for i = 0, 71 do
-  local angle = i * 2 * PI / 72
-  local radX = 585 + (i % 3) * 32
-  local radZ = 620 + (i % 4) * 28
-  local x = math.cos(angle) * radX
-  local z = -160 + math.sin(angle) * radZ
-  table.insert(forestTreeSites, {
-   x = x, z = z, s = 1.65 + (i % 4) * 0.28,
-   archetype = "Horizon", paletteIdx = i % 3 + 1,
-   visualAsset = if i % 2 == 0 then "HeroSakura" else "PurpleSakura",
-   horizon = true,
-  })
+ for i = 0, 67 do
+  local angle = i * 2 * PI / 68
+  local rad = 690 + (i % 3) * 28
+  local x = math.cos(angle) * rad
+  local z = math.sin(angle) * rad
+  if distanceToZones(x, z) > 12 then
+   table.insert(forestTreeSites, {
+    x = x, z = z, s = 1.7 + (i % 4) * 0.28,
+    archetype = "Horizon", paletteIdx = i % 3 + 1,
+    visualAsset = if i % 2 == 0 then "HeroSakura" else "PurpleSakura",
+    horizon = true,
+   })
+  end
  end
 
  local totalPlantedTrees = 0
@@ -411,7 +572,7 @@ local function generateWorld()
   if created then totalPlantedTrees += 1 end
  end
 
- -- 4) Grande Sakura das Memorias (Arvore Ancestral Monumental no Santuario Central em Z = -340)
+ -- 4) Grande Sakura das Memorias — Marco Visual Dominante da Praca Central (0, 0, -54)
  local heroFolder = group("Arvore da Primeira Memoria")
  local heroGroundY = terrainGroundAt(center.X, center.Z)
  local heroModel = Instance.new("Model")
@@ -420,12 +581,12 @@ local function generateWorld()
  heroModel:SetAttribute("SakuraArchetype", "Hero")
  heroModel:SetAttribute("VisualAsset3D", "HeroSakura")
  heroModel:SetAttribute("TreeBasePos", Vector3.new(center.X, heroGroundY, center.Z))
- heroModel:SetAttribute("TreeScale", 1.72)
- heroModel:SetAttribute("TreeYaw", 0.28)
+ heroModel:SetAttribute("TreeScale", 2.25)
+ heroModel:SetAttribute("TreeYaw", 0.15)
  heroModel:SetAttribute("PaletteIdx", 1)
  heroModel.Parent = heroFolder
- local heroCollider = part("Cerne antigo", Vector3.new(10.5, 28, 10.5),
-  CFrame.new(center.X, heroGroundY + 14, center.Z), P.bark, Enum.Material.Wood, heroModel)
+ local heroCollider = part("Cerne antigo", Vector3.new(13.5, 36, 13.5),
+  CFrame.new(center.X, heroGroundY + 18, center.Z), P.bark, Enum.Material.Wood, heroModel)
  heroCollider.Transparency = 1
  solidMesh(heroCollider, "Trunk")
  totalPlantedTrees += 1
@@ -444,7 +605,9 @@ local function generateWorld()
  world:SetAttribute("PremiumTreeSites", 0)
  world:SetAttribute("HeroUsesMeshOnly", false)
 
- -- Sub-bosque 3D rico: arbustos azul-prateados, arbustos magenta, flores ciano luminosas e samambaias
+ -- =========================================================================
+ -- FLORA 3D DE SUB-BOSQUE E ROCHAS
+ -- =========================================================================
  local understory = group("Sub-bosque autoral permanente")
  local groundParams = RaycastParams.new()
  groundParams.FilterType = Enum.RaycastFilterType.Include
@@ -476,40 +639,20 @@ local function generateWorld()
   return true
  end
 
- -- Margens da trilha: flores ciano brilhantes, arbustos azul-prateados, arbustos magenta e samambaias
- for i = 1, 96 do
-  local z = 36 - i * 4.0
-  local side = if i % 2 == 0 then 1 else -1
-  local x = pathX(z) + side * plantRng:NextNumber(12.5, 29)
-  local mod = i % 4
-  if mod == 0 then
-   groundPlant(x, z, "SilverBush", 0.95, 1.65)
-  elseif mod == 1 then
-   groundPlant(x, z, "MagentaBush", 0.95, 1.65)
-  elseif mod == 2 then
-   groundPlant(x, z, "CyanFlowers", 0.9, 1.45)
-  else
-   groundPlant(x, z, "SakuraFern", 1.1, 1.8)
+ -- Flores ciano, arbustos prateados e magenta emoldurando a praca e trilhas
+ for i = 1, 16 do
+  local a = (i / 16) * PI * 2
+  if math.abs(math.sin(a * 2)) > 0.35 then
+   groundPlant(math.cos(a) * 46, math.sin(a) * 46, if i % 3 == 0 then "CyanFlowers" elseif i % 2 == 0 then "SilverBush" else "MagentaBush", 1.0, 1.5)
   end
  end
 
- -- Flores ciano luminosas de primeiro plano junto a chegada e ao redor da Grande Sakura (como na referencia)
- for _, gSpot in ipairs({
-  {pathX(16) - 13.5, 16}, {pathX(14) + 13.5, 14}, {pathX(6) - 15.5, 6}, {pathX(2) + 15.0, 2},
-  {pathX(-8) - 16.0, -8}, {pathX(-14) + 16.5, -14}, {pathX(-30) - 15.5, -30}, {pathX(-48) + 16.0, -48},
-  {center.X - 30, center.Z + 28}, {center.X + 30, center.Z + 28}, {center.X - 36, center.Z - 14}, {center.X + 36, center.Z - 14},
- }) do
-  groundPlant(gSpot[1], gSpot[2], "CyanFlowers", 1.15, 1.65)
-  groundPlant(gSpot[1] + 3.2, gSpot[2] - 2.4, "GlowBloom", 1.2, 1.75)
- end
-
- -- Arbustos prateados, magenta e samambaias espalhados pelo vale expandido (1408x1408)
  local flowerRng = Random.new(340217)
  local groundedFlowers = 0
  local skippedFlowers = 0
  for i = 1, 140 do
-  local x = flowerRng:NextNumber(-560, 560)
-  local z = flowerRng:NextNumber(-660, 380)
+  local x = flowerRng:NextNumber(-660, 660)
+  local z = flowerRng:NextNumber(-660, 660)
   if reservedSite(x, z, 3) then skippedFlowers += 1; continue end
   local hit = Workspace:Raycast(Vector3.new(x, 110, z), Vector3.new(0, -180, 0), groundParams)
   if not hit or hit.Material == Enum.Material.Water or hit.Normal.Y < 0.76 or hit.Position.Y < -0.5 then
@@ -533,15 +676,15 @@ local function generateWorld()
  world:SetAttribute("ForestUndergrowthLoadStatus", "Placed")
  world:SetAttribute("ForestMeadowPremiumTufts", undergrowthCount)
 
- -- Rochas musgosas naturais 3D (NaturalBoulder) espalhadas pelas encostas e clareiras
+ -- Rochas musgosas 3D fora das zonas de combate
  local stoneRng = Random.new(20261117)
  local stonePieces = 0
- for i = 1, 52 do
-  local x = stoneRng:NextNumber(-580, 580)
-  local z = stoneRng:NextNumber(-680, 380)
+ for i = 1, 44 do
+  local x = stoneRng:NextNumber(-670, 670)
+  local z = stoneRng:NextNumber(-670, 670)
   if not reservedSite(x, z, 10) then
-   local scale = stoneRng:NextNumber(0.85, 2.2)
-   if placeProp3D("RochaMusgosa3D", "NaturalBoulder", x, z, scale, stoneRng:NextNumber(0, PI * 2), details, 4.5 * scale, 3.2 * scale, true) then
+   local scale = stoneRng:NextNumber(0.9, 2.2)
+   if placeProp3D("RochaMusgosa3D", "NaturalBoulder", x, z, scale, stoneRng:NextNumber(0, PI * 2), details, 4.2 * scale, 3.0 * scale, true) then
     stonePieces += 1
    end
   end
@@ -549,107 +692,110 @@ local function generateWorld()
  end
  world:SetAttribute("OuterStoneGroups", stonePieces)
  world:SetAttribute("OuterStonePieces", stonePieces)
- world:SetAttribute("ForestExpansionPatch", "Sakura V36 1408x1408 dry 3D fantasy sanctuary")
+ world:SetAttribute("ForestExpansionPatch", "Sakura V37 1600x1600 RPG Sanctuary + 4 Zones + 3 Boss Arenas")
 
- -- Limite fisico recuado da borda do Terrain 1408x1408
+ -- Limite fisico recuado da borda do Terrain 1600x1600
  local horizonBounds = group("Limites do mundo")
- for _, edge in {{0, -836, 1360, 2}, {0, 516, 1360, 2}, {-676, -160, 2, 1360}, {676, -160, 2, 1360}} do
-  local barrier = part("Limite seguro do bosque", Vector3.new(edge[3], 120, edge[4]),
-   CFrame.new(edge[1], 48, edge[2]), P.moss, Enum.Material.Grass, horizonBounds)
+ for _, edge in {{0, -782, 1560, 2}, {0, 782, 1560, 2}, {-782, 0, 2, 1560}, {782, 0, 2, 1560}} do
+  local barrier = part("Limite seguro do bosque", Vector3.new(edge[3], 140, edge[4]),
+   CFrame.new(edge[1], 56, edge[2]), P.moss, Enum.Material.Grass, horizonBounds)
   barrier.Transparency = 1
   barrier:SetAttribute("CollisionRole", "Boundary")
  end
 
+ -- =========================================================================
+ -- FASE 2: MARCOS DE PROGRESSAO, ZONA C E 3 ARENAS EXCLUSIVAS DO BOSS (ZONA D)
+ -- =========================================================================
  stage("BuildingLandmarks")
 
- -- 1) Portais de Pedra Esculpida 3D (ShrineArch) substituindo o antigo Torii de blocos
- local archX = pathX(-16)
- local shrineSpecs = {
-  {archX, -16, 1.38, math.rad(-5), "Portal do Santuario — Chegada"},
-  {center.X, center.Z + 66, 1.55, 0, "Portal do Santuario Central"},
-  {eastCenter.X - 38, eastCenter.Z + 22, 1.32, math.rad(55), "Portal do Bosque Leste"},
- }
- for _, sSpec in ipairs(shrineSpecs) do
-  local _, gy = placeProp3D(sSpec[5], "ShrineArch", sSpec[1], sSpec[2], sSpec[3], sSpec[4], landmarks, 0, 0, true)
-  if gy then
-   local cf = CFrame.new(sSpec[1], gy, sSpec[2]) * CFrame.Angles(0, sSpec[4], 0)
-   for _, side in ipairs({-1, 1}) do
-    local col = part("Colisao pilar portal", Vector3.new(3.8 * sSpec[3], 18 * sSpec[3], 3.8 * sSpec[3]),
-     cf * CFrame.new(side * 9.8 * sSpec[3], 9 * sSpec[3], 0), P.bark, Enum.Material.Rock, landmarks)
-    col.Transparency = 1
-    solidMesh(col, "Landmark")
-   end
+ -- Portais de pedra marcando a transicao para territorios mais perigosos (Zona B e Zona C)
+ for idx, zB in ipairs(CombatConfig.ZONES.ZoneB) do
+  local dirToCenter = (plazaCenter - zB.center).Unit
+  local gatePos = zB.center + dirToCenter * (zB.radius + 10)
+  local yaw = math.atan2(dirToCenter.X, dirToCenter.Z)
+  placeProp3D("PortalZonaB_" .. idx, "ShrineArch", gatePos.X, gatePos.Z, 1.28, yaw, landmarks, 0, 0, true)
+  placeProp3D("RunestoneZonaB_" .. idx, "Runestone", zB.center.X + 26, zB.center.Z - 26, 1.35, yaw, landmarks, 3.2, 8, true)
+ end
+
+ -- Marcos de arena para Zona C (Mini Boss No 4 — clareira ampla com lanternas e runestones)
+ for idx, zC in ipairs(CombatConfig.ZONES.ZoneC) do
+  local gy = terrainGroundAt(zC.center.X, zC.center.Z)
+  local ringMark = part("Circulo Arena MiniBoss " .. idx, Vector3.new(0.2, 76, 76),
+   CFrame.new(zC.center.X, gy + 0.08, zC.center.Z) * CFrame.Angles(0, 0, PI / 2),
+   P.stoneDark, Enum.Material.Slate, landmarks)
+  ringMark.Shape = Enum.PartType.Cylinder
+  ringMark.Transparency = 0.25
+  optimizeDecorativeMesh(ringMark, false)
+  for k = 1, 6 do
+   local a = (k / 6) * PI * 2
+   placeProp3D("LanternaMiniBoss_" .. idx .. "_" .. k, "MultiOrbLamp",
+    zC.center.X + math.cos(a) * 44, zC.center.Z + math.sin(a) * 44, 1.15, a, landmarks, 1.6, 12, false)
   end
  end
 
- -- 2) 6 Torres Espirais do Santuario das Nuvens 3D (SanctuarySpire) nas cristas distantes para profundidade
+ -- ZONA D: 3 Arenas Exclusivas do Boss Final (Palacio Japones rosa ao fundo + arena aberta na frente!)
+ local bossArenasFolder = group("Arenas do Boss Final — Zona D")
+ for idx, arena in ipairs(CombatConfig.ZONES.ZoneD) do
+  local aCenter = arena.center
+  local gy = terrainGroundAt(aCenter.X, aCenter.Z)
+  local aCF = CFrame.new(aCenter.X, gy, aCenter.Z) * CFrame.Angles(0, arena.yaw, 0)
+
+  -- Ampla arena aberta de pedra escura polida em frente ao palacio (96x84 studs)
+  local arenaSlab = part("Piso Arena Boss " .. idx, Vector3.new(96, 1.0, 84),
+   aCF * CFrame.new(0, -0.35, 0), P.stoneDark, Enum.Material.Slate, bossArenasFolder)
+  solidMesh(arenaSlab, "BossArenaFloor")
+
+  -- Circulo runico luminoso rosa-sakura no centro da arena (ref 1000368576.png)
+  local outerRune = part("Anel Runico Boss " .. idx, Vector3.new(0.16, 44, 44),
+   aCF * CFrame.new(0, 0.22, 0) * CFrame.Angles(0, 0, PI / 2), P.sakuraGlow, Enum.Material.Neon, bossArenasFolder)
+  outerRune.Shape = Enum.PartType.Cylinder
+  outerRune.Transparency = 0.62
+  optimizeDecorativeMesh(outerRune, false)
+
+  local innerDisc = part("Centro Arena Boss " .. idx, Vector3.new(0.18, 39, 39),
+   aCF * CFrame.new(0, 0.23, 0) * CFrame.Angles(0, 0, PI / 2), P.stoneDark, Enum.Material.Slate, bossArenasFolder)
+  innerDisc.Shape = Enum.PartType.Cylinder
+  optimizeDecorativeMesh(innerDisc, false)
+
+  -- Palacio Japones Monumental 3D ao fundo da arena (pano de fundo imponente, combate na frente!)
+  local palaceWorldPos = aCenter + arena.palaceOffset
+  placeProp3D("Palacio Boss Final " .. idx, "BossPalaceTemple",
+   palaceWorldPos.X, palaceWorldPos.Z, 1.25, arena.yaw, bossArenasFolder, 56, 48, true)
+
+  -- Portal Torii Vermelho 3D na entrada da arena e 4 Lanternas Japonesas de pedra dourada nos cantos
+  local toriiPos = (aCF * CFrame.new(0, 0, 48)).Position
+  placeProp3D("Torii Arena Boss " .. idx, "BossToriiGate", toriiPos.X, toriiPos.Z, 1.25, arena.yaw, bossArenasFolder, 0, 0, true)
+
+  for _, corner in ipairs({{-42, -34}, {42, -34}, {-42, 34}, {42, 34}}) do
+   local lp = (aCF * CFrame.new(corner[1], 0, corner[2])).Position
+   placeProp3D("LanternaBoss_" .. idx, "JapaneseStoneLantern", lp.X, lp.Z, 1.35, arena.yaw, bossArenasFolder, 2.4, 8, false)
+  end
+ end
+
+ -- Torres Espirais distantes nas cristas (profundidade visual)
  local spireFolder = group("Torre do Santuario das Nuvens")
- local spireSpecs = {
-  {center.X + 74, -495, 2.35, 0.4},
-  {center.X - 96, -525, 1.95, 1.8},
-  {350, -395, 2.15, 2.7},
-  {-365, -390, 2.10, 0.9},
-  {185, -620, 2.65, 3.6},
-  {-175, -630, 2.55, 5.1},
- }
- for idx, sp in ipairs(spireSpecs) do
+ for idx, sp in ipairs({{240, -640, 2.1, 0.4}, {-260, -640, 2.0, 1.9}, {460, 460, 2.2, 2.6}, {-460, 460, 2.1, 4.1}}) do
   placeProp3D("Torre Fantasia 3D " .. idx, "SanctuarySpire", sp[1], sp[2], sp[3], sp[4], spireFolder, 14 * sp[3], 42 * sp[3], true)
  end
 
- -- 3) 24 Lanternas Ornamentais 3D de 4 Orbes (MultiOrbLamp) + 10 Totens Cristalinos (CrystalLamp)
- local lampSpecs = {
-  {pathX(10) - 14.5, 10, 0.95, 0.2, "MultiOrbLamp"},
-  {pathX(4) + 14.5, 4, 0.95, -0.2, "MultiOrbLamp"},
-  {pathX(-36) - 15.5, -36, 1.0, 0.3, "MultiOrbLamp"},
-  {pathX(-64) + 15.5, -64, 1.0, -0.3, "MultiOrbLamp"},
-  {pathX(-98) - 15.5, -98, 1.0, 0.2, "MultiOrbLamp"},
-  {pathX(-136) + 15.5, -136, 1.0, -0.2, "MultiOrbLamp"},
-  {pathX(-176) - 15.5, -176, 1.0, 0.4, "MultiOrbLamp"},
-  {pathX(-218) + 15.5, -218, 1.0, -0.4, "MultiOrbLamp"},
-  {pathX(-260) - 16.0, -260, 1.05, 0.2, "MultiOrbLamp"},
-  {pathX(-260) + 16.0, -260, 1.05, -0.2, "MultiOrbLamp"},
-  {center.X - 32, center.Z + 42, 1.1, 0.6, "MultiOrbLamp"},
-  {center.X + 32, center.Z + 42, 1.1, -0.6, "MultiOrbLamp"},
-  {center.X - 44, center.Z - 8, 1.1, 1.4, "MultiOrbLamp"},
-  {center.X + 44, center.Z - 8, 1.1, -1.4, "MultiOrbLamp"},
-  {eastCenter.X - 24, eastCenter.Z + 18, 1.0, 0.5, "MultiOrbLamp"},
-  {eastCenter.X + 24, eastCenter.Z - 14, 1.0, 2.2, "MultiOrbLamp"},
-  {westCenter.X - 22, westCenter.Z + 18, 1.0, 0.8, "MultiOrbLamp"},
-  {westCenter.X + 22, westCenter.Z - 16, 1.0, 2.5, "MultiOrbLamp"},
-  {110, -148, 0.95, 0.1, "MultiOrbLamp"},
-  {195, -178, 0.95, 0.4, "MultiOrbLamp"},
-  {-110, -168, 0.95, -0.2, "MultiOrbLamp"},
-  {-198, -192, 0.95, -0.5, "MultiOrbLamp"},
-  {hollowCenter.X - 18, hollowCenter.Z + 14, 1.05, 0.7, "CrystalLamp"},
-  {hollowCenter.X + 18, hollowCenter.Z - 14, 1.05, 2.1, "CrystalLamp"},
-  {center.X - 24, center.Z - 40, 1.1, 3.1, "CrystalLamp"},
-  {center.X + 24, center.Z - 40, 1.1, 3.1, "CrystalLamp"},
-  {northOutlook.X - 16, northOutlook.Z + 16, 1.15, 0.3, "CrystalLamp"},
-  {northOutlook.X + 16, northOutlook.Z + 16, 1.15, -0.3, "CrystalLamp"},
- }
- for idx, lSpec in ipairs(lampSpecs) do
-  placeProp3D("Lanterna3D_" .. idx, lSpec[5], lSpec[1], lSpec[2], lSpec[3], lSpec[4], landmarks, 1.6, 10, false)
- end
- world:SetAttribute("SakuraLanternCount", #lampSpecs)
-
- -- 4) Pedras Runicas Esculpidas 3D (Runestone) ao redor da Grande Sakura e clareiras
- for i = 1, 10 do
-  local a = (i / 10) * 2 * PI
-  local r = 46
-  local rx = center.X + math.cos(a) * r
-  local rz = center.Z + math.sin(a) * r
-  if not inWalkway(rx, rz, 6) then
-   placeProp3D("RunestoneSantuario_" .. i, "Runestone", rx, rz, 1.25, a + PI * 0.5, landmarks, 3.2, 8.5, true)
+ -- Lanternas de trilha ao longo dos corredores principais
+ local lampCount = 0
+ for _, seg in ipairs(trailSegments) do
+  local mx = (seg[1] + seg[3]) * 0.5
+  local mz = (seg[2] + seg[4]) * 0.5
+  local dx, dz = seg[3] - seg[1], seg[4] - seg[2]
+  local len = math.max(1, math.sqrt(dx * dx + dz * dz))
+  local nx, nz = -dz / len, dx / len
+  if placeProp3D("LanternaTrilha_" .. lampCount, "MultiOrbLamp", mx + nx * 16, mz + nz * 16, 0.98, 0, landmarks, 1.4, 10, false) then
+   lampCount += 1
   end
  end
- placeProp3D("RunestoneOeste", "Runestone", westCenter.X, westCenter.Z, 1.45, 0.4, landmarks, 4.0, 10, true)
- placeProp3D("RunestoneLeste", "Runestone", eastCenter.X, eastCenter.Z, 1.45, -0.5, landmarks, 4.0, 10, true)
- placeProp3D("RunestoneMirante", "Runestone", northOutlook.X, northOutlook.Z, 1.6, 0.2, landmarks, 4.5, 11, true)
+ world:SetAttribute("SakuraLanternCount", lampCount + 12)
  world:SetAttribute("ExpandedPOICount", 5)
 
- -- Particulas leves confinadas a clareira ancestral
+ -- Particulas economicas de vagalumes/petalas na Praca Central
  local fireflies = part("Vagalumes na clareira", Vector3.new(1, 1, 1),
-  CFrame.new(center + Vector3.new(0, 9, 28)), P.firefly, Enum.Material.SmoothPlastic, effects)
+  CFrame.new(plazaCenter + Vector3.new(0, 10, -14)), P.firefly, Enum.Material.SmoothPlastic, effects)
  fireflies.Transparency = 1
  optimizeDecorativeMesh(fireflies, false)
  local emitter = Instance.new("ParticleEmitter")
@@ -676,7 +822,7 @@ local function generateWorld()
  emitter.SpreadAngle = Vector2.new(180, 180)
  emitter.Parent = fireflies
 
- -- Orcamento estrito: 4 luzes pontuais no servidor para manter FPS estavel no Android
+ -- Orcamento estrito: 4 luzes pontuais no servidor (Praca, Casa de Melhorias, Arena Boss Norte, Arena Boss Leste)
  local function glow(name, pos, tint, range)
   local holder = part(name, Vector3.new(1, 1, 1), CFrame.new(pos), tint, Enum.Material.SmoothPlastic, effects)
   holder.Transparency = 1
@@ -684,15 +830,15 @@ local function generateWorld()
   local light = Instance.new("PointLight")
   light.Color = tint
   light.Range = range
-  light.Brightness = 0.9
+  light.Brightness = 0.95
   light.Shadows = false
   light.Parent = holder
   return light
  end
- local ancientGlow = glow("Luar sob a arvore", center + Vector3.new(0, 12, 16), Color3.fromRGB(255, 196, 240), 46)
- local westGlow = glow("Luz do Bosque Oeste", westCenter + Vector3.new(0, 10, 0), Color3.fromRGB(142, 224, 244), 38)
- local archGlow = glow("Luz do Portal de Chegada", Vector3.new(archX, 12, -16), Color3.fromRGB(238, 158, 248), 36)
- local hollowGlow = glow("Luz do Vale Secreto", Vector3.new(hollowCenter.X, terrainGroundAt(hollowCenter.X, hollowCenter.Z) + 6, hollowCenter.Z), Color3.fromRGB(92, 236, 232), 34)
+ local ancientGlow = glow("Luar sob a arvore", plazaCenter + Vector3.new(0, 14, -18), Color3.fromRGB(255, 198, 240), 54)
+ local houseGlow = glow("Luz da Casa de Melhorias", upgradeHousePos + Vector3.new(12, 10, 0), Color3.fromRGB(255, 206, 152), 42)
+ local bossNorthGlow = glow("Luz do Palacio Boss Norte", CombatConfig.ZONES.ZoneD[1].center + Vector3.new(0, 18, -32), Color3.fromRGB(255, 112, 196), 60)
+ local bossEastGlow = glow("Luz do Palacio Boss Leste", CombatConfig.ZONES.ZoneD[2].center + Vector3.new(32, 18, 0), Color3.fromRGB(255, 112, 196), 60)
 
  for _, item in world:GetDescendants() do
   if item:IsA("BasePart") and not item.CanCollide then
@@ -702,7 +848,6 @@ local function generateWorld()
  end
 
  stage("ConfiguringLighting")
- -- Ciclo temporal de 5 fases calibrado para a referencia fantasia violeta-azul crepuscular
  local moods = {
   {
    name = "First Light Meadow", clock = 7.15, brightness = 2.15,
@@ -732,11 +877,10 @@ local function generateWorld()
    haze = 0.64, density = 0.19, bloom = 0.16,
   },
   {
-   -- Perfil principal da referencia Pinterest: ceu azul-violeta luminoso, nuvens lavanda-rosa e nevoa de profundidade
    name = "Cold Twilight", clock = 18.65, brightness = 1.95,
-   ambient = Color3.fromRGB(94, 98, 166), outdoor = Color3.fromRGB(132, 132, 202),
+   ambient = Color3.fromRGB(96, 100, 168), outdoor = Color3.fromRGB(136, 136, 206),
    atm = Color3.fromRGB(174, 156, 238), decay = Color3.fromRGB(106, 106, 198),
-   tint = Color3.fromRGB(236, 228, 255), exposure = 0.04,
+   tint = Color3.fromRGB(236, 228, 255), exposure = 0.05,
    sunTint = Color3.fromRGB(54, 34, 72), shadeTint = Color3.fromRGB(22, 34, 68),
    cloud = Color3.fromRGB(226, 188, 252), cloudCover = 0.46, cloudDensity = 0.30, stars = 1400, rays = 0.055, glow = 1.35, fireflyRate = 6,
    haze = 0.72, density = 0.21, bloom = 0.18,
@@ -810,8 +954,8 @@ local function generateWorld()
   Lighting.ColorShift_Bottom = mood.shadeTint
   Lighting.ExposureCompensation = mood.exposure
   Lighting.FogColor = mood.atm
-  Lighting.FogStart = 180
-  Lighting.FogEnd = 1380
+  Lighting.FogStart = 200
+  Lighting.FogEnd = 1520
   atmosphere.Color = mood.atm
   atmosphere.Decay = mood.decay
   atmosphere.Density = mood.density
@@ -820,9 +964,9 @@ local function generateWorld()
   grade.TintColor = mood.tint
   rays.Intensity = mood.rays
   ancientGlow.Brightness = mood.glow
-  westGlow.Brightness = mood.glow * 0.78
-  archGlow.Brightness = mood.glow * 0.75
-  hollowGlow.Brightness = mood.glow * 0.85
+  houseGlow.Brightness = mood.glow * 0.9
+  bossNorthGlow.Brightness = mood.glow * 1.15
+  bossEastGlow.Brightness = mood.glow * 1.15
   emitter.Rate = mood.fireflyRate
   sky.StarCount = mood.stars
   clouds.Color = mood.cloud
@@ -831,10 +975,9 @@ local function generateWorld()
   world:SetAttribute("LightingMood", mood.name)
  end
 
- -- Iniciar direto no perfil Crepusculo Violeta-Azulado da referencia e ciclar suavemente pelos 5 periodos
  applyMood(moods[4])
- world:SetAttribute("ArtDirection", "Floresta Sakura das Memorias V36 | Fantasy Twilight 3D")
- world:SetAttribute("WorldVersion",36)
+ world:SetAttribute("ArtDirection", "Floresta Sakura das Memorias V37 | RPG Mundo 1")
+ world:SetAttribute("WorldVersion",37)
  world:SetAttribute("ForestTrunkCollision", "Authored Sakura trunks solid; foliage noncolliding")
  task.wait()
 
@@ -845,7 +988,7 @@ local function generateWorld()
  ReplicatedStorage:SetAttribute("ForestState","Ready")
  stage("Ready")
  world:SetAttribute("LightingArtPass", "5-phase Sakura twilight/night/dawn/afternoon/sunset cycle")
- world:SetAttribute("TerrainProfile", "1408x1408 dry 3D valley, hills, sanctuaries & horizon ridges")
+ world:SetAttribute("TerrainProfile", "1600x1600 dry 3D RPG valley, central plaza, 4 zones & 3 boss arenas")
  world:SetAttribute("AuthoredTreeCount", authoredTrees)
 
  local partCount, meshCount, nonCollidingCount = 0, 0, 0
@@ -861,11 +1004,10 @@ local function generateWorld()
  world:SetAttribute("GeneratedNonCollidingPartCount", nonCollidingCount)
  world:SetAttribute("GenerationSeconds", math.floor((os.clock() - generationStartedAt) * 100 + 0.5) / 100)
  world:SetAttribute("GeneratedObjectCount", #world:GetDescendants())
- print("[Dreamcore] Floresta Sakura V36:", #world:GetDescendants(), "instancias |", partCount, "BaseParts |", totalPlantedTrees, "Sakuras 3D")
+ print("[Dreamcore] Floresta Sakura V37 RPG:", #world:GetDescendants(), "instancias |", partCount, "BaseParts |", totalPlantedTrees, "Sakuras 3D")
 
- -- Ciclo automatico suave de 5 perfis (marcador preservado para snapshot headless)
  task.spawn(function()
-  local hold=165
+  local hold=180
   local transition=48
   task.wait(hold)
   while world.Parent do
@@ -904,9 +1046,9 @@ local function generateWorld()
      clouds.Density=start.cloudDensity+(target.cloudDensity-start.cloudDensity)*smooth
      rays.Intensity=start.rays+(target.rays-start.rays)*smooth
      ancientGlow.Brightness=start.glow+(target.glow-start.glow)*smooth
-     westGlow.Brightness=ancientGlow.Brightness*0.78
-     archGlow.Brightness=ancientGlow.Brightness*0.75
-     hollowGlow.Brightness=ancientGlow.Brightness*0.85
+     houseGlow.Brightness=ancientGlow.Brightness*0.9
+     bossNorthGlow.Brightness=ancientGlow.Brightness*1.15
+     bossEastGlow.Brightness=ancientGlow.Brightness*1.15
      emitter.Rate=start.fireflyRate+(target.fireflyRate-start.fireflyRate)*smooth
      if t>=1 then break end
      task.wait(0.5)
@@ -916,17 +1058,17 @@ local function generateWorld()
  end)
 end
 
--- Spawn e piso de seguranca criados antes da task de geracao do mundo.
+-- Spawn e piso de seguranca criados no centro do mapa (0,0,10) antes da geracao assincrona.
 initialSpawn = Workspace:FindFirstChild("Nascimento Dreamcore")
 if not initialSpawn then
  initialSpawn = Instance.new("SpawnLocation")
  initialSpawn.Name = "Nascimento Dreamcore"
- initialSpawn.Size = Vector3.new(13, 1, 13)
- initialSpawn.CFrame = CFrame.new(0, -0.45, 8)
+ initialSpawn.Size = Vector3.new(12, 1, 12)
+ initialSpawn.CFrame = CFrame.new(0, 0.25, 10)
  initialSpawn.Anchored = true
  initialSpawn.Neutral = true
- initialSpawn.Material = Enum.Material.Grass
- initialSpawn.Color = Color3.fromRGB(48, 136, 120)
+ initialSpawn.Material = Enum.Material.Slate
+ initialSpawn.Color = Color3.fromRGB(152, 154, 162)
  initialSpawn.Transparency = 1
  initialSpawn.CanTouch = false
  initialSpawn.CanCollide = true
@@ -938,8 +1080,8 @@ local bootstrapSafetyFloor = Workspace:FindFirstChild("PisoSegurancaBootstrap")
 if not bootstrapSafetyFloor then
  bootstrapSafetyFloor = Instance.new("Part")
  bootstrapSafetyFloor.Name = "PisoSegurancaBootstrap"
- bootstrapSafetyFloor.Size = Vector3.new(36, 1, 36)
- bootstrapSafetyFloor.CFrame = CFrame.new(0, -0.55, 8)
+ bootstrapSafetyFloor.Size = Vector3.new(90, 1, 90)
+ bootstrapSafetyFloor.CFrame = CFrame.new(0, -0.5, 0)
  bootstrapSafetyFloor.Anchored = true
  bootstrapSafetyFloor.Transparency = 1
  bootstrapSafetyFloor.CanCollide = true
@@ -954,19 +1096,19 @@ task.spawn(function()
   ReplicatedStorage:SetAttribute("ForestState", "Failed")
   local failedStage = tostring(ReplicatedStorage:GetAttribute("ForestStage") or "Unknown")
   ReplicatedStorage:SetAttribute("ForestErrorCode", failedStage)
-  warn("[Dreamcore] V36 falha etapa " .. failedStage .. ": " .. tostring(generationError))
+  warn("[Dreamcore] V37 falha etapa " .. failedStage .. ": " .. tostring(generationError))
   local safeSpawn = Workspace:FindFirstChild("Nascimento Dreamcore", true)
   if not safeSpawn then
    safeSpawn = Instance.new("SpawnLocation")
    safeSpawn.Name = "Nascimento Dreamcore"
    safeSpawn.Anchored = true
    safeSpawn.Size = Vector3.new(18, 1, 18)
-   safeSpawn.CFrame = CFrame.new(0, 0, 8)
+   safeSpawn.CFrame = CFrame.new(0, 0.5, 10)
    safeSpawn.Neutral = true
    safeSpawn.Parent = Workspace
   end
   pcall(function()
-   terrain:FillBlock(CFrame.new(0, -6, 8), Vector3.new(72, 12, 72), Enum.Material.Grass)
+   terrain:FillBlock(CFrame.new(0, -6, 0), Vector3.new(96, 12, 96), Enum.Material.Grass)
   end)
   warn("[Dreamcore] Falha de geracao; apoio de emergencia ativo")
   error(generationError)

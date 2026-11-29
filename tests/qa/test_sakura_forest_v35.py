@@ -23,9 +23,15 @@ class SakuraForestV35Tests(unittest.TestCase):
         tree_section = WORLD.split("local function buildSakuraTree", 1)[1].split("world:SetAttribute(\"AssetSource\"", 1)[0]
         self.assertNotIn("PartType.Ball", tree_section)
 
-    def test_multi_sector_3d_landmarks_and_dry_1408_expansion(self):
+    def test_multi_sector_3d_landmarks_and_dry_1600_rpg_expansion(self):
         for marker in (
-            "Portal do Santuario — Chegada",
+            "Spawn Central — Praca da Grande Sakura",
+            "Casa de Melhorias",
+            "Sabio das Petalas — NPC Missoes",
+            "Arenas do Boss Final — Zona D",
+            "BossPalaceTemple",
+            "BossToriiGate",
+            "JapaneseStoneLantern",
             "Torre do Santuario das Nuvens",
             "ShrineArch",
             "SanctuarySpire",
@@ -37,7 +43,24 @@ class SakuraForestV35Tests(unittest.TestCase):
             "Runestone",
         ):
             self.assertIn(marker, WORLD)
-        self.assertIn('world:SetAttribute("TerrainBounds", "X -704..704 | Z -864..544")', WORLD)
+        self.assertIn('world:SetAttribute("TerrainBounds", "X -800..800 | Z -800..800")', WORLD)
+
+    def test_rpg_systems_blender_assets_and_audio_exist(self):
+        for rel in (
+            "assets/blender/SakuraRPGAssets.blend",
+            "assets/blender/exports/SakuraRPGAssets.fbx",
+            "assets/blender/exports/SakuraRPGAssets.glb",
+            "tools/blender/build_rpg_assets.py",
+            "src/shared/CombatConfig.luau",
+            "src/shared/SakuraMeshes/RpgData.luau",
+            "src/server/RPGProgression.server.luau",
+            "src/server/EnemyAIAndCombat.server.luau",
+            "src/client/PlayerMovementAndCombat.client.luau",
+            "src/client/CombatVFXAndBossAttachments.client.luau",
+            "src/client/DynamicAudio.client.luau",
+        ):
+            p = ROOT / rel
+            self.assertTrue(p.is_file() and p.stat().st_size > 500, f"Missing/empty {rel}")
 
     def test_mobile_vfx_and_lighting_budget(self):
         self.assertEqual(WORLD.count('Instance.new("PointLight")'), 1)  # helper called 4 times

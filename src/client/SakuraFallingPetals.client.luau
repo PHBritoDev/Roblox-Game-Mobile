@@ -21,7 +21,7 @@ local PLAYER_PETALS = 64
 local HERO_PETALS = 20
 local TOTAL_PETALS = PLAYER_PETALS + HERO_PETALS
 local UPDATE_INTERVAL = 0.033 -- 30 Hz suave para queda e rodopio organico
-local HERO_CENTER = Vector3.new(math.sin((-340 + 5) * 0.022) * 14 + math.sin(-340 * 0.048) * 3.5, 28, -340)
+local HERO_CENTER = Vector3.new(0, 32, -54)
 
 local PETAL_COLORS = {
 	Color3.fromRGB(255, 224, 240),

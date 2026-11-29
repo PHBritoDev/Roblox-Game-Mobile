@@ -53,8 +53,10 @@ local function ensureTemplates()
 	end
 	blenderPropTemplates.SakuraFern = SakuraMeshes.createTemplate("SakuraFern", Enum.Material.Grass, true, nil)
 	blenderPropTemplates.GlowBloom = SakuraMeshes.createTemplate("GlowBloom", Enum.Material.Neon, true, nil)
+	blenderPropTemplates.SpawnPlaza3D = SakuraMeshes.createTemplate("SpawnPlaza3D", Enum.Material.Slate, false, "MossyRock")
 	if blenderPropTemplates.SakuraFern then loaded += 1 end
 	if blenderPropTemplates.GlowBloom then loaded += 1 end
+	if blenderPropTemplates.SpawnPlaza3D then loaded += 1 end
 
 	localPlayer:SetAttribute("BlenderTemplatesLoaded", loaded)
 	templatesReady = true
@@ -181,7 +183,18 @@ local function mountProp(proxyPart)
 
 	local success = false
 	if studioTemplates[propType] then
-		local upright = (propType == "ShrineArch" or propType == "SanctuarySpire" or propType == "MultiOrbLamp" or propType == "CrystalLamp" or propType == "Runestone")
+		local upright = (
+			propType == "ShrineArch"
+			or propType == "SanctuarySpire"
+			or propType == "MultiOrbLamp"
+			or propType == "CrystalLamp"
+			or propType == "Runestone"
+			or propType == "JapaneseUpgradeHouse"
+			or propType == "BossPalaceTemple"
+			or propType == "BossToriiGate"
+			or propType == "JapaneseStoneLantern"
+			or propType == "MysteriousQuestNPC"
+		)
 		local useNormal = if upright then Vector3.new(0, 1, 0) else normal
 		success = placeStudioMesh(propType, basePos, scale, yaw, useNormal, Color3.new(1, 1, 1), castShadow, "Prop3D_")
 	elseif blenderPropTemplates[propType] then

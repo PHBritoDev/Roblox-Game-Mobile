@@ -16,11 +16,13 @@ class WorldExpansionV35Tests(unittest.TestCase):
         )
 
     def test_dry_expanded_3d_sanctuary_and_zero_water_landmarks(self):
-        self.assertIn('world:SetAttribute("TerrainBounds", "X -704..704 | Z -864..544")', WORLD)
+        self.assertIn('world:SetAttribute("TerrainBounds", "X -800..800 | Z -800..800")', WORLD)
         self.assertIn('world:SetAttribute("ExpandedPOICount", 5)', WORLD)
         self.assertIn("Torre do Santuario das Nuvens", WORLD)
         self.assertIn("ShrineArch", WORLD)
         self.assertIn("SanctuarySpire", WORLD)
+        self.assertIn("Casa de Melhorias", WORLD)
+        self.assertIn("BossPalaceTemple", WORLD)
         self.assertNotIn("Enum.Material.Water", WORLD.split("local function groundPlant", 1)[0])
         self.assertNotIn("Barco de Madeira nas Margens", WORLD)
         self.assertNotIn("Ponte de madeira antiga", WORLD)
