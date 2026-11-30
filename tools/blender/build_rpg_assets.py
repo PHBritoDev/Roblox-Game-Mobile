@@ -11,12 +11,13 @@ Produces:
 """
 import base64
 import math
+import random
 import struct
 from pathlib import Path
 
 import bmesh
 import bpy
-from mathutils import Euler, Vector, noise
+from mathutils import Euler, Vector
 
 ROOT = Path(__file__).resolve().parents[2]
 BLENDER_DIR = ROOT / "assets" / "blender"
@@ -65,6 +66,24 @@ def finalize_bmesh(name, bm, mat):
     return obj
 
 
+def add_icosphere_blossom(bm, cl, uv, center, radius, col):
+    temp = bmesh.new()
+    bmesh.ops.create_icosphere(temp, subdivisions=1, radius=radius)
+    vmap = {}
+    for v in temp.verts:
+        vmap[v.index] = bm.verts.new(v.co + center)
+    for tf in temp.faces:
+        try:
+            nf = bm.faces.new([vmap[v.index] for v in tf.verts])
+            nf.smooth = True
+            for loop in nf.loops:
+                loop[cl] = (col.x, col.y, col.z, 1.0)
+                loop[uv].uv = (0.5, 0.5)
+        except ValueError:
+            pass
+    temp.free()
+
+
 def build_spawn_plaza(mat):
     """Concentric carved Japanese stone plaza with radial slabs and central rune ring."""
     bm = bmesh.new()
@@ -92,7 +111,6 @@ def build_spawn_plaza(mat):
             row.append(bm.verts.new(Vector((math.cos(a) * r, math.sin(a) * r, z + jitter))))
         ring_verts.append(row)
 
-    # Center fan (emerald-moss stone rune medallion)
     for s in range(segs):
         sn = (s + 1) % segs
         f = bm.faces.new((center_v, ring_verts[0][s], ring_verts[0][sn]))
@@ -102,7 +120,6 @@ def build_spawn_plaza(mat):
             loop[cl] = (col.x, col.y, col.z, 1.0)
             loop[uv].uv = (0.5, 0.5)
 
-    # Concentric stone slab rings
     for r_idx in range(len(ring_verts) - 1):
         r0 = ring_verts[r_idx]
         r1 = ring_verts[r_idx + 1]
@@ -125,27 +142,25 @@ def build_spawn_plaza(mat):
     return finalize_bmesh("SpawnPlaza3D", bm, mat)
 
 
-def build_miniboss_tail(mat):
-    """Articulated twisting sakura root-tail with blossoms for Mini Boss No. 4."""
+def _build_curling_root_tail(name, mat, pts, r_start, r_end, blossom_ts):
     bm = bmesh.new()
     cl = bm.loops.layers.color.new("Col")
     uv = bm.loops.layers.uv.new("UVMap")
 
-    pts = (Vector((0, 0, 0)), Vector((0, -3.5, -0.4)), Vector((1.6, -7.8, 0.8)), Vector((-0.6, -12.2, 2.2)))
-    rings, sides = 12, 7
-    c_wood_dk = Vector((0.24, 0.12, 0.18))
-    c_wood_glow = Vector((0.76, 0.24, 0.56))
-    c_petal = Vector((1.0, 0.62, 0.86))
+    rings, sides = 13, 7
+    c_wood_dk = Vector((0.20, 0.10, 0.14))
+    c_wood_glow = Vector((0.88, 0.24, 0.68))
+    c_petal = Vector((1.0, 0.66, 0.88))
 
     ring_verts = []
     for i in range(rings):
         t = i / (rings - 1)
         pos = cubic_bezier(*pts, t)
-        r = lerp(0.95, 0.18, t ** 0.8)
+        r = lerp(r_start, r_end, t ** 0.78)
         row = []
         for s in range(sides):
-            ang = s * math.tau / sides + t * 2.2
-            flute = 1.0 + 0.16 * math.sin(s * 3 + t * 6.0)
+            ang = s * math.tau / sides + t * 2.8
+            flute = 1.0 + 0.18 * math.sin(s * 3 + t * 7.0)
             v = bm.verts.new(pos + Vector((math.cos(ang) * r * flute, 0.0, math.sin(ang) * r * flute)))
             row.append(v)
         ring_verts.append((row, t))
@@ -159,52 +174,70 @@ def build_miniboss_tail(mat):
             f.smooth = True
             for k, loop in enumerate(f.loops):
                 tv = t0 if k < 2 else t1
-                vein = clamp01(0.5 + 0.5 * math.sin(s * 3.0 + tv * 9.0))
+                vein = clamp01(0.5 + 0.5 * math.sin(s * 3.0 + tv * 10.0))
                 col = lerp(c_wood_dk, c_wood_glow, vein * 0.65)
                 loop[cl] = (col.x, col.y, col.z, 1.0)
                 loop[uv].uv = (s / sides, tv)
 
-    # Blossom clusters along the tail
-    for b_idx, t_b in enumerate((0.28, 0.52, 0.74, 0.92)):
-        center = cubic_bezier(*pts, t_b) + Vector((0.35 * (1 if b_idx % 2 == 0 else -1), 0.0, 0.45))
-        temp = bmesh.new()
-        bmesh.ops.create_icosphere(temp, subdivisions=1, radius=0.68 - b_idx * 0.08)
-        vmap = {}
-        for v in temp.verts:
-            vmap[v.index] = bm.verts.new(v.co + center)
-        for tf in temp.faces:
-            try:
-                nf = bm.faces.new([vmap[v.index] for v in tf.verts])
-                nf.smooth = True
-                for loop in nf.loops:
-                    loop[cl] = (c_petal.x, c_petal.y, c_petal.z, 1.0)
-                    loop[uv].uv = (0.5, 0.5)
-            except ValueError:
-                pass
-        temp.free()
+    for b_idx, t_b in enumerate(blossom_ts):
+        center = cubic_bezier(*pts, t_b) + Vector((0.35 * (1 if b_idx % 2 == 0 else -1), 0.0, 0.55))
+        add_icosphere_blossom(bm, cl, uv, center, 0.64 - b_idx * 0.06, c_petal)
 
-    return finalize_bmesh("MiniBossTail", bm, mat)
+    return finalize_bmesh(name, bm, mat)
+
+
+def build_miniboss_tail(mat):
+    """Full curling flowering sakura root-tail for Mini Boss No. 4 (left/right pair!)."""
+    pts = (
+        Vector((0.0, 0.0, 0.0)),
+        Vector((2.8, -2.2, -1.0)),
+        Vector((6.4, -3.4, 2.2)),
+        Vector((4.0, -2.4, 5.6)),
+    )
+    return _build_curling_root_tail("MiniBossTail", mat, pts, 0.95, 0.18, (0.25, 0.48, 0.70, 0.88))
+
+
+def build_miniboss_tail_seg_a(mat):
+    """Articulated upper root-tail segment (attached at hip Motor6D)."""
+    pts = (
+        Vector((0.0, 0.0, 0.0)),
+        Vector((2.0, -1.8, -0.6)),
+        Vector((4.2, -2.8, 0.2)),
+        Vector((5.8, -3.2, 1.6)),
+    )
+    return _build_curling_root_tail("MiniBossTailSegA", mat, pts, 0.92, 0.48, (0.35, 0.75))
+
+
+def build_miniboss_tail_seg_b(mat):
+    """Articulated curling tip segment (attached to TailSegA Motor6D)."""
+    pts = (
+        Vector((0.0, 0.0, 0.0)),
+        Vector((1.8, -0.6, 2.2)),
+        Vector((0.2, 0.2, 4.6)),
+        Vector((-1.9, 0.4, 3.8)),
+    )
+    return _build_curling_root_tail("MiniBossTailSegB", mat, pts, 0.48, 0.14, (0.30, 0.65, 0.92))
 
 
 def build_finalboss_wing(mat):
-    """Single sculpted sakura branch + luminous petal-feather wing (right side; clone mirrored for left)."""
+    """Majestic double-layered sakura branch + luminous petal-feather wing matching Ref No. 5."""
     bm = bmesh.new()
     cl = bm.loops.layers.color.new("Col")
     uv = bm.loops.layers.uv.new("UVMap")
 
-    c_wood = Vector((0.28, 0.14, 0.20))
-    c_inner = Vector((0.92, 0.28, 0.68))
-    c_outer = Vector((1.0, 0.76, 0.92))
-    c_tip = Vector((1.0, 0.94, 0.98))
+    c_wood = Vector((0.24, 0.12, 0.16))
+    c_vein = Vector((0.96, 0.36, 0.78))
+    c_inner = Vector((0.96, 0.32, 0.72))
+    c_outer = Vector((1.0, 0.78, 0.94))
+    c_tip = Vector((1.0, 0.96, 0.99))
 
-    # Main upper branch bone of the wing (extending +X, arcing up in +Z)
-    pts = (Vector((0, 0, 0)), Vector((3.2, -0.8, 3.8)), Vector((8.2, -1.6, 5.2)), Vector((12.4, -2.0, 7.6)))
-    rings, sides = 10, 6
+    pts = (Vector((0, 0, 0)), Vector((3.6, -0.8, 4.2)), Vector((9.2, -1.6, 6.2)), Vector((14.2, -2.2, 9.6)))
+    rings, sides = 11, 6
     ring_verts = []
     for i in range(rings):
         t = i / (rings - 1)
         pos = cubic_bezier(*pts, t)
-        r = lerp(0.72, 0.16, t ** 0.75)
+        r = lerp(0.78, 0.16, t ** 0.75)
         row = []
         for s in range(sides):
             a = s * math.tau / sides
@@ -217,64 +250,215 @@ def build_finalboss_wing(mat):
             sn = (s + 1) % sides
             f = bm.faces.new((r0[s], r0[sn], r1[sn], r1[s]))
             f.smooth = True
+            col = c_vein if s % 3 == 0 else c_wood
             for loop in f.loops:
-                loop[cl] = (c_wood.x, c_wood.y, c_wood.z, 1.0)
+                loop[cl] = (col.x, col.y, col.z, 1.0)
                 loop[uv].uv = (0.2, t0)
 
-    # 11 layered sculpted sakura petal-feathers fanning out along the wing
-    for idx in range(11):
-        t = 0.12 + (idx / 10.0) * 0.86
-        anchor = cubic_bezier(*pts, t)
-        length = lerp(5.2, 8.6, math.sin(t * math.pi * 0.85))
-        width = lerp(0.95, 1.35, 1.0 - abs(t - 0.55))
-        fan_angle = lerp(-0.85, 0.22, t)
-        dx = math.cos(fan_angle) * length * 0.55 + length * 0.45
-        dz = math.sin(fan_angle) * length - (1.0 - t) * 2.4
-        dy = -0.35 * math.sin(idx * 0.8)
+    # Primary & secondary feather-petal fan rows (16 sculpted blades)
+    for row_idx, (count, len_mult, z_shift, y_shift) in enumerate(((10, 1.0, 0.0, 0.0), (7, 0.66, -1.0, -0.45))):
+        for idx in range(count):
+            t = 0.10 + (idx / max(1, count - 1)) * 0.88
+            anchor = cubic_bezier(*pts, t) + Vector((0.0, y_shift, z_shift * 0.35))
+            length = lerp(5.4, 9.4, math.sin(t * math.pi * 0.82)) * len_mult
+            width = lerp(0.95, 1.48, 1.0 - abs(t - 0.52)) * (0.85 if row_idx == 1 else 1.0)
+            fan_angle = lerp(-0.92, 0.32, t)
+            dx = math.cos(fan_angle) * length * 0.58 + length * 0.42
+            dz = math.sin(fan_angle) * length - (1.0 - t) * 2.2
+            dy = -0.35 * math.sin(idx * 0.8)
 
-        v0 = bm.verts.new(anchor)
-        v1 = bm.verts.new(anchor + Vector((dx * 0.45, dy + 0.15, dz * 0.45 + width * 0.55)))
-        v2 = bm.verts.new(anchor + Vector((dx, dy - 0.18, dz)))
-        v3 = bm.verts.new(anchor + Vector((dx * 0.45, dy - 0.15, dz * 0.45 - width * 0.55)))
-        f = bm.faces.new((v0, v1, v2, v3))
-        f.smooth = True
-        cols = (c_inner, c_outer, c_tip, c_outer)
-        for k, loop in enumerate(f.loops):
-            c = cols[k]
-            loop[cl] = (c.x, c.y, c.z, 1.0)
-            loop[uv].uv = (k * 0.25, t)
+            v0 = bm.verts.new(anchor)
+            v1 = bm.verts.new(anchor + Vector((dx * 0.45, dy + 0.16, dz * 0.45 + width * 0.55)))
+            v2 = bm.verts.new(anchor + Vector((dx, dy - 0.18, dz)))
+            v3 = bm.verts.new(anchor + Vector((dx * 0.45, dy - 0.16, dz * 0.45 - width * 0.55)))
+            f = bm.faces.new((v0, v1, v2, v3))
+            f.smooth = True
+            cols = (c_inner, c_outer, c_tip, c_outer)
+            for k, loop in enumerate(f.loops):
+                c = cols[k]
+                loop[cl] = (c.x, c.y, c.z, 1.0)
+                loop[uv].uv = (k * 0.25, t)
+
+    # Small glowing sakura blossom accents along the branch spine
+    for t_b in (0.22, 0.45, 0.68, 0.86):
+        add_icosphere_blossom(bm, cl, uv, cubic_bezier(*pts, t_b) + Vector((0.0, 0.35, 0.45)), 0.52, c_outer)
 
     return finalize_bmesh("FinalBossWing", bm, mat)
 
 
-def build_slash_arc_vfx(mat):
-    """Crisp crescent blade slash arc mesh for layered anime RPG combat VFX."""
+def build_boss_rune_halo(mat):
+    """Floating ornate double-ring celestial sakura halo behind Final Boss No. 5's head."""
     bm = bmesh.new()
     cl = bm.loops.layers.color.new("Col")
     uv = bm.loops.layers.uv.new("UVMap")
 
-    segs = 18
-    c_core = Vector((1.0, 0.96, 1.0))
-    c_edge = Vector((1.0, 0.46, 0.80))
+    c_core = Vector((1.0, 0.90, 0.98))
+    c_pink = Vector((1.0, 0.38, 0.78))
+
+    for r_in, r_out, segs in ((5.8, 6.25, 32), (4.6, 4.86, 28)):
+        inner_v, outer_v = [], []
+        for i in range(segs):
+            a = i * math.tau / segs
+            inner_v.append(bm.verts.new(Vector((math.cos(a) * r_in, 0.0, math.sin(a) * r_in))))
+            outer_v.append(bm.verts.new(Vector((math.cos(a) * r_out, 0.0, math.sin(a) * r_out))))
+        for i in range(segs):
+            inext = (i + 1) % segs
+            f = bm.faces.new((inner_v[i], outer_v[i], outer_v[inext], inner_v[inext]))
+            f.smooth = True
+            for k, loop in enumerate(f.loops):
+                c = c_core if k in (0, 3) else c_pink
+                loop[cl] = (c.x, c.y, c.z, 1.0)
+                loop[uv].uv = (i / segs, 0.5)
+
+    # 6 luminous rune medallions spaced around the halo
+    for k in range(6):
+        a = k * math.tau / 6.0 + math.pi / 6.0
+        center = Vector((math.cos(a) * 5.4, 0.0, math.sin(a) * 5.4))
+        add_icosphere_blossom(bm, cl, uv, center, 0.48, c_core if k % 2 == 0 else c_pink)
+
+    return finalize_bmesh("BossRuneHalo3D", bm, mat)
+
+
+def build_quest_npc_staff(mat):
+    """Tall carved Japanese wooden ritual staff with ornate oval openwork top (Quest NPC ref)."""
+    bm = bmesh.new()
+    cl = bm.loops.layers.color.new("Col")
+    uv = bm.loops.layers.uv.new("UVMap")
+
+    c_dark = Vector((0.30, 0.22, 0.16))
+    c_gold = Vector((0.68, 0.52, 0.30))
+
+    # Shaft (Z from -4.2 to +2.4)
+    rings, sides = 10, 7
+    ring_verts = []
+    for i in range(rings):
+        t = i / (rings - 1)
+        z = lerp(-4.2, 2.4, t)
+        r = 0.14 + (0.07 if t > 0.88 else 0.0) + (0.04 if t < 0.08 else 0.0)
+        row = []
+        for s in range(sides):
+            a = s * math.tau / sides
+            row.append(bm.verts.new(Vector((math.cos(a) * r, math.sin(a) * r, z))))
+        ring_verts.append((row, t))
+    for i in range(rings - 1):
+        r0, t0 = ring_verts[i]
+        r1, t1 = ring_verts[i + 1]
+        for s in range(sides):
+            sn = (s + 1) % sides
+            f = bm.faces.new((r0[s], r0[sn], r1[sn], r1[s]))
+            f.smooth = True
+            col = c_gold if (t0 > 0.85 or t0 < 0.10) else c_dark
+            for loop in f.loops:
+                loop[cl] = (col.x, col.y, col.z, 1.0)
+                loop[uv].uv = (s / sides, t0)
+
+    # Ornate oval openwork head ring (Z from 2.4 to 5.0)
+    oval_segs = 18
+    in_v, out_v = [], []
+    for i in range(oval_segs):
+        a = i * math.tau / oval_segs
+        cx, cz = math.cos(a) * 0.62, 3.7 + math.sin(a) * 1.25
+        in_v.append(bm.verts.new(Vector((cx * 0.72, -0.06, 3.7 + (cz - 3.7) * 0.76))))
+        out_v.append(bm.verts.new(Vector((cx, 0.06, cz))))
+    for i in range(oval_segs):
+        inext = (i + 1) % oval_segs
+        f = bm.faces.new((in_v[i], out_v[i], out_v[inext], in_v[inext]))
+        f.smooth = True
+        for loop in f.loops:
+            loop[cl] = (c_gold.x, c_gold.y, c_gold.z, 1.0)
+            loop[uv].uv = (i / oval_segs, 0.5)
+
+    # Webbed inner cross-vines inside the oval top
+    for z_mid in (3.1, 3.7, 4.3):
+        v0 = bm.verts.new(Vector((-0.38, 0.0, z_mid - 0.05)))
+        v1 = bm.verts.new(Vector((0.38, 0.0, z_mid + 0.08)))
+        v2 = bm.verts.new(Vector((0.38, 0.04, z_mid + 0.16)))
+        v3 = bm.verts.new(Vector((-0.38, 0.04, z_mid + 0.03)))
+        f = bm.faces.new((v0, v1, v2, v3))
+        for loop in f.loops:
+            loop[cl] = (c_dark.x, c_dark.y, c_dark.z, 1.0)
+            loop[uv].uv = (0.5, 0.5)
+
+    return finalize_bmesh("QuestNPCStaff3D", bm, mat)
+
+
+def build_ground_petal_carpet(mat):
+    """Grouped organic cluster of ~72 sculpted 3D Sakura petals for rich mobile-friendly forest floor coverage."""
+    bm = bmesh.new()
+    cl = bm.loops.layers.color.new("Col")
+    uv = bm.loops.layers.uv.new("UVMap")
+
+    rng = random.Random(20261129)
+    palette = [
+        Vector((1.00, 0.74, 0.88)),
+        Vector((0.99, 0.58, 0.82)),
+        Vector((1.00, 0.85, 0.94)),
+        Vector((0.94, 0.44, 0.76)),
+        Vector((1.00, 0.66, 0.85)),
+    ]
+
+    # 110 petals distributed organically in natural drifts over a ~26x26 stud footprint
+    # Each petal is a 4-vert diamond-heart curved blade -> 220 tris total (super mobile-friendly!)
+    for i in range(110):
+        r = (rng.random() ** 0.62) * 13.0
+        theta = rng.random() * math.tau
+        px = math.cos(theta) * r + math.sin(i * 1.9) * 0.8
+        py = math.sin(theta) * r + math.cos(i * 2.3) * 0.8
+        pz = 0.08 + rng.random() * 0.14
+
+        yaw = rng.random() * math.tau
+        scale = rng.uniform(0.78, 1.62)
+        w = 0.48 * scale
+        l = 0.72 * scale
+        cy, sy = math.cos(yaw), math.sin(yaw)
+
+        def rot(lx, ly, lz):
+            return Vector((px + lx * cy - ly * sy, py + lx * sy + ly * cy, pz + lz))
+
+        v0 = bm.verts.new(rot(0.0, -l * 0.5, 0.0))
+        v1 = bm.verts.new(rot(w, 0.05 * l, 0.07 * scale))
+        v2 = bm.verts.new(rot(0.0, l * 0.55, 0.02 * scale))
+        v3 = bm.verts.new(rot(-w, 0.05 * l, 0.07 * scale))
+        f = bm.faces.new((v0, v1, v2, v3))
+        f.smooth = True
+        col = palette[i % len(palette)]
+        for k, loop in enumerate(f.loops):
+            tint = 1.0 if k != 0 else 0.88
+            loop[cl] = (clamp01(col.x * tint), clamp01(col.y * tint), clamp01(col.z * tint), 1.0)
+            loop[uv].uv = ((k % 2) * 1.0, (k // 2) * 1.0)
+
+    return finalize_bmesh("GroundPetalCarpet3D", bm, mat)
+
+
+def build_slash_arc_vfx(mat):
+    """Razor-sharp sweeping anime-RPG crescent slash ribbon (inspired by combat reference videos)."""
+    bm = bmesh.new()
+    cl = bm.loops.layers.color.new("Col")
+    uv = bm.loops.layers.uv.new("UVMap")
+
+    segs = 22
+    c_core = Vector((1.0, 0.98, 1.0))
+    c_mid = Vector((1.0, 0.68, 0.90))
+    c_edge = Vector((0.96, 0.30, 0.72))
 
     inner_v, mid_v, outer_v = [], [], []
     for i in range(segs + 1):
         t = i / segs
-        ang = lerp(-math.pi * 0.62, math.pi * 0.62, t)
-        taper = math.sin(t * math.pi)
-        r_out = 5.4
-        r_mid = 5.4 - 1.15 * taper
-        r_in = 5.4 - 2.35 * taper
-        z_arch = 0.28 * taper
+        ang = lerp(-math.pi * 0.72, math.pi * 0.72, t)
+        taper = math.sin(t * math.pi) ** 0.85
+        r_out = 5.8
+        r_mid = 5.8 - 0.85 * taper
+        r_in = 5.8 - 2.65 * taper
+        z_arch = 0.36 * taper
         ca, sa = math.cos(ang), math.sin(ang)
         outer_v.append(bm.verts.new(Vector((ca * r_out, sa * r_out, 0.0))))
         mid_v.append(bm.verts.new(Vector((ca * r_mid, sa * r_mid, z_arch))))
-        inner_v.append(bm.verts.new(Vector((ca * r_in, sa * r_in, 0.0))))
+        inner_v.append(bm.verts.new(Vector((ca * r_in, sa * r_in, -0.08 * taper))))
 
     for i in range(segs):
         for r0, r1, col0, col1 in (
-            (outer_v, mid_v, c_core, c_core),
-            (mid_v, inner_v, c_core, c_edge),
+            (outer_v, mid_v, c_core, c_mid),
+            (mid_v, inner_v, c_mid, c_edge),
         ):
             f = bm.faces.new((r0[i], r0[i + 1], r1[i + 1], r1[i]))
             f.smooth = True
@@ -287,23 +471,23 @@ def build_slash_arc_vfx(mat):
 
 
 def build_shockwave_ring_vfx(mat):
-    """Layered ground shockwave energy ring mesh for impact/jump/boss slam VFX."""
+    """Layered ground shockwave impact ring with sculpted energy crown."""
     bm = bmesh.new()
     cl = bm.loops.layers.color.new("Col")
     uv = bm.loops.layers.uv.new("UVMap")
 
-    segs = 24
-    c_core = Vector((1.0, 0.94, 0.98))
-    c_rim = Vector((1.0, 0.45, 0.82))
+    segs = 26
+    c_core = Vector((1.0, 0.96, 1.0))
+    c_rim = Vector((1.0, 0.42, 0.80))
 
     in_v, top_v, out_v = [], [], []
     for i in range(segs):
         a = i * math.tau / segs
         ca, sa = math.cos(a), math.sin(a)
-        wave = 1.0 + 0.08 * math.sin(i * 4.0)
-        in_v.append(bm.verts.new(Vector((ca * 2.4 * wave, sa * 2.4 * wave, 0.0))))
-        top_v.append(bm.verts.new(Vector((ca * 3.8 * wave, sa * 3.8 * wave, 0.85))))
-        out_v.append(bm.verts.new(Vector((ca * 5.2 * wave, sa * 5.2 * wave, 0.12))))
+        wave = 1.0 + 0.10 * math.sin(i * 5.0)
+        in_v.append(bm.verts.new(Vector((ca * 2.2 * wave, sa * 2.2 * wave, 0.0))))
+        top_v.append(bm.verts.new(Vector((ca * 3.8 * wave, sa * 3.8 * wave, 1.05))))
+        out_v.append(bm.verts.new(Vector((ca * 5.6 * wave, sa * 5.6 * wave, 0.10))))
 
     for i in range(segs):
         inext = (i + 1) % segs
@@ -316,6 +500,33 @@ def build_shockwave_ring_vfx(mat):
                 loop[uv].uv = (i / segs, 0.0 if k < 2 else 1.0)
 
     return finalize_bmesh("ShockwaveRing3D", bm, mat)
+
+
+def build_dash_streak_vfx(mat):
+    """High-speed directional tapered cone/ribbon burst for crisp anime-RPG dashes."""
+    bm = bmesh.new()
+    cl = bm.loops.layers.color.new("Col")
+    uv = bm.loops.layers.uv.new("UVMap")
+
+    c_tip = Vector((1.0, 0.98, 1.0))
+    c_tail = Vector((0.85, 0.55, 1.0))
+    fins = 5
+    for k in range(fins):
+        ang = k * math.tau / fins
+        ca, sa = math.cos(ang), math.sin(ang)
+        r_mid = 1.45
+        v_front = bm.verts.new(Vector((0.0, 3.6, 0.0)))
+        v_out = bm.verts.new(Vector((ca * r_mid, -0.6, sa * r_mid)))
+        v_back = bm.verts.new(Vector((ca * 0.28, -5.2, sa * 0.28)))
+        f = bm.faces.new((v_front, v_out, v_back))
+        f.smooth = True
+        cols = (c_tip, c_tail, c_tail)
+        for i_l, loop in enumerate(f.loops):
+            c = cols[i_l]
+            loop[cl] = (c.x, c.y, c.z, 1.0)
+            loop[uv].uv = (k / fins, i_l * 0.5)
+
+    return finalize_bmesh("DashStreak3D", bm, mat)
 
 
 def encode_mesh_to_b64(obj):
@@ -348,9 +559,9 @@ def encode_mesh_to_b64(obj):
             v_col_sum[vi][2] += c[2]
             v_col_sum[vi][3] += 1
             if uv_layer is not None:
-                uv = uv_layer[li].uv
-                v_uv_sum[vi][0] += uv.x % 1.0
-                v_uv_sum[vi][1] += uv.y % 1.0
+                uv_c = uv_layer[li].uv
+                v_uv_sum[vi][0] += uv_c.x % 1.0
+                v_uv_sum[vi][1] += uv_c.y % 1.0
                 v_uv_sum[vi][2] += 1
 
     tris = []
@@ -402,17 +613,23 @@ def main():
     m_plaza = make_mat("PlazaStoneMat", (0.7, 0.7, 0.72), rough=0.82)
     m_org = make_mat("SakuraOrganicMat", (0.8, 0.4, 0.6), rough=0.58)
     m_vfx = make_mat("SakuraVFXMat", (1.0, 0.7, 0.9), rough=0.25, emission=1.8)
+    m_petal = make_mat("GroundPetalMat", (1.0, 0.7, 0.86), rough=0.45)
 
     plaza = build_spawn_plaza(m_plaza)
     tail = build_miniboss_tail(m_org)
+    tail_a = build_miniboss_tail_seg_a(m_org)
+    tail_b = build_miniboss_tail_seg_b(m_org)
     wing = build_finalboss_wing(m_org)
+    halo = build_boss_rune_halo(m_vfx)
+    staff = build_quest_npc_staff(m_org)
+    carpet = build_ground_petal_carpet(m_petal)
     slash = build_slash_arc_vfx(m_vfx)
     ring = build_shockwave_ring_vfx(m_vfx)
-    objs = [plaza, tail, wing, slash, ring]
+    streak = build_dash_streak_vfx(m_vfx)
 
+    objs = [plaza, tail, tail_a, tail_b, wing, halo, staff, carpet, slash, ring, streak]
     entries = [encode_mesh_to_b64(o) for o in objs]
 
-    # Export FBX & GLB at origin
     bpy.ops.object.select_all(action="DESELECT")
     for o in objs:
         o.select_set(True)
@@ -420,7 +637,6 @@ def main():
     bpy.ops.export_scene.gltf(filepath=str(EXPORT_DIR / "SakuraRPGAssets.glb"), export_format="GLB", use_selection=True)
     bpy.ops.export_scene.fbx(filepath=str(EXPORT_DIR / "SakuraRPGAssets.fbx"), use_selection=True, axis_forward="-Z", axis_up="Y")
 
-    # Write RpgData.luau
     lines = [
         "-- Auto-generated by tools/blender/build_rpg_assets.py (Blender 5.3).",
         "return {",
@@ -438,14 +654,20 @@ def main():
     lines.append("}")
     out_luau = LUAU_DIR / "RpgData.luau"
     out_luau.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print(f"WROTE RpgData.luau ({len(out_luau.read_text())} bytes)")
+    print(f"WROTE RpgData.luau ({len(out_luau.read_text())} bytes, {len(entries)} meshes)")
 
     # Layout for showcase & save .blend + EEVEE proof
     plaza.location = Vector((0, 0, 0))
-    tail.location = Vector((-16, -24, 3))
-    wing.location = Vector((6, -24, 3))
-    slash.location = Vector((-4, -36, 4))
-    ring.location = Vector((12, -36, 2))
+    tail.location = Vector((-24, -28, 3))
+    tail_a.location = Vector((-14, -28, 3))
+    tail_b.location = Vector((-8, -28, 5))
+    wing.location = Vector((6, -26, 3))
+    halo.location = Vector((22, -26, 8))
+    staff.location = Vector((-32, -24, 5))
+    carpet.location = Vector((0, -48, 1))
+    slash.location = Vector((-16, -42, 4))
+    ring.location = Vector((16, -42, 2))
+    streak.location = Vector((28, -42, 4))
 
     world = bpy.data.worlds.new("RpgWorld")
     bpy.context.scene.world = world
@@ -465,8 +687,8 @@ def main():
     cam_o = bpy.data.objects.new("Cam", cam_d)
     bpy.context.collection.objects.link(cam_o)
     bpy.context.scene.camera = cam_o
-    cam_o.location = Vector((0, -82, 42))
-    cam_o.rotation_euler = (Vector((0, -8, 2)) - cam_o.location).to_track_quat("-Z", "Y").to_euler()
+    cam_o.location = Vector((0, -92, 46))
+    cam_o.rotation_euler = (Vector((0, -14, 3)) - cam_o.location).to_track_quat("-Z", "Y").to_euler()
 
     bpy.ops.wm.save_as_mainfile(filepath=str(BLENDER_DIR / "SakuraRPGAssets.blend"))
     scene = bpy.context.scene
@@ -475,7 +697,7 @@ def main():
     scene.render.resolution_y = 450
     scene.render.filepath = str(RENDER_DIR / "rpg_assets_proof.png")
     bpy.ops.render.render(write_still=True)
-    print("DONE RPG BLENDER ASSETS")
+    print("DONE RPG BLENDER ASSETS V2")
 
 
 if __name__ == "__main__":

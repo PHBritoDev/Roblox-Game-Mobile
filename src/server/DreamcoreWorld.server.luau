@@ -6,9 +6,10 @@ local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local CombatConfig = require(ReplicatedStorage:WaitForChild("CombatConfig"))
+local CharacterRigBuilder = require(ReplicatedStorage:WaitForChild("CharacterRigBuilder"))
 
 ReplicatedStorage:SetAttribute("ForestState","Generating")
-ReplicatedStorage:SetAttribute("ForestVersion",37)
+ReplicatedStorage:SetAttribute("ForestVersion",38)
 ReplicatedStorage:SetAttribute("ForestStage","Starting")
 ReplicatedStorage:SetAttribute("ForestErrorCode","")
 
@@ -390,35 +391,62 @@ local function generateWorld()
   lbl.Parent = bb
  end
 
- -- NPC Misterioso Encapuzado de Missoes (visivel a partir do spawn, voltado para o jogador)
- local npcProxy, npcGy = placeProp3D("Sabio das Petalas — NPC Missoes", "MysteriousQuestNPC",
-  questNpcPos.X, questNpcPos.Z, 1.12, math.rad(40), centralHub, 2.6, 7.5, true)
- if npcProxy and npcGy then
-  local npcPrompt = Instance.new("ProximityPrompt")
-  npcPrompt.Name = "QuestNPCPrompt"
-  npcPrompt.ActionText = "Conversar"
-  npcPrompt.ObjectText = "Viajante Encapuzado (Missoes)"
-  npcPrompt.MaxActivationDistance = 16
-  npcPrompt.HoldDuration = 0
-  npcPrompt.RequiresLineOfSight = false
-  npcPrompt.Parent = npcProxy
+ -- NPC Misterioso Encapuzado de Missoes: Rig Articulado real de 6 membros + Humanoid/Animator (§15.1)
+ local npcGy = terrainGroundAt(questNpcPos.X, questNpcPos.Z)
+ local npcModel = Instance.new("Model")
+ npcModel.Name = "MysteriousQuestNPC"
+ npcModel:SetAttribute("DisplayName", "Sabio das Petalas — NPC Missoes")
+ npcModel:SetAttribute("RigType", "MysteriousQuestNPC")
+ npcModel:SetAttribute("SeedOffset", 77)
+ npcModel.Parent = centralHub
 
-  local bb = Instance.new("BillboardGui")
-  bb.Size = UDim2.fromOffset(240, 56)
-  bb.StudsOffset = Vector3.new(0, 6.2, 0)
-  bb.AlwaysOnTop = false
-  bb.MaxDistance = 110
-  bb.Parent = npcProxy
-  local lbl = Instance.new("TextLabel")
-  lbl.Size = UDim2.fromScale(1, 1)
-  lbl.BackgroundTransparency = 1
-  lbl.Text = "Viajante Encapuzado\n[ Missoes ]"
-  lbl.Font = Enum.Font.GothamBold
-  lbl.TextSize = 16
-  lbl.TextColor3 = Color3.fromRGB(224, 172, 255)
-  lbl.TextStrokeTransparency = 0.2
-  lbl.Parent = bb
+ local npcRoot = part("HumanoidRootPart", Vector3.new(3.0, 7.6, 2.6),
+  CFrame.lookAt(Vector3.new(questNpcPos.X, npcGy + 4.3, questNpcPos.Z), Vector3.new(CombatConfig.SPAWN_POS.X, npcGy + 4.3, CombatConfig.SPAWN_POS.Z)),
+  P.stoneDark, Enum.Material.SmoothPlastic, npcModel)
+ npcRoot.Transparency = 1
+ npcRoot.CanCollide = false
+ npcModel.PrimaryPart = npcRoot
+
+ local npcHum = Instance.new("Humanoid")
+ npcHum.Name = "Humanoid"
+ npcHum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+ npcHum.EvaluateStateMachine = false
+ npcHum.Parent = npcModel
+ local npcAnim = Instance.new("Animator")
+ npcAnim.Parent = npcHum
+
+ local npcRig = CharacterRigBuilder.buildArticulatedRig("MysteriousQuestNPC", npcRoot, npcModel, 1.10)
+ if npcRig then
+  npcRoot.CFrame = CFrame.lookAt(
+   Vector3.new(questNpcPos.X, npcGy + npcRig.hipHeight, questNpcPos.Z),
+   Vector3.new(CombatConfig.SPAWN_POS.X, npcGy + npcRig.hipHeight, CombatConfig.SPAWN_POS.Z)
+  )
  end
+
+ local npcPrompt = Instance.new("ProximityPrompt")
+ npcPrompt.Name = "QuestNPCPrompt"
+ npcPrompt.ActionText = "Conversar"
+ npcPrompt.ObjectText = "Viajante Encapuzado (Missoes)"
+ npcPrompt.MaxActivationDistance = 16
+ npcPrompt.HoldDuration = 0
+ npcPrompt.RequiresLineOfSight = false
+ npcPrompt.Parent = npcRoot
+
+ local bb = Instance.new("BillboardGui")
+ bb.Size = UDim2.fromOffset(240, 56)
+ bb.StudsOffset = Vector3.new(0, 6.2, 0)
+ bb.AlwaysOnTop = false
+ bb.MaxDistance = 110
+ bb.Parent = npcRoot
+ local lbl = Instance.new("TextLabel")
+ lbl.Size = UDim2.fromScale(1, 1)
+ lbl.BackgroundTransparency = 1
+ lbl.Text = "Viajante Encapuzado\n[ Missoes ]"
+ lbl.Font = Enum.Font.GothamBold
+ lbl.TextSize = 16
+ lbl.TextColor3 = Color3.fromRGB(224, 172, 255)
+ lbl.TextStrokeTransparency = 0.2
+ lbl.Parent = bb
 
  -- =========================================================================
  -- PLANTIO ORGANIZADO DA FLORESTA SAKURA (PROFUNDIDADE E CLAREIRAS)
@@ -530,7 +558,7 @@ local function generateWorld()
  end
 
  -- 2) Agrupamentos naturais (clusters de 2-3 arvores) nos planos medios sem sobrepor clareiras de combate
- for cluster = 1, 58 do
+ for cluster = 1, 64 do
   local cx = rng:NextNumber(-660, 660)
   local cz = rng:NextNumber(-660, 660)
   if not reservedSite(cx, cz, 14) then
@@ -541,6 +569,30 @@ local function generateWorld()
     local tx, tz = cx + math.cos(ang) * rad, cz + math.sin(ang) * rad
     local arch = if (cluster + j) % 5 == 0 then "Weeping" else "Grove"
     plantOrReserve(tx, tz, rng:NextNumber(0.95, 1.62), arch, (cluster + j) % 3 + 1, pickTreeVisual(cluster + j, arch))
+   end
+  end
+ end
+
+ -- 2b) Varredura anti-clareiras acidentais (§15.8): preenche vazios indesejados preservando trilhas e arenas
+ local gapIdx = 0
+ for gx = -600, 600, 120 do
+  for gz = -600, 600, 120 do
+   gapIdx += 1
+   local jx = gx + rng:NextNumber(-32, 32)
+   local jz = gz + rng:NextNumber(-32, 32)
+   if not reservedSite(jx, jz, 12) then
+    local nearestSq = 999999
+    for _, other in ipairs(forestTreeSites) do
+     local ddx, ddz = jx - other.x, jz - other.z
+     local d2 = ddx * ddx + ddz * ddz
+     if d2 < nearestSq then nearestSq = d2 end
+    end
+    if nearestSq > (62 * 62) then
+     local arch = if gapIdx % 4 == 0 then "Arching" else "Grove"
+     plantOrReserve(jx, jz, rng:NextNumber(1.0, 1.55), arch, gapIdx % 3 + 1, pickTreeVisual(gapIdx, arch))
+     local offAng = rng:NextNumber(0, PI * 2)
+     plantOrReserve(jx + math.cos(offAng) * 28, jz + math.sin(offAng) * 28, rng:NextNumber(0.92, 1.38), "Grove", (gapIdx + 1) % 3 + 1, pickTreeVisual(gapIdx + 1, "Grove"))
+    end
    end
   end
  end
@@ -690,9 +742,82 @@ local function generateWorld()
   end
   if i % 15 == 0 then task.wait() end
  end
+ -- =========================================================================
+ -- COBERTURA RICA DE PETALAS SAKURA NO CHAO EM QUASE TODA A FLORESTA (§15.8)
+ -- Agrupada por setores (StreamingEnabled-friendly) usando GroundPetalCarpet3D
+ -- esculpido no Blender 5.3 (~72 petalas 3D por patch = cobertura rica e leve).
+ -- =========================================================================
+ local petalSectors = {
+  NE = group("Tapete de Petalas — Setor NE"),
+  NW = group("Tapete de Petalas — Setor NW"),
+  SE = group("Tapete de Petalas — Setor SE"),
+  SW = group("Tapete de Petalas — Setor SW"),
+ }
+ local function petalSectorFor(x, z)
+  if x >= 0 then
+   return if z < 0 then petalSectors.NE else petalSectors.SE
+  else
+   return if z < 0 then petalSectors.NW else petalSectors.SW
+  end
+ end
+
+ local petalRng = Random.new(20261129)
+ local petalPatchesPlaced = 0
+
+ local function placePetalCarpet(x, z, scale)
+  -- Reduz apenas sobre o centro da praca de spawn e centro do anel runico dos bosses para leitura limpa
+  if math.sqrt(x * x + z * z) < 38 then return false end
+  for _, arena in ipairs(CombatConfig.ZONES.ZoneD) do
+   if math.sqrt((x - arena.center.X)^2 + (z - arena.center.Z)^2) < 26 then
+    return false
+   end
+  end
+  local hit = Workspace:Raycast(Vector3.new(x, 110, z), Vector3.new(0, -180, 0), groundParams)
+  if not hit or hit.Material == Enum.Material.Water or hit.Normal.Y < 0.72 or hit.Position.Y < -1.0 then
+   return false
+  end
+  local proxy = part("TapetePetalas3D", Vector3.new(1, 0.2, 1),
+   CFrame.new(hit.Position + Vector3.new(0, 0.08, 0)), P.sakuraGlow, Enum.Material.SmoothPlastic, petalSectorFor(x, z))
+  proxy.Transparency = 1
+  optimizeDecorativeMesh(proxy, false)
+  proxy:SetAttribute("BlenderVisualProxy", true)
+  proxy:SetAttribute("PropType", "GroundPetalCarpet3D")
+  proxy:SetAttribute("PropBasePos", hit.Position + Vector3.new(0, 0.06, 0))
+  proxy:SetAttribute("PropNormal", hit.Normal)
+  proxy:SetAttribute("PropScale", scale)
+  proxy:SetAttribute("PropYaw", petalRng:NextNumber(0, PI * 2))
+  petalPatchesPlaced += 1
+  return true
+ end
+
+ -- 1) Tapete continuo de petalas rosas ao longo de todas as trilhas principais (ref caminho de petalas!)
+ for _, seg in ipairs(trailSegments) do
+  local dx, dz = seg[3] - seg[1], seg[4] - seg[2]
+  local segLen = math.max(1, math.sqrt(dx * dx + dz * dz))
+  local steps = math.max(5, math.floor(segLen / 22))
+  local nx, nz = -dz / segLen, dx / segLen
+  for k = 1, steps do
+   local t = k / (steps + 1)
+   local px = seg[1] + dx * t + nx * petalRng:NextNumber(-8, 8)
+   local pz = seg[2] + dz * t + nz * petalRng:NextNumber(-8, 8)
+   placePetalCarpet(px, pz, petalRng:NextNumber(1.25, 1.85))
+  end
+ end
+
+ -- 2) Cobertura organica ampla por quase toda a floresta (sob arvores, bordas de clareiras e colinas)
+ for gx = -620, 620, 78 do
+  for gz = -620, 620, 78 do
+   local px = gx + petalRng:NextNumber(-32, 32)
+   local pz = gz + petalRng:NextNumber(-32, 32)
+   placePetalCarpet(px, pz, petalRng:NextNumber(1.15, 1.95))
+   if petalPatchesPlaced % 30 == 0 then task.wait() end
+  end
+ end
+ world:SetAttribute("GroundPetalCarpetPatches", petalPatchesPlaced)
+
  world:SetAttribute("OuterStoneGroups", stonePieces)
  world:SetAttribute("OuterStonePieces", stonePieces)
- world:SetAttribute("ForestExpansionPatch", "Sakura V37 1600x1600 RPG Sanctuary + 4 Zones + 3 Boss Arenas")
+ world:SetAttribute("ForestExpansionPatch", "Sakura V38 1600x1600 RPG + Articulated Rigs + Ground Petal Carpet")
 
  -- Limite fisico recuado da borda do Terrain 1600x1600
  local horizonBounds = group("Limites do mundo")

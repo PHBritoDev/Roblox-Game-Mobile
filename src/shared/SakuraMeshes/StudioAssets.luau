@@ -1,4 +1,4 @@
--- Catalogo completo de malhas 3D reais texturizadas (Floresta Sakura V37 + RPG Mundo 1).
+-- Catalogo completo de malhas 3D reais texturizadas (Floresta Sakura V38 + Rigs Articulados RPG Mundo 1).
 -- Carrega via AssetService:CreateMeshPartAsync(Content.fromUri(...)).
 local AssetService = game:GetService("AssetService")
 
@@ -137,7 +137,7 @@ StudioAssets.CATALOG = {
 		sinkRatio = 0.03,
 	},
 
-	-- Personagens 3D (No 1 Jogador, NPC Misterioso, Inimigos No 2-3, Mini Boss No 4, Boss Final No 5)
+	-- Fallback single-mesh legacy keys (preservados para compatibilidade)
 	PlayerTungTung = {
 		meshId = "rbxassetid://71143406681503",
 		textureId = "rbxassetid://98761505651431",
@@ -222,7 +222,285 @@ StudioAssets.CATALOG = {
 	},
 }
 
+-- =========================================================================
+-- CATALOGO DE RIGS ARTICULADOS DE 6 MEMBROS REAIS (Motor6D + Humanoid/Animator)
+-- Cada personagem possui Head, Torso, LeftArm, RightArm, LeftLeg, RightLeg
+-- segmentados com malhas 3D PBR reais geradas segundo as referencias oficiais.
+-- =========================================================================
+StudioAssets.RIG_CATALOG = {
+	-- No 1: Jogador Tung Tung Sahur (rosto neutro natural, pernas mais longas, maos maiores)
+	PlayerTungTung = {
+		scale = 1.04,
+		facingYaw = 0,
+		hipHeight = 3.05,
+		parts = {
+			Head = {
+				meshId = "rbxassetid://85721259876150",
+				textureId = "rbxassetid://120039048167477",
+				size = Vector3.new(1.72, 1.99, 2.00),
+				relPos = Vector3.new(0.0, 2.08, 0.0),
+			},
+			Torso = {
+				meshId = "rbxassetid://97738907684766",
+				textureId = "rbxassetid://94174835709416",
+				size = Vector3.new(1.73, 2.55, 1.75),
+				relPos = Vector3.new(0.0, -0.10, 0.12),
+			},
+			LeftArm = {
+				meshId = "rbxassetid://75682034660457",
+				textureId = "rbxassetid://77614279036996",
+				size = Vector3.new(0.68, 2.40, 1.08), -- maos/bracos ligeiramente maiores conforme §15.5
+				relPos = Vector3.new(-1.02, -0.64, 0.01),
+			},
+			RightArm = {
+				meshId = "rbxassetid://88925836189103",
+				textureId = "rbxassetid://73322915913713",
+				size = Vector3.new(0.68, 2.40, 1.08),
+				relPos = Vector3.new(1.02, -0.64, 0.01),
+			},
+			LeftLeg = {
+				meshId = "rbxassetid://117042736266494",
+				textureId = "rbxassetid://79038959429532",
+				size = Vector3.new(0.64, 2.16, 1.04), -- pernas mais alongadas conforme §15.5
+				relPos = Vector3.new(-0.44, -2.18, -0.04),
+			},
+			RightLeg = {
+				meshId = "rbxassetid://106017685747016",
+				textureId = "rbxassetid://140720068547026",
+				size = Vector3.new(0.64, 2.16, 1.04),
+				relPos = Vector3.new(0.44, -2.18, -0.04),
+			},
+		},
+	},
+
+	-- No 2: Inimigo Comum Fraco (orelhas pontudas com olhos amarelos + coroa de galhos Sakura)
+	EnemyWeak_N2 = {
+		scale = 1.08,
+		facingYaw = 0,
+		hipHeight = 2.85,
+		parts = {
+			Head = {
+				meshId = "rbxassetid://115637589749931",
+				textureId = "rbxassetid://72488150356612",
+				size = Vector3.new(3.60, 2.90, 1.69),
+				relPos = Vector3.new(0.0, 1.22, 0.0),
+			},
+			Torso = {
+				meshId = "rbxassetid://70755556501124",
+				textureId = "rbxassetid://107070525573891",
+				size = Vector3.new(1.44, 1.73, 1.47),
+				relPos = Vector3.new(0.0, -1.04, 0.0),
+			},
+			LeftArm = {
+				meshId = "rbxassetid://119174734077037",
+				textureId = "rbxassetid://90413096936073",
+				size = Vector3.new(0.98, 1.30, 0.63),
+				relPos = Vector3.new(-0.93, -0.93, 0.0),
+			},
+			RightArm = {
+				meshId = "rbxassetid://116806295861743",
+				textureId = "rbxassetid://97843145634186",
+				size = Vector3.new(0.98, 1.30, 0.63),
+				relPos = Vector3.new(0.93, -0.93, 0.0),
+			},
+			LeftLeg = {
+				meshId = "rbxassetid://96683877301385",
+				textureId = "rbxassetid://128260376208454",
+				size = Vector3.new(0.56, 1.22, 0.95),
+				relPos = Vector3.new(-0.48, -2.06, -0.05),
+			},
+			RightLeg = {
+				meshId = "rbxassetid://91083654027505",
+				textureId = "rbxassetid://129905094393957",
+				size = Vector3.new(0.56, 1.22, 0.95),
+				relPos = Vector3.new(0.48, -2.06, -0.05),
+			},
+		},
+	},
+
+	-- No 3: Inimigo Comum Forte (Treant musculoso com nucleo espiral rosa no peito e galhos Sakura)
+	EnemyStrong_N3 = {
+		scale = 1.05,
+		facingYaw = 0,
+		hipHeight = 3.75,
+		parts = {
+			Head = {
+				meshId = "rbxassetid://120988390421641",
+				textureId = "rbxassetid://132534856104824",
+				size = Vector3.new(1.23, 1.74, 1.89),
+				relPos = Vector3.new(0.0, 2.59, -0.12),
+			},
+			Torso = {
+				meshId = "rbxassetid://125974587729375",
+				textureId = "rbxassetid://103443465995283",
+				size = Vector3.new(3.00, 3.61, 2.35),
+				relPos = Vector3.new(0.0, 0.58, 0.0),
+			},
+			LeftArm = {
+				meshId = "rbxassetid://97029326809227",
+				textureId = "rbxassetid://113820938978825",
+				size = Vector3.new(1.91, 5.35, 1.57),
+				relPos = Vector3.new(-1.75, 0.88, 0.13),
+			},
+			RightArm = {
+				meshId = "rbxassetid://77162549972718",
+				textureId = "rbxassetid://107477705670606",
+				size = Vector3.new(1.91, 5.35, 1.57),
+				relPos = Vector3.new(1.75, 0.88, 0.13),
+			},
+			LeftLeg = {
+				meshId = "rbxassetid://120919760959879",
+				textureId = "rbxassetid://70950260483031",
+				size = Vector3.new(1.79, 3.40, 1.76),
+				relPos = Vector3.new(-0.97, -1.86, -0.09),
+			},
+			RightLeg = {
+				meshId = "rbxassetid://117595560037332",
+				textureId = "rbxassetid://118289333838332",
+				size = Vector3.new(1.79, 3.40, 1.76),
+				relPos = Vector3.new(0.97, -1.86, -0.09),
+			},
+		},
+	},
+
+	-- No 4: Mini Boss (3 olhos magenta brilhantes, coroa gigante de Sakura, caudas-raiz duplas articuladas)
+	MiniBoss_N4 = {
+		scale = 1.15,
+		facingYaw = 0,
+		hipHeight = 5.05,
+		parts = {
+			Head = {
+				meshId = "rbxassetid://132049940103398",
+				textureId = "rbxassetid://77863806800127",
+				size = Vector3.new(5.49, 3.50, 3.80),
+				relPos = Vector3.new(0.0, 2.58, 0.0),
+			},
+			Torso = {
+				meshId = "rbxassetid://130559003815486",
+				textureId = "rbxassetid://72077119373766",
+				size = Vector3.new(4.47, 4.79, 2.85),
+				relPos = Vector3.new(0.0, -0.74, 0.39),
+			},
+			LeftArm = {
+				meshId = "rbxassetid://119304221873206",
+				textureId = "rbxassetid://129981370524457",
+				size = Vector3.new(2.77, 3.64, 2.04),
+				relPos = Vector3.new(-1.83, -0.68, 0.56),
+			},
+			RightArm = {
+				meshId = "rbxassetid://130715730207744",
+				textureId = "rbxassetid://127009567464508",
+				size = Vector3.new(2.77, 3.64, 2.04),
+				relPos = Vector3.new(1.83, -0.68, 0.56),
+			},
+			LeftLeg = {
+				meshId = "rbxassetid://118075266267221",
+				textureId = "rbxassetid://76933440180236",
+				size = Vector3.new(2.81, 3.22, 2.07),
+				relPos = Vector3.new(-1.20, -2.71, 0.13),
+			},
+			RightLeg = {
+				meshId = "rbxassetid://120237499633997",
+				textureId = "rbxassetid://106985474920328",
+				size = Vector3.new(2.81, 3.22, 2.07),
+				relPos = Vector3.new(1.20, -2.71, 0.13),
+			},
+		},
+	},
+
+	-- No 5: Boss Final (chifres crescentes dourados com Sakura, gema na testa, asas articuladas + halo runico)
+	FinalBoss_N5 = {
+		scale = 1.06,
+		facingYaw = 0,
+		hipHeight = 7.20,
+		parts = {
+			Head = {
+				meshId = "rbxassetid://137235670215281",
+				textureId = "rbxassetid://82145642593839",
+				size = Vector3.new(4.03, 3.79, 2.69),
+				relPos = Vector3.new(0.0, 4.87, -0.49),
+			},
+			Torso = {
+				meshId = "rbxassetid://77338284376975",
+				textureId = "rbxassetid://90158103573220",
+				size = Vector3.new(5.83, 11.73, 4.20),
+				relPos = Vector3.new(0.0, -0.68, 0.0),
+			},
+			LeftArm = {
+				meshId = "rbxassetid://111274219517816",
+				textureId = "rbxassetid://83504393096856",
+				size = Vector3.new(2.44, 5.34, 1.95),
+				relPos = Vector3.new(-1.82, 0.48, -0.22),
+			},
+			RightArm = {
+				meshId = "rbxassetid://97360008436720",
+				textureId = "rbxassetid://75815782086313",
+				size = Vector3.new(2.44, 5.34, 1.95),
+				relPos = Vector3.new(1.82, 0.48, -0.22),
+			},
+			LeftLeg = {
+				meshId = "rbxassetid://82488924422892",
+				textureId = "rbxassetid://103013500807119",
+				size = Vector3.new(2.45, 6.39, 2.39),
+				relPos = Vector3.new(-0.99, -3.57, -0.33),
+			},
+			RightLeg = {
+				meshId = "rbxassetid://105271198985662",
+				textureId = "rbxassetid://79246419142334",
+				size = Vector3.new(2.45, 6.39, 2.39),
+				relPos = Vector3.new(0.99, -3.57, -0.33),
+			},
+		},
+	},
+
+	-- NPC Encapuzado de Missoes (manto escuro carvao, robe carmesim, mascara de madeira com olhos roxos)
+	MysteriousQuestNPC = {
+		scale = 1.05,
+		facingYaw = 0,
+		hipHeight = 4.15,
+		parts = {
+			Head = {
+				meshId = "rbxassetid://136245467555171",
+				textureId = "rbxassetid://138441440648242",
+				size = Vector3.new(2.01, 1.97, 1.77),
+				relPos = Vector3.new(0.0, 2.92, 0.02),
+			},
+			Torso = {
+				meshId = "rbxassetid://120595785987303",
+				textureId = "rbxassetid://96770113964886",
+				size = Vector3.new(2.81, 5.60, 2.54),
+				relPos = Vector3.new(0.0, -0.43, 0.0),
+			},
+			LeftArm = {
+				meshId = "rbxassetid://95516062680330",
+				textureId = "rbxassetid://103585046142072",
+				size = Vector3.new(1.56, 3.67, 1.29),
+				relPos = Vector3.new(-1.19, 0.37, 0.04),
+			},
+			RightArm = {
+				meshId = "rbxassetid://104820807014996",
+				textureId = "rbxassetid://134595124027997",
+				size = Vector3.new(1.56, 3.67, 1.29),
+				relPos = Vector3.new(1.19, 0.37, 0.04),
+			},
+			LeftLeg = {
+				meshId = "rbxassetid://122072428033094",
+				textureId = "rbxassetid://114364788050370",
+				size = Vector3.new(0.84, 1.16, 1.25),
+				relPos = Vector3.new(-0.79, -3.32, -0.16),
+			},
+			RightLeg = {
+				meshId = "rbxassetid://89046061420846",
+				textureId = "rbxassetid://119127134329072",
+				size = Vector3.new(0.84, 1.16, 1.25),
+				relPos = Vector3.new(0.79, -3.32, -0.16),
+			},
+		},
+	},
+}
+
 local templateCache = {}
+local rigPartCache = {}
 
 function StudioAssets.createTemplate(key)
 	if templateCache[key] ~= nil then
@@ -260,6 +538,42 @@ function StudioAssets.createTemplate(key)
 	}
 	templateCache[key] = entry
 	return entry
+end
+
+function StudioAssets.createRigPartTemplate(rigKey, partName)
+	local cacheKey = rigKey .. ":" .. partName
+	if rigPartCache[cacheKey] ~= nil then
+		return rigPartCache[cacheKey] or nil
+	end
+	local rigSpec = StudioAssets.RIG_CATALOG[rigKey]
+	local pSpec = rigSpec and rigSpec.parts and rigSpec.parts[partName]
+	if not pSpec then
+		rigPartCache[cacheKey] = false
+		return nil
+	end
+	local ok, meshPart = pcall(function()
+		return AssetService:CreateMeshPartAsync(Content.fromUri(pSpec.meshId))
+	end)
+	if not ok or not meshPart then
+		rigPartCache[cacheKey] = false
+		return nil
+	end
+	meshPart.Name = partName
+	meshPart.Anchored = false
+	meshPart.CanCollide = false
+	meshPart.CanTouch = false
+	meshPart.CanQuery = false
+	meshPart.Massless = true
+	meshPart.CastShadow = true
+	meshPart.Material = Enum.Material.SmoothPlastic
+	meshPart.Color = Color3.new(1, 1, 1)
+	if pSpec.textureId then
+		pcall(function()
+			meshPart.TextureContent = Content.fromUri(pSpec.textureId)
+		end)
+	end
+	rigPartCache[cacheKey] = meshPart
+	return meshPart
 end
 
 return StudioAssets

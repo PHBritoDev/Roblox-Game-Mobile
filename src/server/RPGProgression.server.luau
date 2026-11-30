@@ -1,13 +1,11 @@
--- Progressao RPG, Skin obrigatoria Tung Tung Sahur (No 1), Casa de Melhorias e NPC de Missoes.
--- 100% autoritativo no servidor; cria RPGRemotes para comunicacao limpa com cliente PC/Mobile.
+-- Progressao RPG, Rig Articulado obrigatorio do Tung Tung Sahur (No 1), Casa de Melhorias e NPC de Missoes.
+-- Remove 100% dos acessorios/roupas/partes herdadas do avatar padrao (§15.5) e cria Animator no servidor (§15.1).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local Workspace = game:GetService("Workspace")
 
 local CombatConfig = require(ReplicatedStorage:WaitForChild("CombatConfig"))
-local StudioAssets = require(ReplicatedStorage:WaitForChild("SakuraMeshes"):WaitForChild("StudioAssets"))
+local CharacterRigBuilder = require(ReplicatedStorage:WaitForChild("CharacterRigBuilder"))
 
--- Criar pasta central de RemoteEvents
 local remotes = ReplicatedStorage:FindFirstChild("RPGRemotes")
 if not remotes then
 	remotes = Instance.new("Folder")
@@ -31,10 +29,6 @@ local QuestAction = ensureRemote("QuestAction")
 local UpgradeAction = ensureRemote("UpgradeAction")
 local AudioStateEvent = ensureRemote("AudioStateEvent")
 
--- Templates pre-carregados no servidor para o visual do jogador (Tung Tung Sahur + Bastao)
-local tungTemplate = StudioAssets.createTemplate("PlayerTungTung")
-local clubTemplate = StudioAssets.createTemplate("PlayerWoodClub")
-
 local function applyPlayerStats(player, character)
 	local hum = character and character:FindFirstChildOfClass("Humanoid")
 	if not hum then
@@ -51,6 +45,41 @@ local function applyPlayerStats(player, character)
 	hum.UseJumpPower = true
 end
 
+local function attachWeaponTrail(weaponPart, colA, colB)
+	local a0 = Instance.new("Attachment")
+	a0.Name = "TrailTip"
+	a0.Position = Vector3.new(0, 0, -weaponPart.Size.Z * 0.45)
+	a0.Parent = weaponPart
+	local a1 = Instance.new("Attachment")
+	a1.Name = "TrailBase"
+	a1.Position = Vector3.new(0, 0, weaponPart.Size.Z * 0.32)
+	a1.Parent = weaponPart
+
+	local trail = Instance.new("Trail")
+	trail.Name = "WeaponMotionTrail"
+	trail.Attachment0 = a0
+	trail.Attachment1 = a1
+	trail.Lifetime = 0.24
+	trail.MinLength = 0.08
+	trail.LightEmission = 0.85
+	trail.FaceCamera = true
+	trail.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, colA),
+		ColorSequenceKeypoint.new(1, colB),
+	})
+	trail.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.15),
+		NumberSequenceKeypoint.new(0.6, 0.55),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	trail.WidthScale = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1.0),
+		NumberSequenceKeypoint.new(1, 0.12),
+	})
+	trail.Enabled = false
+	trail.Parent = weaponPart
+end
+
 local function equipTungTungAppearance(player, character)
 	local root = character:WaitForChild("HumanoidRootPart", 8)
 	local hum = character:WaitForChild("Humanoid", 8)
@@ -58,35 +87,11 @@ local function equipTungTungAppearance(player, character)
 		return
 	end
 
-	-- Esconde o avatar padrao e quaisquer acessorios carregados depois para preservar o Tung Tung Sahur limpo
-	local function hideAvatarPart(desc)
-		if desc:IsDescendantOf(character:FindFirstChild("TungTungShell") or character) and character:FindFirstChild("TungTungShell") and desc:IsDescendantOf(character.TungTungShell) then
-			return
-		end
-		if desc:IsA("BasePart") and desc ~= root then
-			desc.Transparency = 1
-			desc.CastShadow = false
-		elseif desc:IsA("Decal") or desc:IsA("Texture") then
-			desc.Transparency = 1
-		elseif desc:IsA("Accessory") then
-			for _, p in ipairs(desc:GetDescendants()) do
-				if p:IsA("BasePart") then
-					p.Transparency = 1
-					p.CastShadow = false
-				end
-			end
-		end
+	-- Garante Animator criado no servidor desde o inicio (§15.1)
+	if not hum:FindFirstChildOfClass("Animator") then
+		local animator = Instance.new("Animator")
+		animator.Parent = hum
 	end
-	for _, desc in ipairs(character:GetDescendants()) do
-		hideAvatarPart(desc)
-	end
-	character.DescendantAdded:Connect(function(desc)
-		task.defer(function()
-			if character.Parent then
-				hideAvatarPart(desc)
-			end
-		end)
-	end)
 
 	local oldShell = character:FindFirstChild("TungTungShell")
 	if oldShell then
@@ -96,63 +101,57 @@ local function equipTungTungAppearance(player, character)
 	shell.Name = "TungTungShell"
 	shell.Parent = character
 
-	-- Corpo 3D real do Tung Tung Sahur soldado ao HumanoidRootPart com orientacao frontal correta
-	local bodyMesh
-	if tungTemplate and tungTemplate.template then
-		bodyMesh = tungTemplate.template:Clone()
-	else
-		bodyMesh = Instance.new("Part")
-		bodyMesh.Size = Vector3.new(2.2, 5.8, 2.2)
-		bodyMesh.Color = Color3.fromRGB(198, 146, 94)
-		bodyMesh.Material = Enum.Material.Wood
+	-- Limpeza completa do avatar padrao (remove acessorios, roupas e oculta partes originais)
+	local function sanitizeAvatarDescendant(desc)
+		if desc == shell or desc:IsDescendantOf(shell) then
+			return
+		end
+		if desc:IsA("Accessory") or desc:IsA("Clothing") or desc:IsA("ShirtGraphic") or desc:IsA("CharacterMesh") or desc:IsA("BodyColors") then
+			pcall(function()
+				desc:Destroy()
+			end)
+			return
+		end
+		if desc:IsA("BasePart") and desc ~= root then
+			desc.Transparency = 1
+			desc.CastShadow = false
+			desc.CanCollide = false
+		elseif desc:IsA("Decal") or desc:IsA("Texture") then
+			desc.Transparency = 1
+		end
 	end
-	bodyMesh.Name = "TungTungBody3D"
-	bodyMesh.Anchored = false
-	bodyMesh.CanCollide = false
-	bodyMesh.CanTouch = false
-	bodyMesh.CanQuery = false
-	bodyMesh.Massless = true
-	bodyMesh.CastShadow = true
-	bodyMesh.Size = Vector3.new(3.8, 6.2, 2.2)
-	bodyMesh.CFrame = root.CFrame * CFrame.new(0, 0.25, 0) * CFrame.Angles(0, math.pi, 0)
-	bodyMesh.Parent = shell
 
-	local bodyMotor = Instance.new("Motor6D")
-	bodyMotor.Name = "TungTungRootMotor"
-	bodyMotor.Part0 = root
-	bodyMotor.Part1 = bodyMesh
-	bodyMotor.C0 = CFrame.new(0, 0.25, 0) * CFrame.Angles(0, math.pi, 0)
-	bodyMotor.Parent = root
-
-	-- Bastao de madeira polida 3D separado com Motor6D para animacao fluida de combo
-	local clubMesh
-	if clubTemplate and clubTemplate.template then
-		clubMesh = clubTemplate.template:Clone()
-	else
-		clubMesh = Instance.new("Part")
-		clubMesh.Size = Vector3.new(0.55, 4.4, 0.55)
-		clubMesh.Color = Color3.fromRGB(142, 92, 56)
-		clubMesh.Material = Enum.Material.Wood
+	for _, desc in ipairs(character:GetDescendants()) do
+		sanitizeAvatarDescendant(desc)
 	end
-	clubMesh.Name = "TungTungWeapon3D"
-	clubMesh.Anchored = false
-	clubMesh.CanCollide = false
-	clubMesh.CanTouch = false
-	clubMesh.CanQuery = false
-	clubMesh.Massless = true
-	clubMesh.CastShadow = true
-	clubMesh.Size = Vector3.new(0.65, 0.65, 4.6)
-	clubMesh.CFrame = root.CFrame * CFrame.new(2.0, 0.2, -1.2) * CFrame.Angles(math.rad(-25), 0, 0)
-	clubMesh.Parent = shell
+	character.DescendantAdded:Connect(function(desc)
+		task.defer(function()
+			if character.Parent and desc.Parent then
+				sanitizeAvatarDescendant(desc)
+			end
+		end)
+	end)
 
-	local weaponMotor = Instance.new("Motor6D")
-	weaponMotor.Name = "WeaponSwingMotor"
-	weaponMotor.Part0 = root
-	weaponMotor.Part1 = clubMesh
-	weaponMotor.C0 = CFrame.new(2.0, 0.1, -0.8) * CFrame.Angles(math.rad(68), math.rad(12), math.rad(-14))
-	weaponMotor.Parent = root
+	-- Constroi o rig articulado real de 6 membros do Tung Tung Sahur (Head, Torso, Left/Right Arm, Left/Right Leg)
+	local rigData = CharacterRigBuilder.buildArticulatedRig("PlayerTungTung", root, shell, 1.0)
+	if rigData then
+		hum.HipHeight = math.max(1.8, rigData.hipHeight - root.Size.Y * 0.5)
+		-- Anexa o bastao de madeira 3D diretamente na mao direita articulada!
+		local clubMesh = CharacterRigBuilder.attachWeaponToArm(
+			rigData,
+			"Right",
+			"PlayerWoodClub",
+			1.02,
+			Vector3.new(0.18, -0.10, -0.95),
+			CFrame.Angles(math.rad(-18), math.rad(8), math.rad(-12))
+		)
+		if clubMesh then
+			clubMesh.Name = "TungTungWeapon3D"
+			attachWeaponTrail(clubMesh, Color3.fromRGB(255, 224, 152), Color3.fromRGB(255, 134, 206))
+		end
+	end
 
-	-- Posiciona exatamente na praca central se o mundo ja estiver pronto
+	-- Posiciona exatamente na praca central olhando para a Sakura Gigante
 	local spawnPos = CombatConfig.SPAWN_POS
 	task.defer(function()
 		if character.Parent and root.Parent then
@@ -160,12 +159,13 @@ local function equipTungTungAppearance(player, character)
 		end
 	end)
 
-	player:SetAttribute("PlayerCharacterIdentity", "TungTungSahur_N1")
+	player:SetAttribute("PlayerCharacterIdentity", "TungTungSahur_N1_Articulated")
+	character:SetAttribute("RigType", "PlayerTungTung")
 	applyPlayerStats(player, character)
 end
 
 local function initPlayerData(player)
-	player:SetAttribute("Essence", 60) -- Essencia inicial modesta para experimentar progressao
+	player:SetAttribute("Essence", 60)
 	player:SetAttribute("Upgrade_Damage", 0)
 	player:SetAttribute("Upgrade_Health", 0)
 	player:SetAttribute("Upgrade_Speed", 0)
@@ -252,7 +252,6 @@ QuestAction.OnServerEvent:Connect(function(player, action)
 				player:SetAttribute("ActiveQuestId", nextId)
 				player:SetAttribute("QuestProgress", 0)
 			else
-				-- Repetivel: desafio do Boss Final
 				player:SetAttribute("ActiveQuestId", #CombatConfig.QUESTS)
 				player:SetAttribute("QuestProgress", 0)
 			end
@@ -260,7 +259,6 @@ QuestAction.OnServerEvent:Connect(function(player, action)
 	end
 end)
 
--- Mantem referencia publica para CombatAction/AudioStateEvent sem warnings
 _G.SakuraRPGRemotes = {
 	CombatAction = CombatAction,
 	CombatVFXEvent = CombatVFXEvent,

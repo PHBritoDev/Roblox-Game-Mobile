@@ -1,9 +1,8 @@
--- Movimentacao fluida (Corrida, Salto Duplo, Dash), animacao procedural do Tung Tung Sahur,
--- controles PC + Mobile limpos, Boss Bar, Casa de Melhorias e Painel de Missoes do NPC.
+-- Movimentacao fluida (Corrida, Salto Duplo, Dash), combos com avanco direcional (§15.11),
+-- camera RPG de terceira pessoa com foco opcional/recuperavel (Lock-On, §15.6) e HUD PC+Mobile limpa.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local Workspace = game:GetService("Workspace")
@@ -15,7 +14,6 @@ local CombatAction = remotes:WaitForChild("CombatAction")
 local QuestAction = remotes:WaitForChild("QuestAction")
 local UpgradeAction = remotes:WaitForChild("UpgradeAction")
 
--- Estado local de movimentacao e animacao
 local isSprinting = false
 local canDoubleJump = false
 local jumpCount = 0
@@ -23,8 +21,14 @@ local lastDashAt = 0
 local lastAttackAt = 0
 local lastSpecialAt = 0
 local swingAnimTimer = 0
-local swingComboIdx = 1
+local swingAnimDuration = 0.28
+local swingComboIdx = 0
+local swingIsSpecial = false
+local swingRecoverTimer = 0
 local dashActiveUntil = 0
+local lockedEnemyModel = nil
+local lockMarkerGui = nil
+local cameraShakeAmp = 0
 
 local function getDashCooldown()
 	local lvl = tonumber(localPlayer:GetAttribute("Upgrade_Dash")) or 0
@@ -35,6 +39,155 @@ local function getBaseSpeed()
 	local lvl = tonumber(localPlayer:GetAttribute("Upgrade_Speed")) or 0
 	local bonus = lvl * CombatConfig.UPGRADES.Speed.bonusPerLevel
 	return CombatConfig.PLAYER.WalkSpeed + bonus, CombatConfig.PLAYER.RunSpeed + bonus
+end
+
+local function isEnemyAlive(model)
+	if not model or not model.Parent then
+		return false
+	end
+	local hp = tonumber(model:GetAttribute("Health")) or 0
+	return hp > 0 and model:FindFirstChild("HumanoidRootPart") ~= nil
+end
+
+local function updateLockMarker(targetModel)
+	if lockMarkerGui then
+		lockMarkerGui:Destroy()
+		lockMarkerGui = nil
+	end
+	if not targetModel or not isEnemyAlive(targetModel) then
+		return
+	end
+	local root = targetModel:FindFirstChild("HumanoidRootPart")
+	if not root then
+		return
+	end
+	local bb = Instance.new("BillboardGui")
+	bb.Name = "LockOnReticle"
+	bb.Size = UDim2.fromOffset(42, 42)
+	bb.AlwaysOnTop = true
+	bb.Adornee = root
+	bb.Parent = localPlayer:WaitForChild("PlayerGui")
+
+	local ring = Instance.new("Frame")
+	ring.Size = UDim2.fromScale(1, 1)
+	ring.BackgroundTransparency = 1
+	ring.Parent = bb
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(1, 0)
+	corner.Parent = ring
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(255, 194, 236)
+	stroke.Thickness = 2.6
+	stroke.Parent = ring
+
+	local dot = Instance.new("Frame")
+	dot.Size = UDim2.fromOffset(8, 8)
+	dot.Position = UDim2.new(0.5, -4, 0.5, -4)
+	dot.BackgroundColor3 = Color3.fromRGB(255, 234, 152)
+	dot.BorderSizePixel = 0
+	dot.Parent = ring
+	Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
+	lockMarkerGui = bb
+end
+
+local function findBestTarget(maxDist)
+	local char = localPlayer.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local cam = Workspace.CurrentCamera
+	local enemiesFolder = Workspace:FindFirstChild("DreamcoreRPGEnemies")
+	if not root or not cam or not enemiesFolder then
+		return nil
+	end
+	local best, bestScore = nil, math.huge
+	local camLook = cam.CFrame.LookVector
+	for _, m in ipairs(enemiesFolder:GetChildren()) do
+		if m:IsA("Model") and isEnemyAlive(m) then
+			local eRoot = m:FindFirstChild("HumanoidRootPart")
+			local diff = eRoot.Position - root.Position
+			local dist = diff.Magnitude
+			if dist <= maxDist then
+				local dot = if dist > 0.1 then diff.Unit:Dot(camLook) else 1
+				local score = dist * (1.35 - math.clamp(dot, -0.5, 1) * 0.55)
+				if score < bestScore then
+					bestScore = score
+					best = m
+				end
+			end
+		end
+	end
+	return best
+end
+
+local function toggleLockOn()
+	if lockedEnemyModel and isEnemyAlive(lockedEnemyModel) then
+		lockedEnemyModel = nil
+		updateLockMarker(nil)
+		return
+	end
+	lockedEnemyModel = findBestTarget(90)
+	updateLockMarker(lockedEnemyModel)
+end
+
+local function setWeaponTrailEnabled(char, enabled)
+	local shell = char and char:FindFirstChild("TungTungShell")
+	local w = shell and shell:FindFirstChild("TungTungWeapon3D")
+	local tr = w and w:FindFirstChild("WeaponMotionTrail")
+	if tr and tr:IsA("Trail") then
+		tr.Enabled = enabled
+	end
+end
+
+-- Impulso direcional curto para avanco fluido de combos e dashes (§15.11)
+local function applyDirectionalImpulse(root, dir, speed, duration)
+	local flat = Vector3.new(dir.X, 0, dir.Z)
+	if flat.Magnitude < 0.05 then
+		return
+	end
+	local unitDir = flat.Unit
+	local att = root:FindFirstChild("CombatMoveAttach") or Instance.new("Attachment")
+	att.Name = "CombatMoveAttach"
+	att.Parent = root
+
+	local lv = Instance.new("LinearVelocity")
+	lv.Attachment0 = att
+	lv.MaxForce = 68000
+	lv.VelocityConstraintMode = Enum.VelocityConstraintMode.Line
+	lv.LineDirection = unitDir
+	lv.LineVelocity = speed
+	lv.Parent = root
+	task.delay(duration, function()
+		if lv and lv.Parent then
+			lv:Destroy()
+		end
+	end)
+end
+
+local function getCombatAimDir(root)
+	if lockedEnemyModel and isEnemyAlive(lockedEnemyModel) then
+		local tRoot = lockedEnemyModel:FindFirstChild("HumanoidRootPart")
+		local d = tRoot.Position - root.Position
+		local flat = Vector3.new(d.X, 0, d.Z)
+		if flat.Magnitude > 0.2 then
+			return flat.Unit
+		end
+	end
+	local near = findBestTarget(24)
+	if near then
+		local tRoot = near:FindFirstChild("HumanoidRootPart")
+		local d = tRoot.Position - root.Position
+		local flat = Vector3.new(d.X, 0, d.Z)
+		if flat.Magnitude > 0.2 then
+			return flat.Unit
+		end
+	end
+	local cam = Workspace.CurrentCamera
+	if cam then
+		local flat = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
+		if flat.Magnitude > 0.1 then
+			return flat.Unit
+		end
+	end
+	return Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z).Unit
 end
 
 local function triggerDash()
@@ -50,26 +203,12 @@ local function triggerDash()
 	end
 	lastDashAt = now
 	dashActiveUntil = now + CombatConfig.PLAYER.DashDuration
-	CombatAction:FireServer("Dash")
 
 	local moveDir = hum.MoveDirection
-	local dashDir = if moveDir.Magnitude > 0.1 then moveDir.Unit else Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z).Unit
-	local att = root:FindFirstChild("DashAttach") or Instance.new("Attachment")
-	att.Name = "DashAttach"
-	att.Parent = root
-
-	local lv = Instance.new("LinearVelocity")
-	lv.Attachment0 = att
-	lv.MaxForce = 65000
-	lv.VelocityConstraintMode = Enum.VelocityConstraintMode.Line
-	lv.LineDirection = dashDir
-	lv.LineVelocity = CombatConfig.PLAYER.DashSpeed
-	lv.Parent = root
-	task.delay(CombatConfig.PLAYER.DashDuration, function()
-		if lv and lv.Parent then
-			lv:Destroy()
-		end
-	end)
+	local dashDir = if moveDir.Magnitude > 0.1 then moveDir.Unit else getCombatAimDir(root)
+	root.CFrame = CFrame.lookAt(root.Position, root.Position + dashDir)
+	applyDirectionalImpulse(root, dashDir, CombatConfig.PLAYER.DashSpeed, CombatConfig.PLAYER.DashDuration)
+	CombatAction:FireServer("Dash", dashDir)
 end
 
 local function triggerAttack()
@@ -77,10 +216,34 @@ local function triggerAttack()
 	if now - lastAttackAt < CombatConfig.PLAYER.ComboCooldown then
 		return
 	end
+	local char = localPlayer.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not root or not hum or hum.Health <= 0 then
+		return
+	end
+
+	if now - lastAttackAt > 1.35 then
+		swingComboIdx = 1
+	else
+		swingComboIdx = (swingComboIdx % 4) + 1
+	end
 	lastAttackAt = now
-	swingAnimTimer = 0.28
-	swingComboIdx = (swingComboIdx % 4) + 1
-	CombatAction:FireServer("Attack")
+	swingIsSpecial = false
+	swingAnimDuration = if swingComboIdx == 4 then 0.36 else 0.27
+	swingAnimTimer = swingAnimDuration
+	swingRecoverTimer = 0.18
+
+	local aimDir = getCombatAimDir(root)
+	root.CFrame = CFrame.lookAt(root.Position, root.Position + aimDir)
+	-- Avanco direcional progressivo por golpe do combo (sem executar a sequencia parado no mesmo lugar!)
+	local lungeSpd = ({ 20, 23, 28, 34 })[swingComboIdx] or 22
+	applyDirectionalImpulse(root, aimDir, lungeSpd, 0.11)
+	if swingComboIdx == 4 then
+		cameraShakeAmp = math.max(cameraShakeAmp, 0.45)
+	end
+
+	CombatAction:FireServer("Attack", aimDir)
 end
 
 local function triggerSpecial()
@@ -88,10 +251,24 @@ local function triggerSpecial()
 	if now - lastSpecialAt < CombatConfig.PLAYER.SpecialCooldown then
 		return
 	end
+	local char = localPlayer.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not root or not hum or hum.Health <= 0 then
+		return
+	end
 	lastSpecialAt = now
-	swingAnimTimer = 0.42
-	swingComboIdx = 4
-	CombatAction:FireServer("Special")
+	swingIsSpecial = true
+	swingComboIdx = 5
+	swingAnimDuration = 0.44
+	swingAnimTimer = swingAnimDuration
+	swingRecoverTimer = 0.22
+
+	local aimDir = getCombatAimDir(root)
+	root.CFrame = CFrame.lookAt(root.Position, root.Position + aimDir)
+	applyDirectionalImpulse(root, aimDir, 30, 0.14)
+	cameraShakeAmp = math.max(cameraShakeAmp, 0.72)
+	CombatAction:FireServer("Special", aimDir)
 end
 
 local function triggerDoubleJump()
@@ -148,7 +325,6 @@ local function roundedFrame(name, size, pos, bg, alpha, parent)
 	return f
 end
 
--- Painel superior esquerdo: Essencia Sakura + Missao Ativa
 local statusCard = roundedFrame("StatusCard", UDim2.fromOffset(270, 86), UDim2.new(0, 16, 0, 52), Color3.fromRGB(24, 16, 36), 0.25, gui)
 local essenceLbl = Instance.new("TextLabel")
 essenceLbl.Size = UDim2.new(1, -20, 0, 24)
@@ -174,7 +350,6 @@ questLbl.TextColor3 = Color3.fromRGB(224, 214, 246)
 questLbl.Text = "Fale com o Viajante Encapuzado na praca."
 questLbl.Parent = statusCard
 
--- Barra de Vida do Mini Boss / Boss Final (topo central)
 local bossBarCard = roundedFrame("BossBarCard", UDim2.fromOffset(420, 52), UDim2.new(0.5, -210, 0, 18), Color3.fromRGB(26, 12, 34), 0.18, gui)
 bossBarCard.Visible = false
 local bossTitle = Instance.new("TextLabel")
@@ -197,11 +372,11 @@ bossFill.BackgroundColor3 = Color3.fromRGB(255, 86, 186)
 bossFill.BorderSizePixel = 0
 bossFill.Parent = bossBg
 
--- Botoes de combate Mobile/PC no canto inferior direito (sem cobrir o centro ou camera)
+-- Botoes de combate Mobile/PC organizados sem sobreposicao nem bloqueio da camera (§15.6)
 local controlsHolder = Instance.new("Frame")
 controlsHolder.Name = "CombatControls"
-controlsHolder.Size = UDim2.fromOffset(220, 165)
-controlsHolder.Position = UDim2.new(1, -234, 1, -182)
+controlsHolder.Size = UDim2.fromOffset(238, 176)
+controlsHolder.Position = UDim2.new(1, -250, 1, -190)
 controlsHolder.BackgroundTransparency = 1
 controlsHolder.Parent = gui
 
@@ -214,7 +389,7 @@ local function actionBtn(name, text, size, pos, bg, callback)
 	b.BackgroundTransparency = 0.22
 	b.Text = text
 	b.Font = Enum.Font.GothamBold
-	b.TextSize = 13
+	b.TextSize = 12
 	b.TextColor3 = Color3.fromRGB(255, 245, 252)
 	b.AutoButtonColor = true
 	b.Parent = controlsHolder
@@ -229,12 +404,13 @@ local function actionBtn(name, text, size, pos, bg, callback)
 	return b
 end
 
-actionBtn("AttackBtn", "GOLPE\n[F/Click]", UDim2.fromOffset(78, 78), UDim2.fromOffset(132, 74), Color3.fromRGB(196, 62, 134), triggerAttack)
-actionBtn("DashBtn", "DASH\n[Q]", UDim2.fromOffset(62, 62), UDim2.fromOffset(60, 92), Color3.fromRGB(98, 78, 178), triggerDash)
-actionBtn("SpecialBtn", "FLORADA\n[E]", UDim2.fromOffset(64, 64), UDim2.fromOffset(138, 4), Color3.fromRGB(224, 96, 172), triggerSpecial)
-local runBtn = actionBtn("RunBtn", "CORRER\n[Shift]", UDim2.fromOffset(58, 58), UDim2.fromOffset(64, 18), Color3.fromRGB(64, 118, 132), function()
+actionBtn("AttackBtn", "GOLPE\n[F/Click]", UDim2.fromOffset(78, 78), UDim2.fromOffset(148, 84), Color3.fromRGB(196, 62, 134), triggerAttack)
+actionBtn("DashBtn", "DASH\n[Q]", UDim2.fromOffset(62, 62), UDim2.fromOffset(76, 102), Color3.fromRGB(98, 78, 178), triggerDash)
+actionBtn("SpecialBtn", "FLORADA\n[E]", UDim2.fromOffset(64, 64), UDim2.fromOffset(154, 10), Color3.fromRGB(224, 96, 172), triggerSpecial)
+local runBtn = actionBtn("RunBtn", "CORRER\n[Shift]", UDim2.fromOffset(56, 56), UDim2.fromOffset(82, 26), Color3.fromRGB(64, 118, 132), function()
 	isSprinting = not isSprinting
 end)
+local lockBtn = actionBtn("LockBtn", "FOCO\n[Tab]", UDim2.fromOffset(56, 56), UDim2.fromOffset(10, 106), Color3.fromRGB(132, 68, 152), toggleLockOn)
 
 -- Painel da Casa de Melhorias
 local upgradeModal = roundedFrame("UpgradeModal", UDim2.fromOffset(360, 315), UDim2.new(0.5, -180, 0.5, -158), Color3.fromRGB(24, 16, 36), 0.08, gui)
@@ -263,8 +439,7 @@ Instance.new("UICorner", closeUp).CornerRadius = UDim.new(0, 8)
 closeUp.Activated:Connect(function() upgradeModal.Visible = false end)
 
 local upgradeRows = {}
-local orderKeys = { "Damage", "Health", "Speed", "Dash" }
-for idx, key in ipairs(orderKeys) do
+for idx, key in ipairs({ "Damage", "Health", "Speed", "Dash" }) do
 	local spec = CombatConfig.UPGRADES[key]
 	local row = roundedFrame("Row_" .. key, UDim2.new(1, -24, 0, 54), UDim2.fromOffset(12, 48 + (idx - 1) * 62), Color3.fromRGB(38, 26, 56), 0.2, upgradeModal)
 	local info = Instance.new("TextLabel")
@@ -399,7 +574,7 @@ ProximityPromptService.PromptTriggered:Connect(function(prompt, triggerPlayer)
 	end
 end)
 
--- Entradas PC (Shift correr, Q/Ctrl Dash, F/Click Golpe, E Especial, Space Salto Duplo)
+-- Entradas PC (Shift correr, Q/Ctrl Dash, F/Click Golpe, E Especial, Tab/MiddleClick Foco, Space Salto Duplo)
 UserInputService.InputBegan:Connect(function(input, processed)
 	if processed then
 		return
@@ -412,6 +587,8 @@ UserInputService.InputBegan:Connect(function(input, processed)
 		triggerAttack()
 	elseif input.KeyCode == Enum.KeyCode.E then
 		triggerSpecial()
+	elseif input.KeyCode == Enum.KeyCode.Tab or input.UserInputType == Enum.UserInputType.MouseButton3 then
+		toggleLockOn()
 	end
 end)
 
@@ -452,12 +629,14 @@ if localPlayer.Character then
 	bindCharacter(localPlayer.Character)
 end
 
--- Loop suave de movimentacao, FOV, animacao procedural do Tung Tung Sahur e HUD
+-- Raycast anti-clipping da camera em Lock-On (§15.6)
+local camClipParams = RaycastParams.new()
+camClipParams.FilterType = Enum.RaycastFilterType.Include
+
 local uiAcc = 0
-local clock = 0
 RunService.RenderStepped:Connect(function(dt)
-	clock += dt
-	uiAcc += dt
+	local stepDt = math.min(dt, 0.05)
+	uiAcc += stepDt
 	if uiAcc >= 0.15 then
 		uiAcc = 0
 		refreshUI()
@@ -470,41 +649,89 @@ RunService.RenderStepped:Connect(function(dt)
 		return
 	end
 
+	local now = os.clock()
 	local walkSpd, runSpd = getBaseSpeed()
 	local moving = hum.MoveDirection.Magnitude > 0.1
 	local targetSpd = if isSprinting and moving then runSpd else walkSpd
-	hum.WalkSpeed += (targetSpd - hum.WalkSpeed) * math.clamp(dt * 8, 0, 1)
+	hum.WalkSpeed += (targetSpd - hum.WalkSpeed) * math.clamp(stepDt * 8, 0, 1)
 	runBtn.BackgroundColor3 = if isSprinting then Color3.fromRGB(118, 214, 210) else Color3.fromRGB(64, 118, 132)
+
+	-- Atualiza estado de animacao para o CharacterAnimator.client.luau
+	char:SetAttribute("ClientIsSprinting", isSprinting)
+	local trailOn = false
+	if now < dashActiveUntil then
+		char:SetAttribute("ClientAnimState", "Dash")
+		char:SetAttribute("ClientAnimAlpha", 0.5)
+		trailOn = true
+	elseif swingAnimTimer > 0 then
+		swingAnimTimer = math.max(0, swingAnimTimer - stepDt)
+		local alpha = 1 - (swingAnimTimer / math.max(0.01, swingAnimDuration))
+		char:SetAttribute("ClientAnimState", if swingIsSpecial then "Special" else "Strike")
+		char:SetAttribute("ClientComboStep", swingComboIdx)
+		char:SetAttribute("ClientAnimAlpha", alpha)
+		trailOn = true
+	elseif swingRecoverTimer > 0 then
+		swingRecoverTimer = math.max(0, swingRecoverTimer - stepDt)
+		char:SetAttribute("ClientAnimState", "Recover")
+		char:SetAttribute("ClientAnimAlpha", 1 - (swingRecoverTimer / 0.20))
+	else
+		char:SetAttribute("ClientAnimState", "")
+		char:SetAttribute("ClientAnimAlpha", 0)
+	end
+	setWeaponTrailEnabled(char, trailOn)
+
+	-- Valida alvo do Lock-On (desativa automaticamente se morreu ou afastou > 96 studs)
+	if lockedEnemyModel then
+		local tRoot = isEnemyAlive(lockedEnemyModel) and lockedEnemyModel:FindFirstChild("HumanoidRootPart")
+		if not tRoot or (tRoot.Position - root.Position).Magnitude > 96 then
+			lockedEnemyModel = nil
+			updateLockMarker(nil)
+		end
+	end
+	lockBtn.BackgroundColor3 = if lockedEnemyModel then Color3.fromRGB(255, 118, 198) else Color3.fromRGB(132, 68, 152)
 
 	local cam = Workspace.CurrentCamera
 	if cam then
-		local targetFov = if os.clock() < dashActiveUntil then 84 elseif isSprinting and moving then 76 else 70
-		cam.FieldOfView += (targetFov - cam.FieldOfView) * math.clamp(dt * 7, 0, 1)
-	end
+		local targetFov = if now < dashActiveUntil then 84 elseif isSprinting and moving then 76 elseif lockedEnemyModel then 73 else 70
+		cam.FieldOfView += (targetFov - cam.FieldOfView) * math.clamp(stepDt * 7, 0, 1)
 
-	-- Animacao fluida do corpo e do bastao do Tung Tung Sahur
-	local bodyMotor = root:FindFirstChild("TungTungRootMotor")
-	local weaponMotor = root:FindFirstChild("WeaponSwingMotor")
-	local speedNorm = math.clamp(Vector3.new(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z).Magnitude / 26, 0, 1)
+		-- Camera RPG suave com foco opcional (sem sequestrar controle manual e sem virar de repente!)
+		if lockedEnemyModel and cam.CameraType == Enum.CameraType.Custom then
+			local tRoot = lockedEnemyModel:FindFirstChild("HumanoidRootPart")
+			if tRoot then
+				char:SetAttribute("FocusTargetPos", tRoot.Position)
+				local toTarget = tRoot.Position - root.Position
+				local flat = Vector3.new(toTarget.X, 0, toTarget.Z)
+				if flat.Magnitude > 2.0 then
+					local flatDir = flat.Unit
+					local rightVec = flatDir:Cross(Vector3.new(0, 1, 0)).Unit
+					-- Enquadra jogador + alvo com leve deslocamento sobre o ombro e ajuste para combate aereo
+					local midLook = root.Position:Lerp(tRoot.Position, 0.56) + Vector3.new(0, 2.2, 0)
+					local desiredCamPos = root.Position - flatDir * 15.5 + rightVec * 2.8 + Vector3.new(0, 6.2 + math.clamp(toTarget.Y * 0.15, -1.5, 4.5), 0)
 
-	if bodyMotor and bodyMotor:IsA("Motor6D") then
-		local strideBob = if moving then math.abs(math.sin(clock * (if isSprinting then 13 else 9))) * 0.35 * speedNorm else math.sin(clock * 2.5) * 0.06
-		local lean = if os.clock() < dashActiveUntil then math.rad(24) elseif moving then math.rad(12 * speedNorm) else 0
-		local sway = if moving then math.sin(clock * 10) * 0.08 * speedNorm else 0
-		bodyMotor.C0 = CFrame.new(0, 0.25 + strideBob, 0) * CFrame.Angles(-lean, math.pi, sway)
-	end
+					-- Anti-clipping contra terreno e arvores
+					local worldFolder = Workspace:FindFirstChild("DreamcoreGenerated")
+					camClipParams.FilterDescendantsInstances = if worldFolder then { Workspace.Terrain, worldFolder } else { Workspace.Terrain }
+					local rayOrigin = root.Position + Vector3.new(0, 3.0, 0)
+					local rayHit = Workspace:Raycast(rayOrigin, desiredCamPos - rayOrigin, camClipParams)
+					if rayHit then
+						desiredCamPos = rayHit.Position - (desiredCamPos - rayOrigin).Unit * 1.4
+					end
 
-	if weaponMotor and weaponMotor:IsA("Motor6D") then
-		if swingAnimTimer > 0 then
-			swingAnimTimer = math.max(0, swingAnimTimer - dt)
-			local p = 1 - (swingAnimTimer / 0.28)
-			local arc = math.sin(math.clamp(p, 0, 1) * math.pi)
-			local dir = if swingComboIdx % 2 == 0 then 1 else -1
-			weaponMotor.C0 = CFrame.new(1.8 - arc * 1.4, 0.2 + arc * 0.5, -1.6 - arc * 1.4)
-				* CFrame.Angles(math.rad(68 - arc * 110), math.rad(dir * (18 + arc * 95)), math.rad(-14 + arc * 55 * dir))
+					local desiredCF = CFrame.lookAt(desiredCamPos, midLook)
+					cam.CFrame = cam.CFrame:Lerp(desiredCF, math.clamp(stepDt * 5.8, 0, 1))
+				end
+			end
 		else
-			local idleWave = math.sin(clock * 3.2) * 0.08
-			weaponMotor.C0 = CFrame.new(2.0, 0.1 + idleWave, -0.8) * CFrame.Angles(math.rad(68), math.rad(12), math.rad(-14 + idleWave * 6))
+			char:SetAttribute("FocusTargetPos", nil)
+		end
+
+		-- Micro-tremor limpo de impacto em golpes pesados / especiais
+		if cameraShakeAmp > 0.01 then
+			cameraShakeAmp = math.max(0, cameraShakeAmp - stepDt * 3.8)
+			local ox = (math.random() - 0.5) * cameraShakeAmp
+			local oy = (math.random() - 0.5) * cameraShakeAmp
+			cam.CFrame = cam.CFrame * CFrame.new(ox, oy, 0)
 		end
 	end
 end)

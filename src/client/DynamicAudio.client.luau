@@ -124,21 +124,39 @@ AudioStateEvent.OnClientEvent:Connect(function(newState)
 	transitionMusic(newState)
 end)
 
--- Sincronizacao de SFX de impacto, dash, corte e boss com o ritmo do combate
+-- Sincronizacao de SFX de impacto, dash, corte, aterrissagem e boss com o ritmo do combate
 CombatVFXEvent.OnClientEvent:Connect(function(kind, _, _, arg1, arg2)
 	if kind == "PlayerDash" or kind == "PerfectDodge" then
-		playSFX("Dash", 0.52, 1.05, 1.25)
+		playSFX("Dash", 0.54, 1.05, 1.25)
 	elseif kind == "PlayerSlash" then
-		playSFX("Swing", 0.45, 0.95, 1.18)
+		local combo = tonumber(arg1) or 1
+		local pitchBoost = (combo - 1) * 0.08
+		playSFX("Swing", if combo == 4 then 0.60 else 0.46, 0.94 + pitchBoost, 1.08 + pitchBoost)
 	elseif kind == "PlayerSpecial" or kind == "BossPhase2" or kind == "BossTriBladeSlash" or kind == "BossAirStrike" then
 		playSFX("HeavyImpact", 0.72, 0.85, 1.02)
 	elseif kind == "HitImpact" then
 		local isCrit = arg2 == true
 		playSFX(if isCrit then "HeavyImpact" else "Hit", if isCrit then 0.65 else 0.48, 0.92, 1.12)
-	elseif kind == "MiniBossDualScythe" or kind == "MiniBossTailWhip" or kind == "EnemySlash" then
-		playSFX("Swing", 0.50, 0.75, 0.95)
+	elseif kind == "MiniBossDualScythe" or kind == "MiniBossTailWhip" or kind == "EnemySlash" or kind == "EnemyWeakSlash" or kind == "EnemyStrongSlash" then
+		playSFX("Swing", 0.50, 0.75, 0.98)
 	end
 end)
+
+local localVfxBind = ReplicatedStorage:FindFirstChild("LocalVFXSignal")
+if not localVfxBind then
+	localVfxBind = Instance.new("BindableEvent")
+	localVfxBind.Name = "LocalVFXSignal"
+	localVfxBind.Parent = ReplicatedStorage
+end
+if localVfxBind:IsA("BindableEvent") then
+	localVfxBind.Event:Connect(function(kind)
+		if kind == "PlayerLand" then
+			playSFX("WoodLand", 0.36, 0.92, 1.10)
+		elseif kind == "DoubleJump" then
+			playSFX("Dash", 0.38, 1.15, 1.32)
+		end
+	end)
+end
 
 -- Botao discreto de controle de volume/mudo no topo direito (acessivel no celular e PC)
 local muted = false

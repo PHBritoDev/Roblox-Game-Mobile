@@ -143,6 +143,53 @@ class SakuraForestV35Tests(unittest.TestCase):
         self.assertIn('"src/shared"', proj_texts[0])
         self.assertNotIn("ServerStorage", proj_texts[0])
 
+    def test_section15_articulated_rigs_locomotion_lockon_and_petal_carpet(self):
+        for rel in (
+            "src/shared/CharacterRigBuilder.luau",
+            "src/shared/AnimationProfiles.luau",
+            "src/client/CharacterAnimator.client.luau",
+        ):
+            p = ROOT / rel
+            self.assertTrue(p.is_file() and p.stat().st_size > 1_000, f"Missing/empty {rel}")
+
+        studio_src = (ROOT / "src/shared/SakuraMeshes/StudioAssets.luau").read_text(encoding="utf-8")
+        self.assertIn("StudioAssets.RIG_CATALOG", studio_src)
+        for rig_key in (
+            "PlayerTungTung",
+            "EnemyWeak_N2",
+            "EnemyStrong_N3",
+            "MiniBoss_N4",
+            "FinalBoss_N5",
+            "MysteriousQuestNPC",
+        ):
+            self.assertIn(f"{rig_key} = {{", studio_src)
+
+        rpg_data = (ROOT / "src/shared/SakuraMeshes/RpgData.luau").read_text(encoding="utf-8")
+        for mesh_key in (
+            "SpawnPlaza3D",
+            "MiniBossTailSegA",
+            "MiniBossTailSegB",
+            "FinalBossWing",
+            "BossRuneHalo3D",
+            "QuestNPCStaff3D",
+            "GroundPetalCarpet3D",
+            "SlashArc3D",
+            "ShockwaveRing3D",
+            "DashStreak3D",
+        ):
+            self.assertIn(f'["{mesh_key}"]', rpg_data)
+
+        self.assertIn("GroundPetalCarpet3D", WORLD)
+        self.assertIn("Tapete de Petalas", WORLD)
+
+        client_move = (ROOT / "src/client/PlayerMovementAndCombat.client.luau").read_text(encoding="utf-8")
+        self.assertIn("LockOnReticle", client_move)
+        self.assertIn("applyDirectionalImpulse", client_move)
+
+        enemy_ai = (ROOT / "src/server/EnemyAIAndCombat.server.luau").read_text(encoding="utf-8")
+        self.assertIn("checkObstacleAhead", enemy_ai)
+        self.assertIn('Instance.new("Animator")', enemy_ai)
+
 
 if __name__ == "__main__":
     unittest.main()

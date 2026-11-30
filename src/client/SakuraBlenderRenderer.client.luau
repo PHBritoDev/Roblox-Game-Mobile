@@ -53,10 +53,12 @@ local function ensureTemplates()
 	end
 	blenderPropTemplates.SakuraFern = SakuraMeshes.createTemplate("SakuraFern", Enum.Material.Grass, true, nil)
 	blenderPropTemplates.GlowBloom = SakuraMeshes.createTemplate("GlowBloom", Enum.Material.Neon, true, nil)
-	blenderPropTemplates.SpawnPlaza3D = SakuraMeshes.createTemplate("SpawnPlaza3D", Enum.Material.Slate, false, "MossyRock")
+	blenderPropTemplates.SpawnPlaza3D = SakuraMeshes.createTemplate("SpawnPlaza3D", Enum.Material.Cobblestone, false, nil)
+	blenderPropTemplates.GroundPetalCarpet3D = SakuraMeshes.createTemplate("GroundPetalCarpet3D", Enum.Material.SmoothPlastic, true, nil)
 	if blenderPropTemplates.SakuraFern then loaded += 1 end
 	if blenderPropTemplates.GlowBloom then loaded += 1 end
 	if blenderPropTemplates.SpawnPlaza3D then loaded += 1 end
+	if blenderPropTemplates.GroundPetalCarpet3D then loaded += 1 end
 
 	localPlayer:SetAttribute("BlenderTemplatesLoaded", loaded)
 	templatesReady = true
