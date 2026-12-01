@@ -335,3 +335,454 @@ localSignal.Event:Connect(function(kind, pos)
 		spawnPetalBurst(pos, Color3.fromRGB(255, 204, 232), 4, 4.5)
 	end
 end)
+
+-- =========================================================================
+-- V40: VFX das novas habilidades (cada personagem com linguagem visual propria)
+-- Jogador: ambar/dourado ressonante | N.2: verde-rosa de broto | N.3: petalas magenta | N.4: raizes vinho | N.5: rosa celeste / furia carmesim
+-- =========================================================================
+local RunService = game:GetService("RunService")
+local Players = game:GetService("Players")
+
+local function basePart(shape, color, material, transparency)
+	local p = Instance.new("Part")
+	p.Shape = shape or Enum.PartType.Block
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.Material = material or Enum.Material.Neon
+	p.Color = color
+	p.Transparency = transparency or 0
+	return p
+end
+
+-- Marcador de area no chao: borda nitida + preenchimento que cresce ate o fim da antecipacao
+local function spawnGroundTelegraph(pos, color, radius, duration)
+	if not canSpawnVfx(pos) then return end
+	local edge = basePart(Enum.PartType.Cylinder, color, Enum.Material.Neon, 0.35)
+	edge.Size = Vector3.new(0.12, radius * 2, radius * 2)
+	edge.CFrame = CFrame.new(pos) * CFrame.Angles(0, 0, math.pi / 2)
+	edge.Parent = vfxFolder
+	local fill = basePart(Enum.PartType.Cylinder, color, Enum.Material.Neon, 0.55)
+	fill.Size = Vector3.new(0.14, 0.5, 0.5)
+	fill.CFrame = edge.CFrame
+	fill.Parent = vfxFolder
+	local tw = TweenService:Create(fill, TweenInfo.new(duration, Enum.EasingStyle.Linear), { Size = Vector3.new(0.14, radius * 2, radius * 2), Transparency = 0.4 })
+	tw:Play()
+	trackDestroy(fill, duration + 0.05)
+	trackDestroy(edge, duration + 0.05)
+end
+
+-- Onda crescente de energia que viaja para frente (Ressonancia Tung)
+local function spawnTravelingWave(origin, dir, color, accent, speed, range, scale, sideRoll)
+	if not slashTmpl or not slashTmpl.template or not canSpawnVfx(origin) then return end
+	local look = Vector3.new(dir.X, 0, dir.Z)
+	look = if look.Magnitude > 0.05 then look.Unit else Vector3.new(0, 0, -1)
+	local startCF = CFrame.lookAt(origin, origin + look) * CFrame.Angles(0, 0, sideRoll or 0)
+	local duration = range / speed
+	local arc = slashTmpl.template:Clone()
+	arc.Color = color
+	arc.Material = Enum.Material.Neon
+	arc.Transparency = 0.05
+	arc.Size = slashTmpl.size * Vector3.new(scale * 1.15, scale * 2.2, scale * 0.75)
+	arc.CFrame = startCF * CFrame.new(0, 0, -2)
+	arc.Parent = vfxFolder
+	local inner = slashTmpl.template:Clone()
+	inner.Color = accent
+	inner.Material = Enum.Material.Neon
+	inner.Transparency = 0.15
+	inner.Size = arc.Size * 0.62
+	inner.CFrame = arc.CFrame * CFrame.new(0, 0, 0.6)
+	inner.Parent = vfxFolder
+	local light = Instance.new("PointLight")
+	light.Color = color
+	light.Range = 14
+	light.Brightness = 1.6
+	light.Parent = arc
+	local goal = startCF * CFrame.new(0, 0, -range)
+	local tw = TweenService:Create(arc, TweenInfo.new(duration, Enum.EasingStyle.Linear), { CFrame = goal, Size = arc.Size * 1.35, Transparency = 0.85 })
+	local tw2 = TweenService:Create(inner, TweenInfo.new(duration, Enum.EasingStyle.Linear), { CFrame = goal * CFrame.new(0, 0, 0.6), Size = inner.Size * 1.2, Transparency = 1 })
+	tw:Play()
+	tw2:Play()
+	trackDestroy(arc, tw)
+	trackDestroy(inner, tw2)
+	-- rastro de lascas ambar no chao (curto, sem trilha permanente)
+	task.spawn(function()
+		for i = 1, 4 do
+			task.wait(duration / 5)
+			local p = startCF * CFrame.new(0, -1.6, -range * i / 5)
+			spawnCoreFlash(p.Position, accent, 0.8, 3.2, 0.25, false)
+		end
+	end)
+end
+
+-- Esferas de petalas em voo (visual local; colisao e dano sao do servidor)
+local function spawnPetalOrb(origin, color, speed, travelVec)
+	if not canSpawnVfx(origin) then return end
+	local orb = basePart(Enum.PartType.Ball, color, Enum.Material.Neon, 0.15)
+	orb.Size = Vector3.new(2.2, 2.2, 2.2)
+	orb.CFrame = CFrame.new(origin)
+	orb.Parent = vfxFolder
+	local shell = basePart(Enum.PartType.Ball, Color3.fromRGB(255, 220, 240), Enum.Material.ForceField, 0.2)
+	shell.Size = Vector3.new(3.4, 3.4, 3.4)
+	shell.CFrame = orb.CFrame
+	shell.Parent = vfxFolder
+	local light = Instance.new("PointLight")
+	light.Color = color
+	light.Range = 12
+	light.Brightness = 2
+	light.Parent = orb
+	local dur = travelVec.Magnitude / math.max(1, speed)
+	local t0 = os.clock()
+	activeVfxCount += 1
+	local conn
+	conn = RunService.RenderStepped:Connect(function()
+		local t = os.clock() - t0
+		if t >= dur or not orb.Parent then
+			conn:Disconnect()
+			activeVfxCount = math.max(0, activeVfxCount - 1)
+			orb:Destroy()
+			shell:Destroy()
+			return
+		end
+		local p = origin + travelVec * (t / dur)
+		orb.CFrame = CFrame.new(p) * CFrame.Angles(t * 6, t * 9, 0)
+		shell.CFrame = CFrame.new(p) * CFrame.Angles(-t * 4, 0, t * 7)
+	end)
+	-- servidor explode antes de 'dur' quando acerta algo; o visual some no evento de explosao
+	orb:SetAttribute("PetalOrb", true)
+end
+
+local activeZones = {}
+local function clearOrbsNear(pos)
+	for _, c in ipairs(vfxFolder:GetChildren()) do
+		if c:GetAttribute("PetalOrb") and (c.Position - pos).Magnitude < 9 then
+			c.Transparency = 1
+			local s = c:FindFirstChildOfClass("PointLight")
+			if s then s.Enabled = false end
+		end
+	end
+end
+
+-- Zona persistente de chuva de petalas: limite claro + duracao visivel (anel que se fecha) + petalas caindo
+local function spawnPetalZone(center, color, radius, duration)
+	clearOrbsNear(center)
+	spawnShockwave(center + Vector3.new(0, 0.4, 0), color, radius / 5, 0.45, 90)
+	spawnPetalBurst(center + Vector3.new(0, 1, 0), color, 10, radius)
+	spawnCoreFlash(center + Vector3.new(0, 1.2, 0), Color3.fromRGB(255, 236, 246), 2, radius * 1.1, 0.3, true)
+	local edge = basePart(Enum.PartType.Cylinder, color, Enum.Material.Neon, 0.25)
+	edge.Size = Vector3.new(0.1, radius * 2, radius * 2)
+	edge.CFrame = CFrame.new(center + Vector3.new(0, 0.12, 0)) * CFrame.Angles(0, 0, math.pi / 2)
+	edge.Parent = vfxFolder
+	local floor = basePart(Enum.PartType.Cylinder, Color3.fromRGB(120, 30, 80), Enum.Material.SmoothPlastic, 0.6)
+	floor.Size = Vector3.new(0.08, radius * 1.96, radius * 1.96)
+	floor.CFrame = edge.CFrame * CFrame.new(0.02, 0, 0)
+	floor.Parent = vfxFolder
+	local timer = basePart(Enum.PartType.Cylinder, Color3.fromRGB(255, 240, 248), Enum.Material.Neon, 0.3)
+	timer.Size = Vector3.new(0.13, radius * 2, radius * 2)
+	timer.CFrame = edge.CFrame
+	timer.Parent = vfxFolder
+	TweenService:Create(timer, TweenInfo.new(duration, Enum.EasingStyle.Linear), { Size = Vector3.new(0.13, 0.4, 0.4) }):Play()
+	trackDestroy(edge, duration + 0.1)
+	trackDestroy(floor, duration + 0.1)
+	trackDestroy(timer, duration + 0.1)
+	local zone = { untilT = os.clock() + duration }
+	table.insert(activeZones, zone)
+	task.spawn(function()
+		while os.clock() < zone.untilT do
+			if petalTmpl and petalTmpl.template and activeVfxCount < MAX_ACTIVE_VFX - 10 then
+				local ang = math.random() * math.pi * 2
+				local r = math.sqrt(math.random()) * radius
+				local top = center + Vector3.new(math.cos(ang) * r, 9 + math.random() * 3, math.sin(ang) * r)
+				local p = petalTmpl.template:Clone()
+				p.Color = color
+				p.Material = Enum.Material.Neon
+				p.Transparency = 0.1
+				p.Size = petalTmpl.size * (1.4 + math.random())
+				p.CFrame = CFrame.new(top) * CFrame.Angles(math.random() * 6, math.random() * 6, 0)
+				p.Parent = vfxFolder
+				local tw = TweenService:Create(p, TweenInfo.new(0.9, Enum.EasingStyle.Sine, Enum.EasingDirection.In), {
+					CFrame = CFrame.new(Vector3.new(top.X + math.random(-2, 2), center.Y + 0.3, top.Z + math.random(-2, 2))) * CFrame.Angles(math.random() * 6, math.random() * 6, 0),
+					Transparency = 0.6,
+				})
+				tw:Play()
+				trackDestroy(p, tw)
+			end
+			task.wait(0.12)
+		end
+	end)
+end
+
+-- Ciclone do N.2: anel fino de vento verde-rosa + galhos/petalas orbitando (leitura clara do raio sem cobrir a tela)
+local function spawnSpinCyclone(model, color, radius, duration)
+	local root = model and model:FindFirstChild("HumanoidRootPart")
+	if not root or not ringTmpl or not ringTmpl.template then return end
+	local function ringPart(diam, c, alpha)
+		local r = ringTmpl.template:Clone()
+		r.Color = c
+		r.Material = Enum.Material.Neon
+		r.Transparency = 1
+		r.Size = Vector3.new(diam, ringTmpl.size.Y * 0.35, diam)
+		r.Parent = vfxFolder
+		return r, alpha
+	end
+	local ringA, aA = ringPart(radius * 2, Color3.fromRGB(176, 255, 196):Lerp(color, 0.5), 0.55)
+	local ringB, aB = ringPart(radius * 1.3, color, 0.68)
+	local orbiters = {}
+	if petalTmpl and petalTmpl.template then
+		for i = 1, 8 do
+			local p = petalTmpl.template:Clone()
+			p.Color = if i % 3 == 0 then Color3.fromRGB(120, 86, 60) else color
+			p.Material = if i % 3 == 0 then Enum.Material.Wood else Enum.Material.Neon
+			p.Size = petalTmpl.size * (if i % 3 == 0 then 3.2 else 2.4)
+			p.Parent = vfxFolder
+			orbiters[i] = p
+		end
+	end
+	local t0 = os.clock()
+	activeVfxCount += 2 + #orbiters
+	local conn
+	conn = RunService.RenderStepped:Connect(function()
+		local t = os.clock() - t0
+		if t >= duration or not root.Parent then
+			conn:Disconnect()
+			activeVfxCount = math.max(0, activeVfxCount - 2 - #orbiters)
+			for _, x in ipairs({ ringA, ringB }) do
+				TweenService:Create(x, TweenInfo.new(0.25), { Transparency = 1 }):Play()
+			end
+			task.delay(0.3, function()
+				ringA:Destroy(); ringB:Destroy()
+				for _, o in ipairs(orbiters) do o:Destroy() end
+			end)
+			return
+		end
+		local fade = math.clamp(t / 0.25, 0, 1) * math.clamp((duration - t) / 0.3, 0, 1)
+		local base = root.Position - Vector3.new(0, root.Size.Y * 0.4, 0)
+		ringA.CFrame = CFrame.new(base + Vector3.new(0, 0.3, 0)) * CFrame.Angles(0, t * 12, 0)
+		ringB.CFrame = CFrame.new(base + Vector3.new(0, 1.8, 0)) * CFrame.Angles(0.1, -t * 16, 0)
+		ringA.Transparency = 1 - (1 - aA) * fade
+		ringB.Transparency = 1 - (1 - aB) * fade
+		for i, o in ipairs(orbiters) do
+			local ang = t * 11 + i * (math.pi * 2 / #orbiters)
+			local r = radius * (0.55 + 0.35 * ((i % 2) * 0.5 + 0.5))
+			o.CFrame = CFrame.new(base + Vector3.new(math.cos(ang) * r, 1 + (i % 3) * 0.9 + math.sin(t * 6 + i) * 0.4, math.sin(ang) * r)) * CFrame.Angles(t * 7, ang, 0)
+			o.Transparency = 1 - fade * 0.9
+		end
+	end)
+end
+
+-- Garra/cauda prendendo + linha de tensao, e impacto ao bater em arvore
+local function spawnGrabCue(pos, color, dir)
+	spawnCoreFlash(pos + Vector3.new(0, 4, 0), color, 1.5, 7, 0.35, true)
+	spawnDashStreak(pos + Vector3.new(0, 3, 0), dir, color, 1.3)
+end
+
+-- Auras do evento Aurora (intensidade por hierarquia) e da Furia do chefe
+local AURA_TEX = "rbxasset://textures/particles/sparkles_main.dds"
+local auraState = {}
+local function ensureAura(model, kind, tier)
+	local torso = model:FindFirstChild("Rig_Torso", true)
+	if not torso then return end
+	auraState[model] = auraState[model] or {}
+	local st = auraState[model]
+	if st[kind] then return end
+	local holder = Instance.new("Attachment")
+	holder.Name = "Aura_" .. kind
+	holder.Parent = torso
+	local pe = Instance.new("ParticleEmitter")
+	pe.Texture = AURA_TEX
+	pe.LightEmission = if kind == "Fury" then 0.15 else 0.75
+	pe.LightInfluence = 0
+	pe.Speed = NumberRange.new(1.2, 3.2)
+	pe.SpreadAngle = Vector2.new(180, 180)
+	pe.Acceleration = Vector3.new(0, if kind == "Fury" then 4.5 else 2.2, 0)
+	pe.Lifetime = NumberRange.new(0.6, 1.3)
+	pe.Drag = 1.5
+	local okQ, quality = pcall(function() return UserSettings().GameSettings.SavedQualityLevel.Value end)
+	quality = if okQ then quality else 0
+	local lowQ = quality > 0 and quality <= 4
+	if kind == "Aurora" then
+		local cA, cB = Color3.fromRGB(176, 92, 255), Color3.fromRGB(96, 230, 214)
+		pe.Color = ColorSequence.new(cA, cB)
+		pe.Rate = (({ [2] = 4, [3] = 7, [4] = 12, [5] = 18 })[tier] or 5) * (if lowQ then 0.5 else 1)
+		local sz = ({ [2] = 0.5, [3] = 0.7, [4] = 1.0, [5] = 1.3 })[tier] or 0.6
+		pe.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, sz), NumberSequenceKeypoint.new(1, 0) })
+		pe.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.3), NumberSequenceKeypoint.new(1, 1) })
+		if tier >= 4 then
+			local pl = Instance.new("PointLight")
+			pl.Color = cA
+			pl.Range = 10 + tier * 2
+			pl.Brightness = 0.8
+			pl.Parent = holder
+		end
+	else
+		-- Furia: brasas escuras ascendentes + nucleo carmesim (diferente da aura Aurora)
+		pe.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 40, 70)), ColorSequenceKeypoint.new(1, Color3.fromRGB(30, 0, 10)) })
+		pe.Rate = if lowQ then 14 else 26
+		pe.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1.6), NumberSequenceKeypoint.new(1, 0.2) })
+		pe.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.15), NumberSequenceKeypoint.new(1, 1) })
+		local pl = Instance.new("PointLight")
+		pl.Color = Color3.fromRGB(255, 30, 60)
+		pl.Range = 22
+		pl.Brightness = 1.8
+		pl.Parent = holder
+		-- olhos mais brilhantes
+		local head = model:FindFirstChild("Rig_Head", true)
+		if head then
+			for _, sx in ipairs({ -0.32, 0.32 }) do
+				local eye = basePart(Enum.PartType.Ball, Color3.fromRGB(255, 60, 90), Enum.Material.Neon, 0)
+				eye.Name = "FuryEye"
+				eye.Size = Vector3.new(0.38, 0.22, 0.2)
+				eye.Massless = true
+				eye.CFrame = head.CFrame * CFrame.new(sx * head.Size.X, head.Size.Y * 0.08, -head.Size.Z * 0.5)
+				local w = Instance.new("WeldConstraint")
+				w.Part0 = head
+				w.Part1 = eye
+				w.Parent = eye
+				eye.Anchored = false
+				eye.Parent = head
+			end
+		end
+	end
+	pe.Parent = holder
+	st[kind] = holder
+end
+local function removeAura(model, kind)
+	local st = auraState[model]
+	if st and st[kind] then
+		st[kind]:Destroy()
+		st[kind] = nil
+		if kind == "Fury" then
+			for _, d in ipairs(model:GetDescendants()) do
+				if d.Name == "FuryEye" then d:Destroy() end
+			end
+		end
+	end
+end
+
+task.spawn(function()
+	while true do
+		local enemies = Workspace:FindFirstChild("DreamcoreRPGEnemies")
+		local cam = Workspace.CurrentCamera
+		if enemies and cam then
+			for _, m in ipairs(enemies:GetChildren()) do
+				local root = m:FindFirstChild("HumanoidRootPart")
+				local alive = (tonumber(m:GetAttribute("Health")) or 0) > 0
+				local near = root and (root.Position - cam.CFrame.Position).Magnitude < 220
+				local tier = tonumber(m:GetAttribute("EnemyTier")) or 2
+				if alive and near and m:GetAttribute("AuroraAura") == true then
+					ensureAura(m, "Aurora", tier)
+				else
+					removeAura(m, "Aurora")
+				end
+				if alive and near and m:GetAttribute("BossFury") == true then
+					ensureAura(m, "Fury", tier)
+				else
+					removeAura(m, "Fury")
+				end
+			end
+		end
+		for m in pairs(auraState) do
+			if not m.Parent then auraState[m] = nil end
+		end
+		task.wait(0.5)
+	end
+end)
+
+local function enemyModelNear(pos)
+	local enemies = Workspace:FindFirstChild("DreamcoreRPGEnemies")
+	if not enemies then return nil end
+	local best, bd = nil, 6
+	for _, m in ipairs(enemies:GetChildren()) do
+		local r = m:FindFirstChild("HumanoidRootPart")
+		if r then
+			local d = (Vector3.new(r.Position.X, 0, r.Position.Z) - Vector3.new(pos.X, 0, pos.Z)).Magnitude
+			if d < bd then best, bd = m, d end
+		end
+	end
+	return best
+end
+
+CombatVFXEvent.OnClientEvent:Connect(function(kind, pos, color, arg1, arg2)
+	if typeof(pos) ~= "Vector3" then return end
+	if kind == "PlayerWaves" then
+		local ab = require(ReplicatedStorage:WaitForChild("CombatConfig")).PLAYER_ABILITY
+		local dir = if typeof(arg2) == "Vector3" then arg2 else Vector3.new(0, 0, -1)
+		spawnShockwave(pos - Vector3.new(0, 2.4, 0), ab.Color, 1.0, 0.35, 40)
+		for w = 1, (tonumber(arg1) or 3) do
+			task.delay((w - 1) * ab.WaveInterval + 0.12, function()
+				-- cortes inclinados (direita, esquerda) e o terceiro vertical: legiveis da camera em terceira pessoa
+				local roll = if w == 1 then math.rad(62) elseif w == 2 then math.rad(-62) else math.rad(90)
+				spawnTravelingWave(pos + Vector3.new(0, 1.4, 0), dir, ab.Color, ab.Accent, ab.WaveSpeed, ab.WaveRange, if w == 3 then 1.25 else 0.95, roll)
+				spawnCoreFlash(pos + dir * 3, ab.Accent, 1, 4.5, 0.18, w == 3)
+			end)
+		end
+	elseif kind == "ComboFinisher" then
+		spawnShockwave(pos - Vector3.new(0, 2.6, 0), color, 0.9, 0.3, 120)
+		spawnCoreFlash(pos + Vector3.new(0, 3, 0), Color3.fromRGB(255, 244, 214), 1, 5, 0.25, false)
+	elseif kind == "ComboFinisherImpact" then
+		local r = tonumber(arg1) or 14
+		spawnShockwave(pos - Vector3.new(0, 2.6, 0), color, r / 4.5, 0.5, 160)
+		spawnShockwave(pos - Vector3.new(0, 2.4, 0), Color3.fromRGB(255, 244, 214), r / 7, 0.35, -90)
+		spawnCoreFlash(pos, color, 2, r * 0.9, 0.3, true)
+	elseif kind == "EnemySpinTelegraph" then
+		spawnGroundTelegraph(pos, color, tonumber(arg1) or 8, if typeof(arg2) == "Vector3" then arg2.X else 0.75)
+	elseif kind == "EnemySpin" then
+		spawnSpinCyclone(enemyModelNear(pos), color, tonumber(arg1) or 8, if typeof(arg2) == "Vector3" then arg2.X else 4)
+	elseif kind == "PetalOrbCharge" then
+		spawnCoreFlash(pos + Vector3.new(0, 1.5, 0), color, 0.5, 3.2, tonumber(arg1) or 0.7, true)
+		spawnPetalBurst(pos + Vector3.new(0, 2, 0), color, 6, 2.5)
+	elseif kind == "PetalOrbLaunch" then
+		spawnPetalOrb(pos, color, tonumber(arg1) or 44, if typeof(arg2) == "Vector3" then arg2 else Vector3.new(0, 0, -40))
+	elseif kind == "PetalOrbExplode" then
+		spawnPetalZone(pos, color, tonumber(arg1) or 9, if typeof(arg2) == "Vector3" then arg2.X else 4)
+	elseif kind == "TailTelegraph" then
+		local isGrab = typeof(arg2) == "Vector3" and arg2.Y > 0.5
+		local m = enemyModelNear(pos)
+		local root = m and m:FindFirstChild("HumanoidRootPart")
+		if root then
+			local side = tonumber(arg1) or 1
+			local p = (root.CFrame * CFrame.new(side * 4, 3, 2)).Position
+			spawnCoreFlash(p, if isGrab then Color3.fromRGB(255, 236, 120) else color, 0.6, 3.8, typeof(arg2) == "Vector3" and arg2.X or 0.9, true)
+		end
+	elseif kind == "TailLash" then
+		local m = enemyModelNear(pos)
+		local root = m and m:FindFirstChild("HumanoidRootPart")
+		local look = if typeof(arg2) == "Vector3" then arg2 else Vector3.new(0, 0, -1)
+		local side = tonumber(arg1) or 1
+		spawnSlashArc(pos + Vector3.new(0, 1.5, 0), look, Color3.fromRGB(140, 40, 70):Lerp(color, 0.5), 2.2, math.rad(side * 70), 0.3, side)
+		if root then
+			spawnPetalBurst(root.Position + look * 10, color, 8, 6)
+		end
+	elseif kind == "TailInterrupt" then
+		spawnCoreFlash(pos + Vector3.new(0, 3, 0), Color3.fromRGB(255, 255, 255), 1, 9, 0.3, true)
+		spawnShockwave(pos, Color3.fromRGB(255, 236, 160), 1.6, 0.4, 200)
+		spawnPetalBurst(pos + Vector3.new(0, 3, 0), Color3.fromRGB(110, 60, 40), 10, 7)
+	elseif kind == "GrabStart" or kind == "BossGrabTelegraph" then
+		spawnGrabCue(pos, if kind == "BossGrabTelegraph" then Color3.fromRGB(255, 236, 120) else color, if typeof(arg2) == "Vector3" then arg2 else Vector3.new(0, 0, -1))
+	elseif kind == "ThrowLaunch" then
+		spawnDashStreak(pos + Vector3.new(0, 4, 0), arg2, color, 1.8)
+	elseif kind == "ThrowImpact" then
+		spawnCoreFlash(pos, Color3.fromRGB(255, 240, 220), 1, 8, 0.3, true)
+		spawnPetalBurst(pos, Color3.fromRGB(255, 190, 220), 10, 6)
+	elseif kind == "BossFury" then
+		local dur = tonumber(arg1) or 1.6
+		spawnCoreFlash(pos, Color3.fromRGB(30, 0, 12), 3, 22, dur * 0.6, false)
+		task.delay(dur * 0.55, function()
+			spawnShockwave(pos - Vector3.new(0, 5, 0), Color3.fromRGB(220, 20, 60), 4.0, 0.7, 240)
+			spawnCoreFlash(pos, Color3.fromRGB(255, 50, 80), 4, 30, 0.45, true)
+			local lp = Players.LocalPlayer
+			local root = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
+			if root and (root.Position - pos).Magnitude < 120 then
+				local cc = Instance.new("ColorCorrectionEffect")
+				cc.TintColor = Color3.fromRGB(255, 170, 180)
+				cc.Contrast = 0.2
+				cc.Saturation = -0.15
+				cc.Parent = game:GetService("Lighting")
+				TweenService:Create(cc, TweenInfo.new(1.4), { TintColor = Color3.new(1, 1, 1), Contrast = 0, Saturation = 0 }):Play()
+				task.delay(1.5, function() cc:Destroy() end)
+			end
+		end)
+	end
+end)

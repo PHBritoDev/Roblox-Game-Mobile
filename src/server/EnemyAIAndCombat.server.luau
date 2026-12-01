@@ -26,6 +26,48 @@ local playerIFrames = {}
 local playerCooldowns = {}
 local playerAudioState = {}
 local activeEnemies = {}
+local playerCombat = {} -- estado observavel por jogador (ultimo ataque, cadeia de combo, arremesso em curso)
+local projectiles = {}
+local zoneSpinUntil = {}
+local petalZones = {}
+
+local EVT = CombatConfig.AURORA_EVENT
+local function auroraActive()
+	return ReplicatedStorage:GetAttribute("AuroraEventActive") == true
+end
+local function enemyMaxHealth(e)
+	return math.floor(e.spec.maxHealth * (if e.eventBuffed then EVT.HealthMult else 1) + 0.5)
+end
+local function enemyDamageMult(e)
+	local m = if e.eventBuffed then EVT.DamageMult else 1
+	if e.fury then m *= e.spec.fury.damageMult end
+	if e.phase == 2 then m *= 1.15 end
+	return m
+end
+local function enemyCooldownMult(e)
+	local m = if e.eventBuffed then EVT.CooldownMult else 1
+	if e.fury then m *= e.spec.fury.cooldownMult end
+	return m
+end
+local function enemySpeedMult(e)
+	local m = if e.eventBuffed then EVT.SpeedMult else 1
+	if e.fury then m *= e.spec.fury.speedMult end
+	return m
+end
+local function getPlayerCombat(player)
+	local pc = playerCombat[player]
+	if not pc then
+		pc = { lastAttackAt = 0, chain = 0, lastLandedAt = 0, finisherReadyAt = 0, wavesReadyAt = 0, thrownUntil = 0 }
+		playerCombat[player] = pc
+	end
+	return pc
+end
+Players.PlayerRemoving:Connect(function(p)
+	playerCombat[p] = nil
+	playerIFrames[p] = nil
+	playerCooldowns[p] = nil
+	playerAudioState[p] = nil
+end)
 
 local terrainRayParams = RaycastParams.new()
 terrainRayParams.FilterType = Enum.RaycastFilterType.Include
@@ -87,7 +129,12 @@ local function creditKill(player, enemySpec)
 		return
 	end
 	local essence = tonumber(player:GetAttribute("Essence")) or 0
-	player:SetAttribute("Essence", essence + enemySpec.essenceReward)
+	-- Multiplicador temporario do evento Aurora: calculado no servidor no momento do abate (nao acumula nem persiste)
+	local reward = enemySpec.essenceReward
+	if auroraActive() then
+		reward = math.floor(reward * EVT.RewardMult + 0.5)
+	end
+	player:SetAttribute("Essence", essence + reward)
 
 	local activeId = tonumber(player:GetAttribute("ActiveQuestId")) or 0
 	if activeId > 0 then
@@ -251,6 +298,18 @@ local function createEnemyModel(specKey, homePos, zoneName, arenaIdx)
 		lookPitch = 0,
 		lastAttacker = nil,
 		zoneName = zoneName,
+		nextAbilityAt = os.clock() + 3 + (seedIdx % 5),
+		nextGrabAt = os.clock() + 8 + (seedIdx % 4),
+		nextSidestepAt = 0,
+		nextHopAt = os.clock() + 4,
+		spinTickAt = 0,
+		tailSide = 1,
+		tailAction = "",
+		grabbedPlayer = nil,
+		fury = false,
+		furyDone = false,
+		eventBuffed = false,
+		hitThisAction = {},
 	}
 	table.insert(activeEnemies, entry)
 	return entry
@@ -258,20 +317,21 @@ end
 
 local function damagePlayer(player, amount, knockDir, heavy)
 	if not player or not player.Character then
-		return
+		return false
 	end
 	if (playerIFrames[player] or 0) > os.clock() then
 		local root = player.Character:FindFirstChild("HumanoidRootPart")
 		if root then
 			CombatVFXEvent:FireAllClients("PerfectDodge", root.Position, Color3.fromRGB(122, 246, 242), 1.0)
 		end
-		return
+		return false
 	end
 	local hum = player.Character:FindFirstChildOfClass("Humanoid")
 	local root = player.Character:FindFirstChild("HumanoidRootPart")
 	if not hum or not root or hum.Health <= 0 then
-		return
+		return false
 	end
+	amount = math.floor(amount + 0.5)
 	hum:TakeDamage(amount)
 	-- Dispara animacao real de reacao a impacto no jogador (leve ou pesada)
 	local prevNonce = tonumber(player.Character:GetAttribute("HitReactNonce")) or 0
@@ -281,6 +341,7 @@ local function damagePlayer(player, amount, knockDir, heavy)
 	if heavy and knockDir then
 		root.AssemblyLinearVelocity = knockDir * 34 + Vector3.new(0, 22, 0)
 	end
+	return true
 end
 
 local function shortestAngleDiff(a, b)
@@ -315,13 +376,141 @@ local function updateEnemyTransform(e, dt)
 end
 
 -- =========================================================================
--- AUTORIDADE DE COMBATE DO JOGADOR (COMBO 4 GOLPES, ESPECIAL, DASH E LOCK-ON)
+-- AUTORIDADE DE COMBATE DO JOGADOR (COMBO, FINALIZACAO, ESPECIAL, DASH, RESSONANCIA TUNG)
 -- =========================================================================
+local function refreshEnemyBar(e)
+	local bb = e.root:FindFirstChildOfClass("BillboardGui")
+	if bb then
+		local fill = bb:FindFirstChild("Fill", true)
+		if fill then
+			fill.Size = UDim2.fromScale(math.clamp(e.health / math.max(1, enemyMaxHealth(e)), 0, 1), 1)
+		end
+	end
+	return bb
+end
+
+local function releaseGrab(e)
+	if e.grabbedPlayer then
+		local p = e.grabbedPlayer
+		e.grabbedPlayer = nil
+		if p.Parent and p.Character then
+			p.Character:SetAttribute("GrabbedByEnemy", nil)
+			CombatVFXEvent:FireClient(p, "GrabRelease", Vector3.zero, Color3.new(1, 1, 1), 0, Vector3.zero)
+		end
+	end
+end
+
+local function setEnemyState(e, state, timer)
+	e.state = state
+	e.stateTimer = timer or 0
+	e.model:SetAttribute("ActionState", state)
+end
+
+-- Aplica dano validado no servidor a um inimigo; retorna o dano efetivo
+local function applyHitToEnemy(player, e, rawDmg, isCrit, heavyHit, pushDir)
+	if not e.alive then
+		return 0
+	end
+	local dmg = rawDmg
+	-- Interromper a cauda em preparacao: dano reduzido + atordoamento curto (contra-ataque legivel)
+	if e.state == "TailWindup" and e.spec.tails then
+		dmg = math.floor(rawDmg * e.spec.tails.interruptDamageMult + 0.5)
+		releaseGrab(e)
+		setEnemyState(e, "Stunned", e.spec.tails.interruptStun)
+		e.model:SetAttribute("TailAction", "")
+		CombatVFXEvent:FireAllClients("TailInterrupt", e.root.Position, e.spec.vfxColor, e.tailSide, e.root.CFrame.LookVector)
+	elseif e.state == "FuryTransform" then
+		dmg = math.floor(rawDmg * 0.5 + 0.5)
+	end
+	e.health = math.max(0, e.health - dmg)
+	e.lastAttacker = player
+	e.humanoid.Health = math.min(e.humanoid.MaxHealth, e.health)
+	e.model:SetAttribute("Health", e.health)
+
+	local prevHitN = tonumber(e.model:GetAttribute("HitReactNonce")) or 0
+	e.model:SetAttribute("HitReactHeavy", heavyHit)
+	e.model:SetAttribute("HitReactNonce", prevHitN + 1)
+	if heavyHit and e.spec.tier <= 3 and (e.state == "Chase" or e.state == "Observe" or e.state == "Flank" or e.state == "Patrol") then
+		setEnemyState(e, "Recover", 0.34)
+	end
+	local bb = refreshEnemyBar(e)
+
+	CombatVFXEvent:FireAllClients("HitImpact", e.root.Position, e.spec.vfxColor, dmg, isCrit)
+	CombatVFXEvent:FireAllClients("DamageNumber", e.root.Position + Vector3.new(0, e.root.Size.Y * 0.52, 0),
+		if isCrit then Color3.fromRGB(255, 224, 102) else Color3.fromRGB(255, 255, 255), dmg, isCrit)
+
+	local maxH = enemyMaxHealth(e)
+	if e.spec.tier == 5 and e.phase == 1 and e.health > 0 and e.health <= maxH * 0.5 then
+		e.phase = 2
+		e.model:SetAttribute("BossPhase", 2)
+		e.targetAirHeight = 14
+		CombatVFXEvent:FireAllClients("BossPhase2", e.root.Position, Color3.fromRGB(255, 92, 206), 2.3)
+	end
+	-- Fase de Furia: ativa uma unica vez por vida do chefe
+	if e.spec.fury and not e.furyDone and e.health > 0 and e.health <= maxH * e.spec.fury.threshold then
+		e.furyDone = true
+		releaseGrab(e)
+		e.targetAirHeight = 0
+		setEnemyState(e, "FuryTransform", e.spec.fury.transformTime)
+		e.model:SetAttribute("BossFury", true)
+		e.model:SetAttribute("BossPhase", 3)
+		CombatVFXEvent:FireAllClients("BossFury", e.root.Position, Color3.fromRGB(200, 20, 60), e.spec.fury.transformTime)
+	end
+
+	if pushDir and e.spec.tier <= 3 and pushDir.Magnitude > 0.1 then
+		local push = pushDir.Unit * 6.0
+		e.pos = Vector3.new(e.pos.X + push.X, e.pos.Y, e.pos.Z + push.Z)
+		e.airVelY = math.max(e.airVelY, 16)
+	end
+
+	if e.health <= 0 then
+		e.alive = false
+		releaseGrab(e)
+		e.respawnAt = os.clock() + e.spec.respawnTime
+		e.model:SetAttribute("ActionState", "Defeated")
+		e.model:SetAttribute("TailAction", "")
+		if bb then
+			bb.Enabled = false
+		end
+		CombatVFXEvent:FireAllClients("EnemyDefeat", e.root.Position, e.spec.vfxColor, e.spec.tier)
+		creditKill(player, e.spec)
+		local deadEntry = e
+		task.delay(1.35, function()
+			if not deadEntry.alive and deadEntry.model and deadEntry.model.Parent then
+				deadEntry.model:SetAttribute("ActionState", "Hidden")
+				setModelVisible(deadEntry.model, false)
+			end
+		end)
+	end
+	return dmg
+end
+
+local function enemiesInArc(origin, aimLook, range, minDot)
+	local list = {}
+	for _, e in ipairs(activeEnemies) do
+		if e.alive then
+			local toEnemy = e.root.Position - origin
+			local flat = Vector3.new(toEnemy.X, 0, toEnemy.Z)
+			local flatDist = flat.Magnitude
+			if flatDist <= range + e.root.Size.X * 0.55 and math.abs(toEnemy.Y) <= 16 then
+				local dot = if flatDist > 0.5 then flat.Unit:Dot(aimLook) else 1
+				if dot > minDot or flatDist < 8 then
+					table.insert(list, { e = e, flat = flat, dist = flatDist })
+				end
+			end
+		end
+	end
+	return list
+end
+
 CombatAction.OnServerEvent:Connect(function(player, actionType, payload)
 	local char = player.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart")
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if not root or not hum or hum.Health <= 0 then
+		return
+	end
+	if type(actionType) ~= "string" then
 		return
 	end
 	local now = os.clock()
@@ -330,13 +519,14 @@ CombatAction.OnServerEvent:Connect(function(player, actionType, payload)
 		cd = { attack = 0, special = 0, dash = 0, combo = 0, lastHit = 0 }
 		playerCooldowns[player] = cd
 	end
+	local pc = getPlayerCombat(player)
 
 	local dmgLvl = tonumber(player:GetAttribute("Upgrade_Damage")) or 0
 	local dashLvl = tonumber(player:GetAttribute("Upgrade_Dash")) or 0
 	local baseDmg = CombatConfig.PLAYER.BaseDamage + dmgLvl * CombatConfig.UPGRADES.Damage.bonusPerLevel
 
-	-- Direcao de mira autorizada (aceita vetor unitario horizontal do foco/lock-on ou LookVector do root)
-	local aimLook = root.CFrame.LookVector
+	local aimLook = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+	aimLook = if aimLook.Magnitude > 0.05 then aimLook.Unit else Vector3.new(0, 0, -1)
 	if typeof(payload) == "Vector3" and payload.Magnitude > 0.05 then
 		local flat = Vector3.new(payload.X, 0, payload.Z)
 		if flat.Magnitude > 0.05 then
@@ -345,13 +535,43 @@ CombatAction.OnServerEvent:Connect(function(player, actionType, payload)
 	end
 
 	if actionType == "Dash" then
-		local dashCD = math.max(0.65, CombatConfig.PLAYER.DashCooldown - dashLvl * CombatConfig.UPGRADES.Dash.bonusPerLevel)
-		if now < cd.dash then
+		local dashCD = math.max(CombatConfig.PLAYER.DashCooldownFloor, CombatConfig.PLAYER.DashCooldown - dashLvl * CombatConfig.UPGRADES.Dash.bonusPerLevel)
+		if now < cd.dash - 0.08 then
 			return
 		end
 		cd.dash = now + dashCD
 		playerIFrames[player] = now + CombatConfig.PLAYER.DashIFrameDuration
-		CombatVFXEvent:FireAllClients("PlayerDash", root.Position, Color3.fromRGB(255, 206, 236), 1.0, aimLook)
+		-- Escapa de agarroes se o dash acontecer durante a preparacao
+		CombatVFXEvent:FireAllClients("PlayerDash", root.Position, Color3.fromRGB(255, 214, 160), 1.0, aimLook)
+		return
+	end
+
+	if actionType == "TungWaves" then
+		local ab = CombatConfig.PLAYER_ABILITY
+		if now < pc.wavesReadyAt - 0.1 then
+			return
+		end
+		pc.wavesReadyAt = now + ab.Cooldown
+		player:SetAttribute("TungWavesReadyAt", workspace:GetServerTimeNow() + ab.Cooldown)
+		local origin = root.Position
+		CombatVFXEvent:FireAllClients("PlayerWaves", origin, ab.Color, ab.Waves, aimLook)
+		for w = 1, ab.Waves do
+			local launchDelay = (w - 1) * ab.WaveInterval + 0.12
+			for _, info in ipairs(enemiesInArc(origin, aimLook, ab.WaveRange, 0.2)) do
+				local along = info.flat:Dot(aimLook)
+				local lateral = (info.flat - aimLook * along).Magnitude
+				if along > -2 and lateral <= ab.WaveHalfWidth + info.e.root.Size.X * 0.5 then
+					local e = info.e
+					task.delay(launchDelay + math.max(0, along) / ab.WaveSpeed, function()
+						if e.alive and player.Parent then
+							local isCrit = math.random() < CombatConfig.PLAYER.CritChance * 0.5
+							local dmg = math.floor(baseDmg * ab.DamageMultiplier * (if isCrit then CombatConfig.PLAYER.CritMultiplier else 1) + 0.5)
+							applyHitToEnemy(player, e, dmg, isCrit, w == ab.Waves, nil)
+						end
+					end)
+				end
+			end
+		end
 		return
 	end
 
@@ -361,13 +581,13 @@ CombatAction.OnServerEvent:Connect(function(player, actionType, payload)
 			return
 		end
 		cd.special = now + CombatConfig.PLAYER.SpecialCooldown
-		CombatVFXEvent:FireAllClients("PlayerSpecial", root.Position, Color3.fromRGB(255, 138, 214), 1.5, aimLook)
+		CombatVFXEvent:FireAllClients("PlayerSpecial", root.Position, Color3.fromRGB(255, 180, 96), 1.5, aimLook)
 	elseif actionType == "Attack" then
 		if now < cd.attack then
 			return
 		end
 		cd.attack = now + CombatConfig.PLAYER.ComboCooldown
-		if now - cd.lastHit > 1.35 then
+		if now - cd.lastHit > CombatConfig.PLAYER.ComboHitWindow then
 			cd.combo = 1
 		else
 			cd.combo = (cd.combo % 4) + 1
@@ -378,84 +598,57 @@ CombatAction.OnServerEvent:Connect(function(player, actionType, payload)
 	else
 		return
 	end
+	pc.lastAttackAt = now
+	pc.lastAttackPos = root.Position
 
 	local range = if isSpecial then CombatConfig.PLAYER.SpecialRange else CombatConfig.PLAYER.AttackRange
 	local mult = if isSpecial then CombatConfig.PLAYER.SpecialDamageMultiplier else (CombatConfig.PLAYER.ComboMultipliers[cd.combo] or 1.0)
-
-	for _, e in ipairs(activeEnemies) do
-		if not e.alive then
-			continue
+	local landed = false
+	local firstTarget = nil
+	for _, info in ipairs(enemiesInArc(root.Position, aimLook, range, if isSpecial then -2 else -0.2)) do
+		local e = info.e
+		local isCrit = math.random() < CombatConfig.PLAYER.CritChance or (cd.combo == 4 and not isSpecial)
+		local dmg = math.floor(baseDmg * mult * (if isCrit then CombatConfig.PLAYER.CritMultiplier else 1) + 0.5)
+		local heavyHit = isCrit or isSpecial or (cd.combo == 4)
+		local pushDir = if (isSpecial or cd.combo == 4) and info.dist > 0.1 then info.flat else nil
+		if applyHitToEnemy(player, e, dmg, isCrit, heavyHit, pushDir) > 0 then
+			landed = true
+			firstTarget = firstTarget or e
 		end
-		local toEnemy = e.root.Position - root.Position
-		local flatDist = Vector3.new(toEnemy.X, 0, toEnemy.Z).Magnitude
-		local vertDist = math.abs(toEnemy.Y)
-		if flatDist <= range + e.root.Size.X * 0.55 and vertDist <= 16 then
-			local dot = if flatDist > 0.5 then Vector3.new(toEnemy.X, 0, toEnemy.Z).Unit:Dot(Vector3.new(aimLook.X, 0, aimLook.Z).Unit) else 1
-			if isSpecial or dot > -0.2 or flatDist < 8 then
-				local isCrit = math.random() < CombatConfig.PLAYER.CritChance or (cd.combo == 4)
-				local dmg = math.floor(baseDmg * mult * (if isCrit then CombatConfig.PLAYER.CritMultiplier else 1) + 0.5)
-				e.health = math.max(0, e.health - dmg)
-				e.lastAttacker = player
-				e.humanoid.Health = e.health
-				e.model:SetAttribute("Health", e.health)
+	end
 
-				-- Dispara animacao de reacao ao impacto no inimigo (leve ou pesada conforme intensidade!)
-				local heavyHit = isCrit or isSpecial or (cd.combo == 4)
-				local prevHitN = tonumber(e.model:GetAttribute("HitReactNonce")) or 0
-				e.model:SetAttribute("HitReactHeavy", heavyHit)
-				e.model:SetAttribute("HitReactNonce", prevHitN + 1)
-				if heavyHit and e.spec.tier <= 3 and e.state ~= "Strike" then
-					e.state = "Recover"
-					e.stateTimer = 0.34
-					e.model:SetAttribute("ActionState", "Recover")
-				end
-
-				local bb = e.root:FindFirstChildOfClass("BillboardGui")
-				if bb then
-					local fill = bb:FindFirstChild("Fill", true)
-					if fill then
-						fill.Size = UDim2.fromScale(math.clamp(e.health / e.spec.maxHealth, 0, 1), 1)
-					end
-				end
-
-				CombatVFXEvent:FireAllClients("HitImpact", e.root.Position, e.spec.vfxColor, dmg, isCrit)
-				CombatVFXEvent:FireAllClients("DamageNumber", e.root.Position + Vector3.new(0, e.root.Size.Y * 0.52, 0),
-					if isCrit then Color3.fromRGB(255, 224, 102) else Color3.fromRGB(255, 255, 255), dmg, isCrit)
-
-				-- Transicao para Fase 2 do Boss Final abaixo de 50% HP
-				if e.spec.tier == 5 and e.phase == 1 and e.health > 0 and e.health <= e.spec.maxHealth * 0.5 then
-					e.phase = 2
-					e.model:SetAttribute("BossPhase", 2)
-					e.targetAirHeight = 14
-					CombatVFXEvent:FireAllClients("BossPhase2", e.root.Position, Color3.fromRGB(255, 92, 206), 2.3)
-				end
-
-				-- Empurrao tatico + pequeno salto de impacto no 4o golpe ou Especial em inimigos comuns
-				if (isSpecial or cd.combo == 4) and e.spec.tier <= 3 and flatDist > 0.1 then
-					local push = Vector3.new(toEnemy.X, 0, toEnemy.Z).Unit * 6.0
-					e.pos = Vector3.new(e.pos.X + push.X, e.pos.Y, e.pos.Z + push.Z)
-					e.airVelY = math.max(e.airVelY, 16)
-				end
-
-				if e.health <= 0 then
-					e.alive = false
-					e.respawnAt = now + e.spec.respawnTime
-					e.model:SetAttribute("ActionState", "Defeated")
-					if bb then
-						bb.Enabled = false
-					end
-					CombatVFXEvent:FireAllClients("EnemyDefeat", e.root.Position, e.spec.vfxColor, e.spec.tier)
-					creditKill(player, e.spec)
-					-- Mantem o modelo visivel por 1.35s para executar a animacao completa de derrota/queda!
-					local deadEntry = e
-					task.delay(1.35, function()
-						if not deadEntry.alive and deadEntry.model and deadEntry.model.Parent then
-							deadEntry.model:SetAttribute("ActionState", "Hidden")
-							setModelVisible(deadEntry.model, false)
-						end
-					end)
-				end
+	-- Cadeia de combo: conta apenas golpes que realmente acertaram dentro da janela
+	if not isSpecial then
+		if landed then
+			if now - pc.lastLandedAt <= CombatConfig.PLAYER.ComboHitWindow then
+				pc.chain += 1
+			else
+				pc.chain = 1
 			end
+			pc.lastLandedAt = now
+		elseif now - pc.lastLandedAt > CombatConfig.PLAYER.ComboHitWindow then
+			pc.chain = 0
+		end
+		player:SetAttribute("ComboChain", pc.chain)
+		if pc.chain >= CombatConfig.PLAYER.ComboFinisherHits and now >= pc.finisherReadyAt and firstTarget and firstTarget.alive then
+			pc.chain = 0
+			pc.finisherReadyAt = now + CombatConfig.PLAYER.ComboFinisherCooldown
+			player:SetAttribute("ComboChain", 0)
+			cd.combo = 0
+			local targetPos = firstTarget.root.Position
+			char:SetAttribute("FinisherNonce", (tonumber(char:GetAttribute("FinisherNonce")) or 0) + 1)
+			CombatVFXEvent:FireAllClients("ComboFinisher", root.Position, CombatConfig.PLAYER_ABILITY.Color, 1, (targetPos - root.Position))
+			-- Impacto da finalizacao sincronizado com o pouso da acrobacia (~0.42s)
+			task.delay(0.42, function()
+				if not player.Parent then return end
+				local cRoot = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+				if not cRoot then return end
+				CombatVFXEvent:FireAllClients("ComboFinisherImpact", cRoot.Position, CombatConfig.PLAYER_ABILITY.Color, CombatConfig.PLAYER.ComboFinisherRange, Vector3.zero)
+				for _, info in ipairs(enemiesInArc(cRoot.Position, aimLook, CombatConfig.PLAYER.ComboFinisherRange, -2)) do
+					local dmg = math.floor(baseDmg * CombatConfig.PLAYER.ComboFinisherMultiplier + 0.5)
+					applyHitToEnemy(player, info.e, dmg, true, true, if info.dist > 0.1 then info.flat else nil)
+				end
+			end)
 		end
 	end
 end)
@@ -527,21 +720,168 @@ local function moveWithObstacleAvoidance(e, desiredDir, speed, dt)
 	e.lastPos = e.pos
 end
 
+-- =========================================================================
+-- HABILIDADES ESPECIAIS (servidor autoritativo; clientes so recebem eventos visuais)
+-- =========================================================================
+local function playersNear(pos, radius, maxDy)
+	local list = {}
+	for _, p in ipairs(Players:GetPlayers()) do
+		local c = p.Character
+		local r = c and c:FindFirstChild("HumanoidRootPart")
+		local h = c and c:FindFirstChildOfClass("Humanoid")
+		if r and h and h.Health > 0 then
+			local d = Vector3.new(r.Position.X - pos.X, 0, r.Position.Z - pos.Z).Magnitude
+			if d <= radius and math.abs(r.Position.Y - pos.Y) <= (maxDy or 10) then
+				table.insert(list, { player = p, root = r, dist = d })
+			end
+		end
+	end
+	return list
+end
+
+local worldRayParams = RaycastParams.new()
+worldRayParams.FilterType = Enum.RaycastFilterType.Include
+
+local function explodePetalOrb(proj, pos)
+	local cfg = proj.cfg
+	local radius = cfg.zoneRadiusMeters * CombatConfig.STUDS_PER_METER
+	local gy = groundYAt(pos.X, pos.Z)
+	local center = Vector3.new(pos.X, gy, pos.Z)
+	CombatVFXEvent:FireAllClients("PetalOrbExplode", center, proj.color, radius, Vector3.new(cfg.zoneDuration, 0, 0))
+	for _, info in ipairs(playersNear(center, radius + 1.5, 9)) do
+		local dir = Vector3.new(info.root.Position.X - center.X, 0, info.root.Position.Z - center.Z)
+		damagePlayer(info.player, cfg.impactDamage * proj.dmgMult, if dir.Magnitude > 0.1 then dir.Unit else nil, false)
+	end
+	table.insert(petalZones, { pos = center, radius = radius, untilT = os.clock() + cfg.zoneDuration, nextTick = os.clock() + cfg.zoneTickInterval, cfg = cfg, dmgMult = proj.dmgMult })
+end
+
+local function stepProjectilesAndZones(dt, now)
+	local worldFolder = Workspace:FindFirstChild("DreamcoreGenerated")
+	worldRayParams.FilterDescendantsInstances = if worldFolder then { Workspace.Terrain, worldFolder } else { Workspace.Terrain }
+	for i = #projectiles, 1, -1 do
+		local proj = projectiles[i]
+		local step = proj.dir * proj.cfg.speed * dt
+		local hit = Workspace:Raycast(proj.pos, step, worldRayParams)
+		local nextPos = proj.pos + step
+		proj.travel += step.Magnitude
+		local exploded = false
+		if hit then
+			explodePetalOrb(proj, hit.Position)
+			exploded = true
+		else
+			for _, info in ipairs(playersNear(nextPos, 3.4, 4.5)) do
+				explodePetalOrb(proj, info.root.Position)
+				exploded = true
+				break
+			end
+		end
+		if not exploded and proj.travel >= proj.cfg.maxRange then
+			explodePetalOrb(proj, nextPos)
+			exploded = true
+		end
+		if exploded then
+			table.remove(projectiles, i)
+		else
+			proj.pos = nextPos
+		end
+	end
+	for i = #petalZones, 1, -1 do
+		local z = petalZones[i]
+		if now >= z.untilT then
+			table.remove(petalZones, i) -- nenhum hitbox permanece apos o fim
+		elseif now >= z.nextTick then
+			z.nextTick = now + z.cfg.zoneTickInterval
+			for _, info in ipairs(playersNear(z.pos, z.radius, 8)) do
+				damagePlayer(info.player, z.cfg.zoneTickDamage * z.dmgMult, nil, false)
+			end
+		end
+	end
+end
+
+-- Arremesso validado pelo servidor: confere desaceleracao brusca junto a tronco/obstaculo solido real
+local function watchThrowImpact(player, throwDir, bonus, color)
+	task.spawn(function()
+		local char = player.Character
+		local root = char and char:FindFirstChild("HumanoidRootPart")
+		if not root then return end
+		local pc = getPlayerCombat(player)
+		pc.thrownUntil = os.clock() + 1.4
+		local lastSpeed = 0
+		local t0 = os.clock()
+		task.wait(0.12)
+		while os.clock() - t0 < 1.3 and root.Parent do
+			local v = root.AssemblyLinearVelocity
+			local flatSpeed = Vector3.new(v.X, 0, v.Z).Magnitude
+			if lastSpeed > 40 and flatSpeed < lastSpeed * 0.35 then
+				local worldFolder = Workspace:FindFirstChild("DreamcoreGenerated")
+				if worldFolder then
+					local params = RaycastParams.new()
+					params.FilterType = Enum.RaycastFilterType.Include
+					params.FilterDescendantsInstances = { worldFolder }
+					local hit = Workspace:Raycast(root.Position, throwDir * 7, params)
+					local role = hit and hit.Instance:GetAttribute("CollisionRole")
+					if hit and role and role ~= "Boundary" then
+						damagePlayer(player, bonus, -throwDir, false)
+						CombatVFXEvent:FireAllClients("ThrowImpact", hit.Position, color, 1, -throwDir)
+					end
+				end
+				break
+			end
+			lastSpeed = flatSpeed
+			task.wait(0.05)
+		end
+		pc.thrownUntil = 0
+	end)
+end
+
+local function beginGrab(e, targetPlayer, targetRoot, cfg, holdKind)
+	if (playerIFrames[targetPlayer] or 0) > os.clock() then
+		CombatVFXEvent:FireAllClients("PerfectDodge", targetRoot.Position, Color3.fromRGB(122, 246, 242), 1.0)
+		return false
+	end
+	e.grabbedPlayer = targetPlayer
+	targetPlayer.Character:SetAttribute("GrabbedByEnemy", e.model.Name)
+	damagePlayer(targetPlayer, cfg.grabDamage or cfg.damage, nil, false)
+	CombatVFXEvent:FireClient(targetPlayer, "GrabHold", e.root.Position, e.spec.vfxColor, cfg.grabHold or cfg.hold, e.model)
+	-- Comunica a todos onde a vitima fica presa (cauda/mao) para a apresentacao local
+	CombatVFXEvent:FireAllClients("GrabStart", e.root.Position, e.spec.vfxColor, if holdKind == "Tail" then e.tailSide else 0, e.root.CFrame.LookVector)
+	return true
+end
+
+local function performThrow(e, cfg)
+	local p = e.grabbedPlayer
+	e.grabbedPlayer = nil
+	if not p or not p.Parent or not p.Character then return end
+	p.Character:SetAttribute("GrabbedByEnemy", nil)
+	local look = e.root.CFrame.LookVector
+	local throwDir = Vector3.new(look.X, 0, look.Z)
+	throwDir = if throwDir.Magnitude > 0.05 then throwDir.Unit else Vector3.new(0, 0, -1)
+	-- O cliente dono do personagem executa o arremesso (fisica local fluida); dano extra so com validacao do servidor
+	CombatVFXEvent:FireClient(p, "GrabThrow", e.root.Position, e.spec.vfxColor, cfg.throwSpeed, throwDir * cfg.throwUp + Vector3.new(0, cfg.throwUp, 0))
+	CombatVFXEvent:FireAllClients("ThrowLaunch", e.root.Position, e.spec.vfxColor, 1, throwDir)
+	watchThrowImpact(p, throwDir, cfg.impactBonusDamage, e.spec.vfxColor)
+end
+
 local function stepEnemy(e, dt, now, clock)
 	if not e.alive then
 		if now >= e.respawnAt then
 			e.alive = true
-			e.health = e.spec.maxHealth
-			e.humanoid.Health = e.health
 			e.phase = 1
+			e.fury = false
+			e.furyDone = false
+			e.health = enemyMaxHealth(e)
+			e.humanoid.MaxHealth = e.health
+			e.humanoid.Health = e.health
 			e.airHeight = 0
 			e.airVelY = 0
 			e.targetAirHeight = 0
 			e.pos = e.homePos
 			e.lastPos = e.homePos
 			e.state = "Patrol"
+			e.model:SetAttribute("MaxHealth", e.health)
 			e.model:SetAttribute("Health", e.health)
 			e.model:SetAttribute("BossPhase", 1)
+			e.model:SetAttribute("BossFury", false)
 			e.model:SetAttribute("ActionState", "Idle")
 			setModelVisible(e.model, true)
 			local bb = e.root:FindFirstChildOfClass("BillboardGui")
@@ -555,10 +895,15 @@ local function stepEnemy(e, dt, now, clock)
 	end
 
 	local spec = e.spec
+	local cdm = enemyCooldownMult(e)
+	local spd = enemySpeedMult(e)
 	local distFromHome = (Vector3.new(e.pos.X, 0, e.pos.Z) - Vector3.new(e.homePos.X, 0, e.homePos.Z)).Magnitude
-	local targetPlayer, targetRoot, targetDist = findNearestPlayer(e.pos, spec.aggroRange)
+	local targetPlayer, targetRoot, targetDist = findNearestPlayer(e.pos, spec.aggroRange * (if e.eventBuffed then 1.15 else 1))
+	-- Jogadores sendo arremessados nao sao perseguidos (sem combos injustos)
+	if targetPlayer and getPlayerCombat(targetPlayer).thrownUntil > now and e.grabbedPlayer ~= targetPlayer then
+		targetPlayer, targetRoot = nil, nil
+	end
 
-	-- Atualiza angulo vertical de cabeca (reconhece altura/salto do jogador!)
 	if targetRoot then
 		local dy = targetRoot.Position.Y - e.root.Position.Y
 		e.lookPitch = math.clamp(math.atan2(dy, math.max(5, targetDist)), -0.45, 0.55)
@@ -566,50 +911,169 @@ local function stepEnemy(e, dt, now, clock)
 		e.lookPitch *= math.clamp(1 - dt * 5, 0, 1)
 	end
 
-	-- Respeito estrito ao territorio (leash): nunca invade spawn nem outras zonas!
-	if distFromHome > spec.leashRange or (targetRoot and (Vector3.new(targetRoot.Position.X, 0, targetRoot.Position.Z) - Vector3.new(e.homePos.X, 0, e.homePos.Z)).Magnitude > spec.leashRange + 14) then
+	local busy = (e.state == "Windup" or e.state == "Strike" or e.state == "SpinWindup" or e.state == "Spin" or e.state == "Cast"
+		or e.state == "TailWindup" or e.state == "TailStrike" or e.state == "Grabbing" or e.state == "FuryTransform")
+	if not busy and (distFromHome > spec.leashRange or (targetRoot and (Vector3.new(targetRoot.Position.X, 0, targetRoot.Position.Z) - Vector3.new(e.homePos.X, 0, e.homePos.Z)).Magnitude > spec.leashRange + 14)) then
 		targetPlayer = nil
 		targetRoot = nil
-		e.state = "Return"
+		if e.state ~= "Return" then
+			releaseGrab(e)
+			setEnemyState(e, "Return", 0)
+		end
 		e.targetAirHeight = 0
 	end
 
 	e.moveSpeedNorm = 0
+	local flatDir = Vector3.new(0, 0, 1)
+	if targetRoot then
+		local toT = targetRoot.Position - e.pos
+		if Vector3.new(toT.X, 0, toT.Z).Magnitude > 0.1 then
+			flatDir = Vector3.new(toT.X, 0, toT.Z).Unit
+		end
+	end
+	local function faceTarget()
+		if targetRoot then
+			e.targetYaw = math.atan2(-flatDir.X, -flatDir.Z)
+		end
+	end
 
-	if e.state == "Windup" then
+	-- ===== Estados de habilidade =====
+	if e.state == "FuryTransform" then
+		e.stateTimer -= dt
+		faceTarget()
+		if e.stateTimer <= 0 then
+			e.fury = true
+			setEnemyState(e, "Chase", 0)
+			e.nextAttackAt = now + 0.4
+		end
+
+	elseif e.state == "Stunned" then
+		e.stateTimer -= dt
+		if e.stateTimer <= 0 then
+			setEnemyState(e, "Chase", 0)
+		end
+
+	elseif e.state == "SpinWindup" then
+		e.stateTimer -= dt
+		faceTarget()
+		if e.stateTimer <= 0 then
+			setEnemyState(e, "Spin", spec.spin.duration)
+			e.spinTickAt = now
+			CombatVFXEvent:FireAllClients("EnemySpin", e.root.Position, spec.vfxColor, spec.spin.radius, Vector3.new(spec.spin.duration, 0, 0))
+		end
+
+	elseif e.state == "Spin" then
 		e.stateTimer -= dt
 		if targetRoot then
-			local toT = targetRoot.Position - e.pos
-			if Vector3.new(toT.X, 0, toT.Z).Magnitude > 0.5 then
-				e.targetYaw = math.atan2(-toT.X, -toT.Z)
+			moveWithObstacleAvoidance(e, flatDir, spec.spin.moveSpeed * spd, dt)
+		end
+		e.moveSpeedNorm = 0.4
+		if now >= e.spinTickAt then
+			e.spinTickAt = now + spec.spin.tickInterval
+			for _, info in ipairs(playersNear(e.root.Position, spec.spin.radius, 7)) do
+				local dir = Vector3.new(info.root.Position.X - e.pos.X, 0, info.root.Position.Z - e.pos.Z)
+				damagePlayer(info.player, spec.spin.tickDamage * enemyDamageMult(e), if dir.Magnitude > 0.1 then dir.Unit else nil, false)
 			end
 		end
 		if e.stateTimer <= 0 then
-			e.state = "Strike"
-			e.stateTimer = 0.36
-			e.model:SetAttribute("ActionState", "Strike")
-			e.model:SetAttribute("AttackPattern", e.attackPattern)
+			setEnemyState(e, "Dizzy", spec.spin.recover)
+			e.nextAbilityAt = now + spec.spin.cooldown * cdm
+			e.nextAttackAt = now + spec.spin.recover + 0.3
+		end
 
+	elseif e.state == "Dizzy" then
+		e.stateTimer -= dt
+		if e.stateTimer <= 0 then
+			setEnemyState(e, "Chase", 0)
+		end
+
+	elseif e.state == "Cast" then
+		e.stateTimer -= dt
+		faceTarget()
+		if e.stateTimer <= 0 then
+			local cfg = spec.petalOrb
+			local origin = e.root.Position + Vector3.new(0, 1.8, 0) + flatDir * 2.2
+			local aimPos = if targetRoot then targetRoot.Position + targetRoot.AssemblyLinearVelocity * Vector3.new(1, 0, 1) * 0.35 else origin + flatDir * 30
+			local dir = (aimPos - origin)
+			dir = if dir.Magnitude > 0.1 then dir.Unit else flatDir
+			table.insert(projectiles, { pos = origin, dir = dir, travel = 0, cfg = cfg, color = spec.vfxColor, dmgMult = enemyDamageMult(e) })
+			CombatVFXEvent:FireAllClients("PetalOrbLaunch", origin, spec.vfxColor, cfg.speed, dir * cfg.maxRange)
+			setEnemyState(e, "Recover", 0.5)
+			e.nextAbilityAt = now + cfg.cooldown * cdm
+			e.nextAttackAt = math.max(e.nextAttackAt, now + 0.9)
+		end
+
+	elseif e.state == "TailWindup" then
+		e.stateTimer -= dt
+		faceTarget()
+		if e.stateTimer <= 0 then
+			local cfg = spec.tails or spec.grab
+			local isGrab = (e.tailAction == "Grab" or e.tailAction == "BossGrab")
+			local grabRange = cfg.grabRange or cfg.range
+			if isGrab then
+				if targetPlayer and targetRoot and targetDist <= grabRange + 2 and beginGrab(e, targetPlayer, targetRoot, cfg, if e.tailAction == "Grab" then "Tail" else "Hand") then
+					setEnemyState(e, "Grabbing", cfg.grabHold or cfg.hold)
+				else
+					setEnemyState(e, "Recover", 0.7) -- errou: janela de punicao para o jogador
+				end
+				e.nextGrabAt = now + (cfg.grabCooldown or cfg.cooldown) * cdm
+			elseif spec.tails then
+				setEnemyState(e, "TailStrike", 0.42)
+				CombatVFXEvent:FireAllClients("TailLash", e.root.Position, spec.vfxColor, e.tailSide, e.root.CFrame.LookVector)
+				for _, info in ipairs(playersNear(e.root.Position, cfg.lashRange, 9)) do
+					local to = Vector3.new(info.root.Position.X - e.pos.X, 0, info.root.Position.Z - e.pos.Z)
+					local look = e.root.CFrame.LookVector
+					if to.Magnitude < 4 or to.Unit:Dot(Vector3.new(look.X, 0, look.Z).Unit) > 0.25 then
+						damagePlayer(info.player, cfg.lashDamage * enemyDamageMult(e), if to.Magnitude > 0.1 then to.Unit else nil, true)
+					end
+				end
+			end
+			e.model:SetAttribute("TailAction", "")
+			if spec.tails then
+				e.nextAbilityAt = now + cfg.cooldown * cdm
+			end
+		end
+
+	elseif e.state == "TailStrike" then
+		e.stateTimer -= dt
+		if e.stateTimer <= 0 then
+			setEnemyState(e, "Recover", 0.45)
+		end
+
+	elseif e.state == "Grabbing" then
+		e.stateTimer -= dt
+		faceTarget()
+		local victim = e.grabbedPlayer
+		if not victim or not victim.Parent or not victim.Character then
+			releaseGrab(e)
+			setEnemyState(e, "Recover", 0.5)
+		elseif e.stateTimer <= 0 then
+			performThrow(e, spec.tails or spec.grab)
+			setEnemyState(e, "Recover", 0.7)
+		end
+
+	elseif e.state == "Windup" then
+		e.stateTimer -= dt
+		faceTarget()
+		if e.stateTimer <= 0 then
+			setEnemyState(e, "Strike", 0.36)
+			e.model:SetAttribute("AttackPattern", e.attackPattern)
 			local hitRadius = spec.attackRange + (if e.attackPattern == 2 then 5.5 else 2.2)
 			local isHeavy = (spec.tier >= 4 or e.attackPattern == 2)
-			local vfxName = if spec.tier == 5 and e.phase == 2 then "BossAirStrike"
+			local vfxName = if spec.tier == 5 and e.phase >= 2 then "BossAirStrike"
 				elseif spec.tier == 5 then "BossTriBladeSlash"
-				elseif spec.tier == 4 and e.attackPattern == 2 then "MiniBossTailWhip"
 				elseif spec.tier == 4 then "MiniBossDualScythe"
 				elseif spec.tier == 3 then "EnemyStrongSlash"
 				else "EnemyWeakSlash"
-			CombatVFXEvent:FireAllClients(vfxName, e.root.Position, spec.vfxColor, spec.tier, e.root.CFrame.LookVector)
-
+			CombatVFXEvent:FireAllClients(vfxName, e.root.Position, if e.fury then Color3.fromRGB(220, 30, 70) else spec.vfxColor, spec.tier, e.root.CFrame.LookVector)
 			if targetPlayer and targetRoot then
 				local dNow = (Vector3.new(targetRoot.Position.X, 0, targetRoot.Position.Z) - Vector3.new(e.pos.X, 0, e.pos.Z)).Magnitude
 				local dyNow = math.abs(targetRoot.Position.Y - e.root.Position.Y)
 				if dNow <= hitRadius and dyNow <= 13 then
-					local dir = targetRoot.Position - e.root.Position
-					local flatDir = if dir.Magnitude > 0.1 then Vector3.new(dir.X, 0, dir.Z).Unit else Vector3.new(0, 0, 1)
-					damagePlayer(targetPlayer, spec.damage * (if e.phase == 2 then 1.2 else 1.0), flatDir, isHeavy)
+					damagePlayer(targetPlayer, spec.damage * enemyDamageMult(e), flatDir, isHeavy)
 				end
 			end
-			if spec.tier == 5 and e.phase == 2 and e.attackPattern == 3 then
+			if spec.tier == 5 and e.phase >= 2 and e.attackPattern == 3 then
 				e.targetAirHeight = 0
 			end
 		end
@@ -617,94 +1081,143 @@ local function stepEnemy(e, dt, now, clock)
 	elseif e.state == "Strike" then
 		e.stateTimer -= dt
 		if e.stateTimer <= 0 then
-			e.state = "Recover"
-			e.stateTimer = if spec.tier >= 4 then 0.56 else 0.38
-			e.model:SetAttribute("ActionState", "Recover")
+			setEnemyState(e, "Recover", if spec.tier >= 4 then 0.56 else 0.38)
 		end
 
 	elseif e.state == "Recover" then
 		e.stateTimer -= dt
 		if e.stateTimer <= 0 then
-			e.state = "Chase"
-			e.model:SetAttribute("ActionState", "Chase")
+			setEnemyState(e, "Chase", 0)
 		end
 
 	elseif e.state == "Dash" then
 		e.stateTimer -= dt
-		moveWithObstacleAvoidance(e, e.avoidDir, spec.chaseSpeed * 2.35, dt)
+		moveWithObstacleAvoidance(e, e.avoidDir, spec.chaseSpeed * 2.35 * spd, dt)
 		e.model:SetAttribute("ActionState", "Dash")
 		if e.stateTimer <= 0 then
-			e.state = "Chase"
-			e.model:SetAttribute("ActionState", "Chase")
+			setEnemyState(e, "Chase", 0)
 		end
 
 	elseif e.state == "Return" then
 		local toHome = e.homePos - e.pos
 		local dist = Vector3.new(toHome.X, 0, toHome.Z).Magnitude
 		if dist < 4.5 then
-			e.state = "Patrol"
-			e.stateTimer = 2.0
-			e.health = math.min(spec.maxHealth, e.health + spec.maxHealth * 0.18)
-			e.humanoid.Health = e.health
+			setEnemyState(e, "Patrol", 2.0)
+			e.health = math.min(enemyMaxHealth(e), e.health + enemyMaxHealth(e) * 0.18)
+			e.humanoid.Health = math.min(e.humanoid.MaxHealth, e.health)
 			e.model:SetAttribute("Health", e.health)
 			e.model:SetAttribute("ActionState", "Idle")
+			refreshEnemyBar(e)
 		else
-			local dir = Vector3.new(toHome.X, 0, toHome.Z).Unit
-			moveWithObstacleAvoidance(e, dir, spec.walkSpeed * 1.28, dt)
+			moveWithObstacleAvoidance(e, Vector3.new(toHome.X, 0, toHome.Z).Unit, spec.walkSpeed * 1.28, dt)
 			e.model:SetAttribute("ActionState", "Return")
 		end
 
 	elseif targetRoot then
-		local toT = targetRoot.Position - e.pos
-		local flatDir = if targetDist > 0.1 then Vector3.new(toT.X, 0, toT.Z).Unit else Vector3.new(0, 0, 1)
+		local playerHeight = targetRoot.Position.Y - groundYAt(targetRoot.Position.X, targetRoot.Position.Z)
 		local playerElevated = (targetRoot.Position.Y - e.root.Position.Y) > 5.0
 
-		-- Boss Final Fase 2 alterna elevacao aerea com asas abertas e mergulhos taticos
-		if spec.tier == 5 and e.phase == 2 then
-			e.targetAirHeight = if (math.floor((clock + e.seedIdx) * 0.25) % 2 == 0 or playerElevated) then 14 else 2
+		-- Boss final: acompanha o jogador no ar com limites (sem perseguicao impossivel)
+		if spec.tier == 5 then
+			if spec.aerial and playerHeight > spec.aerial.followThreshold then
+				e.targetAirHeight = math.clamp(playerHeight - 2, 0, spec.aerial.maxAir)
+			elseif e.phase >= 2 and not e.fury then
+				e.targetAirHeight = if (math.floor((clock + e.seedIdx) * 0.25) % 2 == 0) then 12 else 2
+			else
+				e.targetAirHeight = 0
+			end
 		end
 
-		-- Dash de deslocamento ou reposicionamento tatico (nao teletransporte!)
-		if now >= e.nextDashAt and targetDist > spec.attackRange * 0.95 and targetDist < spec.aggroRange * 0.88 then
-			e.nextDashAt = now + spec.dashCooldown + (e.seedIdx % 3) * 0.45
-			local isFlank = (spec.tier >= 3 and ((math.floor(clock) + e.seedIdx) % 3 == 0))
-			local dashDir = if isFlank then (Vector3.new(-flatDir.Z, 0, flatDir.X) * e.strafeSign * 0.8 + flatDir * 0.5).Unit else flatDir
-			e.avoidDir = dashDir
-			e.state = "Dash"
-			e.stateTimer = if spec.tier == 2 then 0.26 elseif spec.tier == 3 then 0.34 else 0.42
-			if spec.jumpEnabled and (playerElevated or (e.seedIdx % 2 == 0)) and e.airHeight <= 0.1 then
-				e.airVelY = 28
+		local abilityReady = now >= e.nextAbilityAt
+		local acted = false
+		-- N.2: Ciclone de Galhos quando o jogador esta perto
+		if spec.spin and abilityReady and targetDist <= spec.spin.triggerRange and (zoneSpinUntil[e.zoneName] or 0) < now then
+			-- so um Broto gira por vez em cada clareira (pressao legivel, sem tres ciclones sincronizados)
+			zoneSpinUntil[e.zoneName] = now + spec.spin.windup + spec.spin.duration + spec.spin.recover + 1.5
+			setEnemyState(e, "SpinWindup", spec.spin.windup)
+			CombatVFXEvent:FireAllClients("EnemySpinTelegraph", Vector3.new(e.pos.X, groundYAt(e.pos.X, e.pos.Z) + 0.3, e.pos.Z), spec.vfxColor, spec.spin.radius, Vector3.new(spec.spin.windup, 0, 0))
+			acted = true
+		-- N.3: Esfera de Petalas a meia distancia
+		elseif spec.petalOrb and abilityReady and targetDist >= spec.petalOrb.minRange and targetDist <= spec.petalOrb.maxRange * 0.8 then
+			setEnemyState(e, "Cast", spec.petalOrb.windup)
+			CombatVFXEvent:FireAllClients("PetalOrbCharge", e.root.Position + Vector3.new(0, 1.8, 0), spec.vfxColor, spec.petalOrb.windup, flatDir)
+			acted = true
+		-- N.4: caudas — chicote ou agarrao, sempre com preparacao interrompivel
+		elseif spec.tails and abilityReady and targetDist <= spec.tails.grabRange then
+			e.tailSide = -e.tailSide
+			e.tailAction = if now >= e.nextGrabAt and targetDist <= spec.tails.grabRange and targetDist > 8 then "Grab" else "Lash"
+			if e.tailAction == "Grab" then
+				e.nextGrabAt = now + spec.tails.grabCooldown * cdm -- alterna chicote/agarrao mesmo se o agarrao for interrompido
 			end
-			e.model:SetAttribute("ActionState", "Dash")
-			CombatVFXEvent:FireAllClients("EnemyDash", e.root.Position, spec.vfxColor, spec.tier, dashDir)
+			e.model:SetAttribute("TailSide", e.tailSide)
+			e.model:SetAttribute("TailAction", e.tailAction)
+			setEnemyState(e, "TailWindup", spec.tails.windup)
+			CombatVFXEvent:FireAllClients("TailTelegraph", e.root.Position, spec.vfxColor, e.tailSide, Vector3.new(spec.tails.windup, if e.tailAction == "Grab" then 1 else 0, 0))
+			acted = true
+		-- N.5: agarrao com aviso claro
+		elseif spec.grab and now >= e.nextGrabAt and targetDist <= spec.grab.range and targetDist > 6 and e.airHeight < 4 then
+			e.nextGrabAt = now + spec.grab.cooldown * cdm
+			e.tailAction = "BossGrab"
+			setEnemyState(e, "TailWindup", spec.grab.windup) -- reutiliza a janela de reacao (dash escapa)
+			e.model:SetAttribute("TailAction", "BossGrab")
+			CombatVFXEvent:FireAllClients("BossGrabTelegraph", e.root.Position, spec.vfxColor, spec.grab.windup, flatDir)
+			acted = true
+		end
 
-		elseif targetDist <= spec.attackRange and now >= e.nextAttackAt then
-			e.attackPattern = (e.attackPattern % 3) + 1
-			e.state = "Windup"
-			e.stateTimer = spec.attackWindup
-			e.nextAttackAt = now + spec.attackCooldown + spec.attackWindup
-			e.targetYaw = math.atan2(-flatDir.X, -flatDir.Z)
-			e.model:SetAttribute("ActionState", "Windup")
-			e.model:SetAttribute("AttackPattern", e.attackPattern)
-			CombatVFXEvent:FireAllClients("EnemyTelegraph", Vector3.new(e.pos.X, groundYAt(e.pos.X, e.pos.Z) + 0.35, e.pos.Z), spec.vfxColor, spec.attackRange)
+		if not acted then
+			if spec.sidestep and now >= e.nextSidestepAt and targetPlayer then
+				local pc = getPlayerCombat(targetPlayer)
+				if now - pc.lastAttackAt < 0.25 and targetDist < 13 then
+					e.nextSidestepAt = now + spec.sidestep.cooldown * cdm
+					if math.random() < spec.sidestep.chance then
+						e.avoidDir = (Vector3.new(-flatDir.Z, 0, flatDir.X) * e.strafeSign * 0.9 - flatDir * 0.4).Unit
+						e.strafeSign = -e.strafeSign
+						setEnemyState(e, "Dash", spec.sidestep.duration)
+						CombatVFXEvent:FireAllClients("EnemyDash", e.root.Position, spec.vfxColor, spec.tier, e.avoidDir)
+						acted = true
+					end
+				end
+			end
+		end
 
-		elseif targetDist <= spec.attackRange * 0.72 and now < e.nextAttackAt and spec.tier >= 3 then
-			-- Reposiciona flanqueando enquanto aguarda cooldown de ataque (evita ficar colado/parado!)
-			local flankDir = Vector3.new(-flatDir.Z, 0, flatDir.X) * e.strafeSign
-			moveWithObstacleAvoidance(e, flankDir, spec.walkSpeed * 0.85, dt)
-			e.targetYaw = math.atan2(-flatDir.X, -flatDir.Z)
-			e.model:SetAttribute("ActionState", "Flank")
-
-		elseif targetDist > spec.attackRange * 0.78 then
-			moveWithObstacleAvoidance(e, flatDir, spec.chaseSpeed, dt)
-			e.model:SetAttribute("ActionState", "Chase")
-		else
-			e.targetYaw = math.atan2(-flatDir.X, -flatDir.Z)
-			e.model:SetAttribute("ActionState", "Observe")
+		if not acted then
+			if spec.jumpHop and now >= e.nextHopAt and targetDist > spec.attackRange and targetDist < 26 and e.airHeight <= 0.1 then
+				e.nextHopAt = now + spec.jumpHop.cooldown * cdm
+				e.airVelY = 26
+			end
+			if now >= e.nextDashAt and targetDist > spec.attackRange * 0.95 and targetDist < spec.aggroRange * 0.88 then
+				e.nextDashAt = now + (spec.dashCooldown + (e.seedIdx % 3) * 0.45) * cdm
+				local isFlank = (spec.tier >= 3 and ((math.floor(clock) + e.seedIdx) % 3 == 0))
+				local dashDir = if isFlank then (Vector3.new(-flatDir.Z, 0, flatDir.X) * e.strafeSign * 0.8 + flatDir * 0.5).Unit else flatDir
+				e.avoidDir = dashDir
+				setEnemyState(e, "Dash", if spec.tier == 2 then 0.26 elseif spec.tier == 3 then 0.34 else 0.42)
+				if spec.jumpEnabled and (playerElevated or (e.seedIdx % 2 == 0)) and e.airHeight <= 0.1 then
+					e.airVelY = 28
+				end
+				CombatVFXEvent:FireAllClients("EnemyDash", e.root.Position, spec.vfxColor, spec.tier, dashDir)
+			elseif targetDist <= spec.attackRange and now >= e.nextAttackAt then
+				e.attackPattern = (e.attackPattern % 3) + 1
+				local windup = spec.attackWindup * (if e.fury then 0.85 else 1)
+				setEnemyState(e, "Windup", windup)
+				e.nextAttackAt = now + (spec.attackCooldown + windup) * cdm
+				faceTarget()
+				e.model:SetAttribute("AttackPattern", e.attackPattern)
+				CombatVFXEvent:FireAllClients("EnemyTelegraph", Vector3.new(e.pos.X, groundYAt(e.pos.X, e.pos.Z) + 0.35, e.pos.Z), if e.fury then Color3.fromRGB(220, 30, 70) else spec.vfxColor, spec.attackRange)
+			elseif targetDist <= spec.attackRange * 0.72 and now < e.nextAttackAt and spec.tier >= 3 then
+				local flankDir = Vector3.new(-flatDir.Z, 0, flatDir.X) * e.strafeSign
+				moveWithObstacleAvoidance(e, flankDir, spec.walkSpeed * 0.85 * spd, dt)
+				faceTarget()
+				e.model:SetAttribute("ActionState", "Flank")
+			elseif targetDist > spec.attackRange * 0.78 then
+				moveWithObstacleAvoidance(e, flatDir, spec.chaseSpeed * spd, dt)
+				e.model:SetAttribute("ActionState", "Chase")
+			else
+				faceTarget()
+				e.model:SetAttribute("ActionState", "Observe")
+			end
 		end
 
 	else
-		-- Ciclo organico de Patrulha + Observacao dentro do proprio territorio
 		e.targetAirHeight = 0
 		e.stateTimer -= dt
 		if e.state == "Observe" then
@@ -715,13 +1228,16 @@ local function stepEnemy(e, dt, now, clock)
 				e.patrolAngle += 1.15 * e.strafeSign
 			end
 		else
+			if e.state ~= "Patrol" then
+				e.state = "Patrol"
+				e.stateTimer = 3.0
+			end
 			local patrolR = if spec.tier >= 4 then 13 else 17
 			local goal = e.homePos + Vector3.new(math.cos(e.patrolAngle) * patrolR, 0, math.sin(e.patrolAngle) * patrolR)
 			local toG = goal - e.pos
 			local distG = Vector3.new(toG.X, 0, toG.Z).Magnitude
 			if distG > 2.2 and e.stateTimer > 0 then
-				local d = Vector3.new(toG.X, 0, toG.Z).Unit
-				moveWithObstacleAvoidance(e, d, spec.walkSpeed * 0.55, dt)
+				moveWithObstacleAvoidance(e, Vector3.new(toG.X, 0, toG.Z).Unit, spec.walkSpeed * 0.55, dt)
 				e.model:SetAttribute("ActionState", "Patrol")
 			else
 				e.state = "Observe"
@@ -732,6 +1248,41 @@ local function stepEnemy(e, dt, now, clock)
 	end
 
 	updateEnemyTransform(e, dt)
+end
+
+-- Aplica/remove o reforco do evento Aurora preservando a proporcao de vida atual (sem estados presos)
+local function syncEventBuffs()
+	local active = auroraActive()
+	for _, e in ipairs(activeEnemies) do
+		if e.eventBuffed ~= active then
+			local ratio = e.health / math.max(1, enemyMaxHealth(e))
+			e.eventBuffed = active
+			local newMax = enemyMaxHealth(e)
+			e.health = math.max(if e.alive then 1 else 0, math.floor(newMax * ratio + 0.5))
+			e.humanoid.MaxHealth = newMax
+			e.humanoid.Health = math.min(newMax, e.health)
+			e.model:SetAttribute("MaxHealth", newMax)
+			e.model:SetAttribute("Health", e.health)
+			e.model:SetAttribute("AuroraAura", active)
+			refreshEnemyBar(e)
+		end
+	end
+end
+ReplicatedStorage:GetAttributeChangedSignal("AuroraEventActive"):Connect(syncEventBuffs)
+
+-- Gancho de QA apenas no Studio (nao existe em servidores publicados): permite testar fases de chefe sem grind
+if RunService:IsStudio() then
+	local qa = Instance.new("BindableFunction")
+	qa.Name = "SakuraQA_Damage"
+	qa.OnInvoke = function(model, amount, player)
+		for _, e in ipairs(activeEnemies) do
+			if e.model == model then
+				return applyHitToEnemy(player, e, amount, false, false, nil)
+			end
+		end
+		return 0
+	end
+	qa.Parent = game:GetService("ServerStorage")
 end
 
 -- Atualiza estado musical dinamico por proximidade de combate / Mini Boss / Boss Final
@@ -749,7 +1300,7 @@ local function updateDynamicAudioStates()
 			end
 			local d = (root.Position - e.root.Position).Magnitude
 			if e.spec.tier == 5 and d < 115 then
-				bestState = if e.phase == 2 then "FinalBossPhase2" else "FinalBoss"
+				bestState = if e.phase >= 2 then "FinalBossPhase2" else "FinalBoss"
 				nearestBoss = e
 				break
 			elseif e.spec.tier == 4 and d < 92 then
@@ -766,7 +1317,7 @@ local function updateDynamicAudioStates()
 		if nearestBoss then
 			player:SetAttribute("ActiveBossName", nearestBoss.spec.displayName)
 			player:SetAttribute("ActiveBossHealth", nearestBoss.health)
-			player:SetAttribute("ActiveBossMaxHealth", nearestBoss.spec.maxHealth)
+			player:SetAttribute("ActiveBossMaxHealth", enemyMaxHealth(nearestBoss))
 			player:SetAttribute("ActiveBossPhase", nearestBoss.phase)
 		else
 			player:SetAttribute("ActiveBossName", "")
@@ -803,6 +1354,7 @@ task.spawn(function()
 		createEnemyModel("FinalBoss_N5", zD.center, zD.name, idx)
 	end
 
+	syncEventBuffs()
 	ReplicatedStorage:SetAttribute("ActiveRPGEnemyCount", #activeEnemies)
 	print("[Dreamcore RPG] Spawnei", #activeEnemies, "inimigos/bosses articulados em Zonas A, B, C e 3 Arenas Zona D.")
 
@@ -819,8 +1371,14 @@ task.spawn(function()
 			clock += tickDt
 			local now = os.clock()
 			for _, e in ipairs(activeEnemies) do
-				stepEnemy(e, tickDt, now, clock)
+				local ok, err = pcall(stepEnemy, e, tickDt, now, clock)
+				if not ok then
+					warn("[Dreamcore RPG] IA falhou em", e.model.Name, err)
+					e.state = "Recover"
+					e.stateTimer = 0.5
+				end
 			end
+			stepProjectilesAndZones(tickDt, now)
 		end
 		if audioAcc >= 0.6 then
 			audioAcc = 0

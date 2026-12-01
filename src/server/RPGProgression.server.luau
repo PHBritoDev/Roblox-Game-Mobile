@@ -142,8 +142,8 @@ local function equipTungTungAppearance(player, character)
 			"Right",
 			"PlayerWoodClub",
 			1.02,
-			Vector3.new(0.18, -0.10, -0.95),
-			CFrame.Angles(math.rad(-18), math.rad(8), math.rad(-12))
+			Vector3.new(0.12, -0.12, -0.28),
+			CFrame.Angles(math.rad(-125), math.rad(10), math.rad(6))
 		)
 		if clubMesh then
 			clubMesh.Name = "TungTungWeapon3D"
@@ -164,7 +164,19 @@ local function equipTungTungAppearance(player, character)
 	applyPlayerStats(player, character)
 end
 
+-- Camera/controle: Shift e reservado para Correr (o Shift-Lock padrao fazia o personagem andar de lado).
+-- Zoom limitado conforme a escala real do mapa (arvores 34-50 studs, chefe ~15 studs):
+-- longe o bastante para ler a luta com o chefe, perto o bastante para nao revelar o mapa inteiro.
+local CAMERA_MIN_ZOOM = 8
+local CAMERA_MAX_ZOOM = 40
+game:GetService("StarterPlayer").EnableMouseLockOption = false
+game:GetService("StarterPlayer").CameraMinZoomDistance = CAMERA_MIN_ZOOM
+game:GetService("StarterPlayer").CameraMaxZoomDistance = CAMERA_MAX_ZOOM
+
 local function initPlayerData(player)
+	player.DevEnableMouseLock = false
+	player.CameraMinZoomDistance = CAMERA_MIN_ZOOM
+	player.CameraMaxZoomDistance = CAMERA_MAX_ZOOM
 	player:SetAttribute("Essence", 60)
 	player:SetAttribute("Upgrade_Damage", 0)
 	player:SetAttribute("Upgrade_Health", 0)

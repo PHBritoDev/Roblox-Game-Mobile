@@ -115,7 +115,9 @@ local function updateAurora(dt)
  clock+=dt
  local character=localPlayer.Character
  local root=character and character:FindFirstChild("HumanoidRootPart")
- local factor=nightVisibility()
+ -- Evento global Aurora Sakura: o servidor publica a intensidade (0..1) com transicao suave
+ local evt=math.clamp(tonumber(ReplicatedStorage:GetAttribute("AuroraEventIntensity")) or 0,0,1)
+ local factor=math.max(nightVisibility(),evt)
  if ReplicatedStorage:GetAttribute("ForestState")~="Ready" or not root or factor<0.02 then
   for _,band in bands do band.beam.Enabled=false end
   skyFillLight.Enabled=false
@@ -156,7 +158,7 @@ local function updateAurora(dt)
    ColorSequenceKeypoint.new(0.5,c1),
    ColorSequenceKeypoint.new(1,c0),
   })
-  local strength=(0.28+math.sin(clock*0.105+band.phase)*0.04)*factor
+  local strength=math.min(0.86,(0.28+math.sin(clock*0.105+band.phase)*0.04)*factor*(1+evt*1.7))
   local middle=1-strength
   band.beam.Transparency=NumberSequence.new({
    NumberSequenceKeypoint.new(0,1),
@@ -166,7 +168,7 @@ local function updateAurora(dt)
    NumberSequenceKeypoint.new(0.86,1-strength*0.42),
    NumberSequenceKeypoint.new(1,1)
   })
-  band.beam.Width0=28+i*6+math.sin(clock*0.15+band.phase)*5
+  band.beam.Width0=(28+i*6+math.sin(clock*0.15+band.phase)*5)*(1+evt*0.6)
   band.beam.Width1=24+i*5+math.cos(clock*0.14+band.phase)*5
   band.beam.Enabled=true
  end
@@ -174,7 +176,7 @@ local function updateAurora(dt)
  -- Contribuicao sutil de luz violeta/magenta em areas abertas sob o ceu
  skyFillAnchor.CFrame=CFrame.new(root.Position+Vector3.new(0,15,0))
  skyFillLight.Color=cBlend:Lerp(Color3.fromRGB(168,116,228),0.4)
- skyFillLight.Brightness=0.28*factor*openSkyFactor
+ skyFillLight.Brightness=(0.28+evt*0.55)*factor*openSkyFactor
  skyFillLight.Enabled=skyFillLight.Brightness>0.02
 end
 

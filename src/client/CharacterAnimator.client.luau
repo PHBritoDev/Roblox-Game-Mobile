@@ -184,7 +184,8 @@ local function applyMotors(motors, rec, dt, state, clock, speedNorm, comboStep, 
 	)
 
 	-- Transicoes rapidas em golpes/reacoes e suaves em locomocao/idle
-	local effectiveBlend = if state == "Strike" or state == "Special" or state == "HitReactLight" or state == "HitReactHeavy" then (blend * 1.75) else blend
+	local fastStates = { Strike = 1.75, Special = 1.75, HitReactLight = 1.75, HitReactHeavy = 1.75, Spin = 2.6, Flourish = 3.2, Waves = 2.2, TailStrike = 2.0, Thrown = 2.4, Stunned = 1.6 }
+	local effectiveBlend = blend * (fastStates[state] or 1)
 	local alpha = math.clamp(dt * effectiveBlend, 0, 1)
 	local targets = {
 		RootJoint = rT,
@@ -226,19 +227,42 @@ local function updateSpecialAttachments(model, motors, rec, state, clock, isVisi
 				att.segA.Transparency = 0
 				att.segB.Transparency = 0
 				local s = att.side
-				local sway = math.sin(clock * 3.2 + s * 0.8 + rec.seed) * 0.38
-				local coil = if state == "Windup" then 0.78 elseif state == "Strike" then -0.88 else 0
-				local whipYaw = if state == "Strike" then math.sin(rec.stateElapsed * 18) * 1.45 else sway
-				-- Costas do torso = +Z (antes era -Z quando o rig estava invertido!)
+				-- Cada cauda tem fase, frequencia e amplitude proprias (nao sao copias espelhadas)
+				local freq = if s == -1 then 2.6 else 3.4
+				local sway = math.sin(clock * freq + s * 1.3 + rec.seed) * (if s == -1 then 0.42 else 0.30)
+				local activeSide = tonumber(model:GetAttribute("TailSide")) or 1
+				local isActive = (activeSide == s) and (state == "TailWindup" or state == "TailStrike" or state == "Grabbing" or state == "Stunned")
+				local coil, reach, lift = 0, 0, 0
+				if isActive then
+					local a = math.clamp(rec.stateElapsed / (if state == "TailWindup" then 0.9 elseif state == "Stunned" then 1.4 else 0.42), 0, 1)
+					if state == "TailWindup" then
+						local ease = math.sin(a * math.pi * 0.5)
+						coil = 0.95 * ease
+						lift = 0.75 * ease + math.sin(clock * 30) * 0.05 * ease
+					elseif state == "TailStrike" then
+						local whip = math.sin(math.clamp(a / 0.5, 0, 1) * math.pi * 0.5)
+						local back = math.clamp((a - 0.5) / 0.5, 0, 1)
+						reach = 1.6 * whip * (1 - back * 0.7)
+						coil = -0.9 * whip + 0.4 * back
+					elseif state == "Grabbing" then
+						reach = 1.2
+						lift = 0.6 + math.sin(clock * 6) * 0.08
+					elseif state == "Stunned" then
+						coil = -0.2
+						lift = -0.5 * (1 - a)
+					end
+				end
+				local whipYaw = sway * (if isActive then 0.25 else 1) + reach * 1.15
 				local baseCF = torso.CFrame
 					* CFrame.new(s * 1.15, -1.65, 1.15)
-					* CFrame.Angles(math.rad(14) + coil * 0.35, (if s == -1 then math.pi else 0) + s * (math.rad(-26) + whipYaw), s * (0.18 + sway * 0.4))
-				att.segA.CFrame = baseCF * CFrame.new(2.5, 0.2, 1.3)
-				local tipCurl = math.sin(clock * 4.4 + s * 1.4) * 0.42 + (if state == "Strike" then 0.68 else 0)
+					* CFrame.Angles(math.rad(14) + coil * 0.45 - lift * 0.6, (if s == -1 then math.pi else 0) + s * (math.rad(-26) + whipYaw), s * (0.18 + sway * 0.4))
+				att.segA.CFrame = baseCF * CFrame.new(2.5, 0.2 + lift * 1.2, 1.3)
+				local tipCurl = math.sin(clock * (freq + 1.1) + s * 1.4) * 0.42 * (if isActive then 0.3 else 1) + coil * 0.8 - reach * 0.5
 				att.segB.CFrame = baseCF
-					* CFrame.new(5.2, 1.3, 2.4)
+					* CFrame.new(5.2, 1.3 + lift * 2.0, 2.4)
 					* CFrame.Angles(tipCurl * 0.4, s * (0.45 + tipCurl), -s * 0.35)
 					* CFrame.new(0.4, 1.8, 0.5)
+				att.segA.Color = if isActive and state == "TailWindup" then Color3.fromRGB(255, 170, 220) else Color3.new(1, 1, 1)
 			end
 		elseif att.kind == "Wings" then
 			if not isVisible then
@@ -247,9 +271,12 @@ local function updateSpecialAttachments(model, motors, rec, state, clock, isVisi
 			else
 				att.rightWing.Transparency = 0.05
 				att.leftWing.Transparency = 0.05
-				local flapSpeed = if phase == 2 or airH > 2 then 6.5 elseif state == "Strike" then 8.4 elseif state == "Windup" then 4.6 else 2.2
+				local wingColor = if model:GetAttribute("BossFury") == true then Color3.fromRGB(120, 18, 48) else Color3.fromRGB(255, 174, 232)
+				att.rightWing.Color = wingColor
+				att.leftWing.Color = wingColor
+				local flapSpeed = if state == "FuryTransform" then 11 elseif phase >= 2 or airH > 2 then 6.5 elseif state == "Strike" then 8.4 elseif state == "Windup" then 4.6 else 2.2
 				local flapAmp = if phase == 2 or airH > 2 then 0.58 elseif state == "Strike" then 0.70 else 0.25
-				local spread = if phase == 2 then 1.24 elseif state == "Windup" then 1.15 else 1.0
+				local spread = if state == "FuryTransform" or phase == 3 then 1.34 elseif phase == 2 then 1.24 elseif state == "Windup" then 1.15 else 1.0
 				local flap = math.sin(clock * flapSpeed + rec.seed) * flapAmp
 
 				-- Asas fixadas nas COSTAS (+Z) apontando para fora (+X / -X) e ligeiramente para tras (+Z)
@@ -363,9 +390,19 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 
 		local state = "Idle"
+		local grabbed = char:GetAttribute("GrabbedByEnemy") ~= nil
+		local thrown = char:GetAttribute("ClientThrown") == true
 		if hum.Health <= 0 then
 			state = "Defeated"
 			actionAlpha = math.clamp(rec.stateElapsed / 0.85, 0, 1)
+		elseif grabbed then
+			state = "Grabbed"
+		elseif thrown then
+			state = "Thrown"
+		elseif actionAttr == "Flourish" then
+			state = "Flourish"
+		elseif actionAttr == "Waves" then
+			state = "Waves"
 		elseif actionAttr == "Dash" then
 			state = "Dash"
 		elseif actionAttr == "Special" then
@@ -451,8 +488,11 @@ RunService.RenderStepped:Connect(function(dt)
 			local lookPitch = tonumber(model:GetAttribute("LookPitch")) or 0
 
 			local animState = "Idle"
+			local passthrough = { SpinWindup = true, Spin = true, Dizzy = true, Cast = true, TailWindup = true, TailStrike = true, Grabbing = true, Stunned = true, FuryTransform = true }
 			if rawState == "Defeated" then
 				animState = "Defeated"
+			elseif passthrough[rawState] then
+				animState = rawState
 			elseif rawState == "Windup" then
 				animState = "Windup"
 			elseif rawState == "Strike" then
@@ -483,6 +523,11 @@ RunService.RenderStepped:Connect(function(dt)
 			end
 
 			local dur = if animState == "Defeated" then 1.05
+				elseif animState == "SpinWindup" then 0.75
+				elseif animState == "Cast" then 0.7
+				elseif animState == "TailWindup" then (if rigKey == "FinalBoss_N5" then 1.0 else 0.9)
+				elseif animState == "FuryTransform" then 1.6
+				elseif animState == "Stunned" then 1.4
 				elseif animState == "Strike" then 0.36
 				elseif animState == "Windup" then 0.52
 				elseif animState == "Recover" then 0.45
@@ -491,6 +536,9 @@ RunService.RenderStepped:Connect(function(dt)
 				else 0.40
 			local actionAlpha = math.clamp(rec.stateElapsed / dur, 0, 1)
 
+			if animState == "TailWindup" or animState == "TailStrike" or animState == "Grabbing" then
+				comboStep = tonumber(model:GetAttribute("TailSide")) or 1
+			end
 			applyMotors(motors, rec, stepDt, animState, clock, moveNorm, comboStep, actionAlpha, 0, lookPitch)
 			updateSpecialAttachments(model, motors, rec, animState, clock, isVisible)
 		end

@@ -6,10 +6,11 @@ local ArchingWeepingData = require(script:WaitForChild("ArchingWeepingData"))
 local GroveHorizonData = require(script:WaitForChild("GroveHorizonData"))
 local PropsData = require(script:WaitForChild("PropsData"))
 local RpgData = require(script:WaitForChild("RpgData"))
+local V40AssetsData = require(script:WaitForChild("V40AssetsData"))
 local Textures = require(script:WaitForChild("Textures"))
 
 local MESH_CATALOG = {}
-for _, group in ipairs({ HeroData, ArchingWeepingData, GroveHorizonData, PropsData, RpgData }) do
+for _, group in ipairs({ HeroData, ArchingWeepingData, GroveHorizonData, PropsData, RpgData, V40AssetsData }) do
 	for name, spec in pairs(group) do
 		MESH_CATALOG[name] = spec
 	end

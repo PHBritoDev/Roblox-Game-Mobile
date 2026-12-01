@@ -13,6 +13,17 @@ local remotes = ReplicatedStorage:WaitForChild("RPGRemotes", 20)
 local CombatAction = remotes:WaitForChild("CombatAction")
 local QuestAction = remotes:WaitForChild("QuestAction")
 local UpgradeAction = remotes:WaitForChild("UpgradeAction")
+local CombatVFXEvent = remotes:WaitForChild("CombatVFXEvent")
+local ABILITY = CombatConfig.PLAYER_ABILITY
+
+-- CORRECAO do "andar de lado": Shift era ao mesmo tempo Correr e o atalho padrao do Shift-Lock do Roblox.
+-- Ao correr, o Shift-Lock travava o corpo na direcao da camera/mouse e o personagem andava de lado.
+-- O servidor desativa DevEnableMouseLock; aqui garantimos o mouse livre.
+pcall(function()
+	if UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then
+		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+	end
+end)
 
 local isSprinting = false
 local canDoubleJump = false
@@ -29,10 +40,18 @@ local dashActiveUntil = 0
 local lockedEnemyModel = nil
 local lockMarkerGui = nil
 local cameraShakeAmp = 0
+local wavesUntil = 0
+local wavesReadyAt = 0
+local flourishUntil = 0
+local lastFinisherNonce = 0
+local lastManualCameraInput = 0
+local grabHoldUntil = 0
+local grabEnemyModel = nil
+local thrownUntil = 0
 
 local function getDashCooldown()
 	local lvl = tonumber(localPlayer:GetAttribute("Upgrade_Dash")) or 0
-	return math.max(0.65, CombatConfig.PLAYER.DashCooldown - lvl * CombatConfig.UPGRADES.Dash.bonusPerLevel)
+	return math.max(CombatConfig.PLAYER.DashCooldownFloor, CombatConfig.PLAYER.DashCooldown - lvl * CombatConfig.UPGRADES.Dash.bonusPerLevel)
 end
 
 local function getBaseSpeed()
@@ -173,6 +192,17 @@ local function getCombatAimDir(root)
 	end
 	local near = findBestTarget(24)
 	if near then
+		-- So mira automaticamente em alvos a frente da camera (nunca vira de costas para o alvo visivel)
+		local cam = Workspace.CurrentCamera
+		local nRoot = near:FindFirstChild("HumanoidRootPart")
+		local rel = nRoot.Position - root.Position
+		local relFlat = Vector3.new(rel.X, 0, rel.Z)
+		local camFlat = if cam then Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z) else Vector3.zero
+		if relFlat.Magnitude > 7 and camFlat.Magnitude > 0.1 and relFlat.Unit:Dot(camFlat.Unit) < -0.15 then
+			near = nil
+		end
+	end
+	if near then
 		local tRoot = near:FindFirstChild("HumanoidRootPart")
 		local d = tRoot.Position - root.Position
 		local flat = Vector3.new(d.X, 0, d.Z)
@@ -198,7 +228,7 @@ local function triggerDash()
 	local char = localPlayer.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart")
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if not root or not hum or hum.Health <= 0 then
+	if not root or not hum or hum.Health <= 0 or now < grabHoldUntil then
 		return
 	end
 	lastDashAt = now
@@ -269,6 +299,26 @@ local function triggerSpecial()
 	applyDirectionalImpulse(root, aimDir, 30, 0.14)
 	cameraShakeAmp = math.max(cameraShakeAmp, 0.72)
 	CombatAction:FireServer("Special", aimDir)
+end
+
+-- Ressonancia Tung: habilidade inicial de todos os jogadores (tres ondas de energia ambar)
+local function triggerWaves()
+	local now = os.clock()
+	if now < wavesReadyAt or now < grabHoldUntil then
+		return
+	end
+	local char = localPlayer.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not root or not hum or hum.Health <= 0 then
+		return
+	end
+	wavesReadyAt = now + ABILITY.Cooldown
+	wavesUntil = now + 0.9
+	local aimDir = getCombatAimDir(root)
+	root.CFrame = CFrame.lookAt(root.Position, root.Position + aimDir)
+	cameraShakeAmp = math.max(cameraShakeAmp, 0.35)
+	CombatAction:FireServer("TungWaves", aimDir)
 end
 
 local function triggerDoubleJump()
@@ -411,6 +461,17 @@ local runBtn = actionBtn("RunBtn", "CORRER\n[Shift]", UDim2.fromOffset(56, 56), 
 	isSprinting = not isSprinting
 end)
 local lockBtn = actionBtn("LockBtn", "FOCO\n[Tab]", UDim2.fromOffset(56, 56), UDim2.fromOffset(10, 106), Color3.fromRGB(132, 68, 152), toggleLockOn)
+local wavesBtn = actionBtn("WavesBtn", "ONDAS\n[R]", UDim2.fromOffset(60, 60), UDim2.fromOffset(10, 32), Color3.fromRGB(196, 126, 44), triggerWaves)
+local wavesCdLbl = Instance.new("TextLabel")
+wavesCdLbl.Name = "Cooldown"
+wavesCdLbl.Size = UDim2.fromScale(1, 1)
+wavesCdLbl.BackgroundTransparency = 1
+wavesCdLbl.Font = Enum.Font.GothamBold
+wavesCdLbl.TextSize = 20
+wavesCdLbl.TextColor3 = Color3.fromRGB(255, 240, 210)
+wavesCdLbl.TextStrokeTransparency = 0.3
+wavesCdLbl.Text = ""
+wavesCdLbl.Parent = wavesBtn
 
 -- Painel da Casa de Melhorias
 local upgradeModal = roundedFrame("UpgradeModal", UDim2.fromOffset(360, 315), UDim2.new(0.5, -180, 0.5, -158), Color3.fromRGB(24, 16, 36), 0.08, gui)
@@ -587,8 +648,19 @@ UserInputService.InputBegan:Connect(function(input, processed)
 		triggerAttack()
 	elseif input.KeyCode == Enum.KeyCode.E then
 		triggerSpecial()
+	elseif input.KeyCode == Enum.KeyCode.R then
+		triggerWaves()
 	elseif input.KeyCode == Enum.KeyCode.Tab or input.UserInputType == Enum.UserInputType.MouseButton3 then
 		toggleLockOn()
+	end
+end)
+
+-- Registra controle manual da camera para a assistencia de enquadramento nunca brigar com o jogador
+UserInputService.InputChanged:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseMovement and UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
+		lastManualCameraInput = os.clock()
+	elseif input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseWheel or input.KeyCode == Enum.KeyCode.Thumbstick2 then
+		lastManualCameraInput = os.clock()
 	end
 end)
 
@@ -604,7 +676,49 @@ UserInputService.JumpRequest:Connect(function()
 	end
 end)
 
+CombatVFXEvent.OnClientEvent:Connect(function(kind, pos, color, arg1, arg2)
+	local char = localPlayer.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not root or not hum then
+		return
+	end
+	if kind == "GrabHold" then
+		grabHoldUntil = os.clock() + (tonumber(arg1) or 0.8) + 0.6
+		grabEnemyModel = if typeof(arg2) == "Instance" then arg2 else nil
+		hum.PlatformStand = true
+	elseif kind == "GrabThrow" then
+		grabHoldUntil = 0
+		grabEnemyModel = nil
+		local speed = tonumber(arg1) or 80
+		local v = if typeof(arg2) == "Vector3" then arg2 else Vector3.new(0, 30, 0)
+		local dir = Vector3.new(v.X, 0, v.Z)
+		dir = if dir.Magnitude > 0.05 then dir.Unit else Vector3.new(0, 0, -1)
+		hum.PlatformStand = true
+		thrownUntil = os.clock() + 0.75
+		char:SetAttribute("ClientThrown", true)
+		root.AssemblyLinearVelocity = dir * speed + Vector3.new(0, v.Y, 0)
+	elseif kind == "GrabRelease" then
+		grabHoldUntil = 0
+		grabEnemyModel = nil
+		hum.PlatformStand = false
+	end
+end)
+
 local function bindCharacter(character)
+	grabHoldUntil = 0
+	thrownUntil = 0
+	lastFinisherNonce = tonumber(character:GetAttribute("FinisherNonce")) or 0
+	character:GetAttributeChangedSignal("FinisherNonce"):Connect(function()
+		local n = tonumber(character:GetAttribute("FinisherNonce")) or 0
+		if n ~= lastFinisherNonce then
+			lastFinisherNonce = n
+			flourishUntil = os.clock() + 0.78
+			swingAnimTimer = 0
+			swingComboIdx = 0
+			cameraShakeAmp = math.max(cameraShakeAmp, 0.55)
+		end
+	end)
 	local hum = character:WaitForChild("Humanoid", 8)
 	if not hum then
 		return
@@ -653,13 +767,45 @@ RunService.RenderStepped:Connect(function(dt)
 	local walkSpd, runSpd = getBaseSpeed()
 	local moving = hum.MoveDirection.Magnitude > 0.1
 	local targetSpd = if isSprinting and moving then runSpd else walkSpd
+	if now < wavesUntil or now < flourishUntil then
+		targetSpd *= 0.35
+	end
 	hum.WalkSpeed += (targetSpd - hum.WalkSpeed) * math.clamp(stepDt * 8, 0, 1)
 	runBtn.BackgroundColor3 = if isSprinting then Color3.fromRGB(118, 214, 210) else Color3.fromRGB(64, 118, 132)
 
 	-- Atualiza estado de animacao para o CharacterAnimator.client.luau
 	char:SetAttribute("ClientIsSprinting", isSprinting)
 	local trailOn = false
-	if now < dashActiveUntil then
+	-- Preso: acompanha a cauda/garra do inimigo ate o arremesso
+	if now < grabHoldUntil then
+		local eRoot = grabEnemyModel and grabEnemyModel:FindFirstChild("HumanoidRootPart")
+		if eRoot then
+			local side = tonumber(grabEnemyModel:GetAttribute("TailSide")) or 1
+			local isTail = grabEnemyModel:GetAttribute("HasTail") == true
+			local offset = if isTail then CFrame.new(side * 4.5, 4.0, -6.5) else CFrame.new(1.5, 3.0, -7.0)
+			local holdPos = (eRoot.CFrame * offset).Position
+			root.CFrame = CFrame.lookAt(holdPos, Vector3.new(eRoot.Position.X, holdPos.Y, eRoot.Position.Z))
+			root.AssemblyLinearVelocity = Vector3.zero
+		end
+	elseif hum.PlatformStand and now >= thrownUntil and grabEnemyModel == nil then
+		hum.PlatformStand = false
+		hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+	end
+	if char:GetAttribute("ClientThrown") == true and now >= thrownUntil then
+		char:SetAttribute("ClientThrown", nil)
+	end
+	local wavesLeft = wavesReadyAt - now
+	wavesCdLbl.Text = if wavesLeft > 0 then tostring(math.ceil(wavesLeft)) else ""
+	wavesBtn.BackgroundColor3 = if wavesLeft > 0 then Color3.fromRGB(92, 70, 52) else Color3.fromRGB(196, 126, 44)
+	if now < flourishUntil then
+		char:SetAttribute("ClientAnimState", "Flourish")
+		char:SetAttribute("ClientAnimAlpha", 1 - (flourishUntil - now) / 0.78)
+		trailOn = true
+	elseif now < wavesUntil then
+		char:SetAttribute("ClientAnimState", "Waves")
+		char:SetAttribute("ClientAnimAlpha", 1 - (wavesUntil - now) / 0.9)
+		trailOn = true
+	elseif now < dashActiveUntil then
 		char:SetAttribute("ClientAnimState", "Dash")
 		char:SetAttribute("ClientAnimAlpha", 0.5)
 		trailOn = true
@@ -695,35 +841,48 @@ RunService.RenderStepped:Connect(function(dt)
 		local targetFov = if now < dashActiveUntil then 84 elseif isSprinting and moving then 76 elseif lockedEnemyModel then 73 else 70
 		cam.FieldOfView += (targetFov - cam.FieldOfView) * math.clamp(stepDt * 7, 0, 1)
 
-		-- Camera RPG suave com foco opcional (sem sequestrar controle manual e sem virar de repente!)
-		if lockedEnemyModel and cam.CameraType == Enum.CameraType.Custom then
-			local tRoot = lockedEnemyModel:FindFirstChild("HumanoidRootPart")
-			if tRoot then
-				char:SetAttribute("FocusTargetPos", tRoot.Position)
-				local toTarget = tRoot.Position - root.Position
-				local flat = Vector3.new(toTarget.X, 0, toTarget.Z)
-				if flat.Magnitude > 2.0 then
-					local flatDir = flat.Unit
-					local rightVec = flatDir:Cross(Vector3.new(0, 1, 0)).Unit
-					-- Enquadra jogador + alvo com leve deslocamento sobre o ombro e ajuste para combate aereo
-					local midLook = root.Position:Lerp(tRoot.Position, 0.56) + Vector3.new(0, 2.2, 0)
-					local desiredCamPos = root.Position - flatDir * 15.5 + rightVec * 2.8 + Vector3.new(0, 6.2 + math.clamp(toTarget.Y * 0.15, -1.5, 4.5), 0)
-
-					-- Anti-clipping contra terreno e arvores
-					local worldFolder = Workspace:FindFirstChild("DreamcoreGenerated")
-					camClipParams.FilterDescendantsInstances = if worldFolder then { Workspace.Terrain, worldFolder } else { Workspace.Terrain }
-					local rayOrigin = root.Position + Vector3.new(0, 3.0, 0)
-					local rayHit = Workspace:Raycast(rayOrigin, desiredCamPos - rayOrigin, camClipParams)
-					if rayHit then
-						desiredCamPos = rayHit.Position - (desiredCamPos - rayOrigin).Unit * 1.4
+		-- Camera cinematografica com ASSISTENCIA de enquadramento (nunca 100% travada):
+		-- gira suavemente o yaw para enquadrar jogador + alvo apenas quando o jogador nao esta girando a camera.
+		local assistTarget = nil
+		if lockedEnemyModel and isEnemyAlive(lockedEnemyModel) then
+			assistTarget = lockedEnemyModel
+		else
+			local bossName = tostring(localPlayer:GetAttribute("ActiveBossName") or "")
+			if bossName ~= "" then
+				local enemiesFolder = Workspace:FindFirstChild("DreamcoreRPGEnemies")
+				local best, bestD = nil, 130
+				if enemiesFolder then
+					for _, m in ipairs(enemiesFolder:GetChildren()) do
+						if m.Name == bossName and isEnemyAlive(m) then
+							local d = (m.HumanoidRootPart.Position - root.Position).Magnitude
+							if d < bestD then best, bestD = m, d end
+						end
 					end
-
-					local desiredCF = CFrame.lookAt(desiredCamPos, midLook)
-					cam.CFrame = cam.CFrame:Lerp(desiredCF, math.clamp(stepDt * 5.8, 0, 1))
 				end
+				assistTarget = best
 			end
+		end
+		local tRoot = assistTarget and assistTarget:FindFirstChild("HumanoidRootPart")
+		if tRoot then
+			char:SetAttribute("FocusTargetPos", tRoot.Position)
 		else
 			char:SetAttribute("FocusTargetPos", nil)
+		end
+		if tRoot and cam.CameraType == Enum.CameraType.Custom and now - lastManualCameraInput > 0.75 and now >= grabHoldUntil then
+			local focus = root.Position + Vector3.new(0, 2.5, 0)
+			local mid = root.Position:Lerp(tRoot.Position, if assistTarget == lockedEnemyModel then 0.55 else 0.4)
+			local toMid = Vector3.new(mid.X - cam.CFrame.Position.X, 0, mid.Z - cam.CFrame.Position.Z)
+			local look = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
+			if toMid.Magnitude > 2 and look.Magnitude > 0.1 then
+				local lu, mu = look.Unit, toMid.Unit
+				local yawErr = math.atan2(lu:Cross(mu).Y, lu:Dot(mu))
+				local deadZone = math.rad(if assistTarget == lockedEnemyModel then 6 else 22)
+				if math.abs(yawErr) > deadZone then
+					local rate = if assistTarget == lockedEnemyModel then 3.0 else 1.1
+					local stepYaw = math.min((math.abs(yawErr) - deadZone) * rate * stepDt, math.abs(yawErr)) * math.sign(yawErr)
+					cam.CFrame = CFrame.new(focus) * CFrame.Angles(0, stepYaw, 0) * CFrame.new(-focus) * cam.CFrame
+				end
+			end
 		end
 
 		-- Micro-tremor limpo de impacto em golpes pesados / especiais

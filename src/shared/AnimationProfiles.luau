@@ -36,15 +36,15 @@ AnimationProfiles.PROFILES = {
 		walkFreq = 7.4,
 		runFreq = 10.6,
 		sprintFreq = 13.4,
-		legSwingWalk = 0.62,
-		legSwingRun = 0.94,
-		legSwingSprint = 1.18,
-		armSwingWalk = 0.52,
-		armSwingRun = 0.84,
-		armSwingSprint = 1.06,
-		runLean = 0.22,
-		sprintLean = 0.34,
-		turnBank = 0.26,
+		legSwingWalk = 0.42,
+		legSwingRun = 0.62,
+		legSwingSprint = 0.78,
+		armSwingWalk = 0.38,
+		armSwingRun = 0.56,
+		armSwingSprint = 0.68,
+		runLean = 0.16,
+		sprintLean = 0.26,
+		turnBank = 0.09,
 		jumpTuck = 0.62,
 		dashLean = 0.50,
 		blendRate = 16,
@@ -164,7 +164,8 @@ function AnimationProfiles.evaluatePose(profileKey, state, clock, phaseSeed, mov
 	local t = clock + (phaseSeed or 0)
 	local sNorm = math.clamp(moveSpeedNorm or 0, 0, 1)
 	local a = math.clamp(actionAlpha or 0, 0, 1)
-	local bank = math.clamp(-(turnRate or 0) * p.turnBank, -0.28, 0.28)
+	-- Inclinacao em curva sutil (antes chegava a 16 graus e parecia o personagem andando torto)
+	local bank = math.clamp(-(turnRate or 0) * p.turnBank, -0.11, 0.11)
 
 	local rootT = CFrame.identity
 	local neckT = CFrame.identity
@@ -189,10 +190,11 @@ function AnimationProfiles.evaluatePose(profileKey, state, clock, phaseSeed, mov
 		local stride = math.sin(t * freq)
 		local lift = math.abs(math.cos(t * freq))
 		local forwardLean = -leanAmp * math.max(0.45, sNorm) -- NEGATIVO = inclina tronco para frente (-Z)!
-		local bobY = lift * (if isSprint then 0.34 elseif isRun then 0.26 else 0.14) * math.max(0.45, sNorm)
+		-- Keep the pelvis close to its planted height; large vertical bob made both feet visibly skate above slopes.
+		local bobY = lift * (if isSprint then 0.10 elseif isRun then 0.07 else 0.035) * math.max(0.35, sNorm)
 		local flankRoll = if isFlank then math.sin(t * freq * 0.5) * 0.14 else 0
 
-		rootT = CFrame.new(0, bobY, 0) * CFrame.Angles(forwardLean, stride * 0.14, bank + flankRoll)
+		rootT = CFrame.new(0, bobY, 0) * CFrame.Angles(forwardLean, stride * 0.06, bank + flankRoll)
 		neckT = CFrame.Angles(-forwardLean * 0.65 + headP, headY - stride * 0.08, -bank * 0.45)
 
 		-- Pernas em passo alternado real (+rx = perna vai para frente -Z, -rx = perna vai para tras +Z)
@@ -202,8 +204,9 @@ function AnimationProfiles.evaluatePose(profileKey, state, clock, phaseSeed, mov
 		-- Bracos em contra-balanco natural (braco direito empunha arma pronto para agir)
 		local armForwardBias = if isSprint then 0.28 elseif isRun then 0.18 else 0.08
 		lArmT = CFrame.Angles(-stride * armAmp + armForwardBias, 0, math.rad(-10))
-		rArmT = CFrame.Angles(stride * armAmp * 0.65 + armForwardBias + 0.18, 0, math.rad(12))
-		wpnRT = CFrame.Angles(math.rad(-12 + stride * 12), 0, 0)
+		-- Keep the weapon arm in a compact guard while the free arm counter-swings.
+		rArmT = CFrame.Angles(0.30 + (isSprint and 0.08 or 0), math.rad(-4), math.rad(10))
+		wpnRT = CFrame.identity
 		wpnLT = CFrame.Angles(math.rad(-10 - stride * 12), 0, 0)
 
 	elseif state == "Jump" then
@@ -214,7 +217,7 @@ function AnimationProfiles.evaluatePose(profileKey, state, clock, phaseSeed, mov
 		rLegT = CFrame.Angles(-p.jumpTuck * 0.55, 0, math.rad(6)) -- perna direita estendida atras (+Z)
 		lArmT = CFrame.Angles(math.rad(115), 0, math.rad(-24))    -- bracos sobem a frente/cima
 		rArmT = CFrame.Angles(math.rad(92), 0, math.rad(22))
-		wpnRT = CFrame.Angles(math.rad(-25), 0, 0)
+		wpnRT = CFrame.Angles(math.rad(-8), 0, math.rad(-4))
 
 	elseif state == "Fall" then
 		local flutter = math.sin(t * 9.5) * 0.10
@@ -243,7 +246,7 @@ function AnimationProfiles.evaluatePose(profileKey, state, clock, phaseSeed, mov
 		rLegT = CFrame.Angles(-0.92, 0, math.rad(8))
 		lArmT = CFrame.Angles(-0.95, 0, math.rad(-22))
 		rArmT = CFrame.Angles(-0.68, 0, math.rad(24))
-		wpnRT = CFrame.Angles(math.rad(-42), 0, math.rad(18))
+		wpnRT = CFrame.Angles(math.rad(-16), 0, math.rad(12))
 
 	elseif state == "DashRecover" then
 		-- Desaceleracao/frenagem apos dash antes de voltar ao movimento
@@ -403,13 +406,161 @@ function AnimationProfiles.evaluatePose(profileKey, state, clock, phaseSeed, mov
 		lLegT = CFrame.Angles(math.rad(18 * ease), 0, math.rad(-18 * ease))
 		rLegT = CFrame.Angles(math.rad(12 * ease), 0, math.rad(22 * ease))
 
+	elseif state == "SpinWindup" then
+		-- N.2 Ciclone: agacha, recolhe o bastao florido atras do corpo e gira o tronco no sentido oposto (antecipacao)
+		local coil = math.sin(math.clamp(a, 0, 1) * math.pi * 0.5)
+		local tremble = math.sin(t * 38) * 0.03 * coil
+		rootT = CFrame.new(0, -0.45 * coil, 0.10 * coil) * CFrame.Angles(0.16 * coil, math.rad(-70 * coil) + tremble, 0)
+		neckT = CFrame.Angles(-0.10 * coil + headP, math.rad(58 * coil), 0)
+		rArmT = CFrame.Angles(math.rad(70 * coil), math.rad(-40 * coil), math.rad(86 * coil))
+		lArmT = CFrame.Angles(math.rad(40 * coil), 0, math.rad(-70 * coil))
+		lLegT = CFrame.Angles(0.45 * coil, 0, math.rad(-16 * coil))
+		rLegT = CFrame.Angles(-0.30 * coil, 0, math.rad(16 * coil))
+		wpnRT = CFrame.Angles(math.rad(-30 * coil), 0, math.rad(-20 * coil))
+
+	elseif state == "Spin" then
+		-- Giro continuo com bracos abertos, cabeca atrasada (forca centrifuga) e passinhos para manter equilibrio
+		local spin = t * 15.5
+		local hop = math.abs(math.sin(t * 15.5)) * 0.16
+		local wobble = math.sin(t * 7.75) * 0.10
+		rootT = CFrame.new(0, -0.15 + hop, 0) * CFrame.Angles(-0.10 + wobble * 0.4, spin, wobble)
+		neckT = CFrame.Angles(0.10 + headP, math.rad(-38), -wobble * 1.4)
+		rArmT = CFrame.Angles(math.rad(10), math.rad(-8), math.rad(96 + math.sin(t * 31) * 6))
+		lArmT = CFrame.Angles(math.rad(10), math.rad(8), math.rad(-92 - math.sin(t * 31) * 6))
+		lLegT = CFrame.Angles(math.sin(t * 31) * 0.35, 0, math.rad(-14))
+		rLegT = CFrame.Angles(-math.sin(t * 31) * 0.35, 0, math.rad(14))
+		wpnRT = CFrame.Angles(math.rad(-80), 0, 0)
+
+	elseif state == "Dizzy" then
+		-- Recuperacao tonta apos o ciclone: cabeca em circulos, bracos soltos (janela de punicao legivel)
+		local sway = math.sin(t * 5.2)
+		local sway2 = math.cos(t * 5.2)
+		rootT = CFrame.new(sway * 0.12, -0.18, 0) * CFrame.Angles(0.12 + sway2 * 0.06, sway * 0.18, sway * 0.16)
+		neckT = CFrame.Angles(-0.2 + sway2 * 0.22, sway * 0.4, sway * 0.3)
+		rArmT = CFrame.Angles(math.rad(-6), 0, math.rad(22 + sway * 10))
+		lArmT = CFrame.Angles(math.rad(-6), 0, math.rad(-22 + sway * 10))
+		lLegT = CFrame.Angles(0.12 + sway * 0.1, 0, math.rad(-8))
+		rLegT = CFrame.Angles(-0.12 - sway * 0.1, 0, math.rad(8))
+
+	elseif state == "Cast" then
+		-- N.3 Esfera de Petalas: reune energia acima da cabeca e arremessa com o corpo inteiro
+		local gather = math.clamp(a / 0.72, 0, 1)
+		local throw = math.clamp((a - 0.72) / 0.28, 0, 1)
+		rootT = CFrame.new(0, 0.10 * gather - 0.25 * throw, 0.25 * gather - 0.55 * throw) * CFrame.Angles(0.22 * gather - 0.42 * throw, math.rad(-18 * gather + 14 * throw), 0)
+		neckT = CFrame.Angles(0.28 * gather - 0.2 * throw + headP, headY, 0)
+		rArmT = CFrame.Angles(math.rad(165 * gather - 120 * throw), math.rad(-10), math.rad(20 - 14 * throw))
+		lArmT = CFrame.Angles(math.rad(150 * gather - 110 * throw), math.rad(10), math.rad(-20 + 14 * throw))
+		lLegT = CFrame.Angles(-0.25 * gather + 0.5 * throw, 0, math.rad(-8))
+		rLegT = CFrame.Angles(0.30 * gather - 0.45 * throw, 0, math.rad(8))
+		wpnRT = CFrame.Angles(math.rad(-20 * gather), 0, 0)
+
+	elseif state == "TailWindup" or state == "TailStrike" or state == "Grabbing" then
+		-- Corpo acompanha a cauda: abaixa o centro de gravidade e gira o quadril para o lado da cauda ativa
+		local coil = if state == "TailWindup" then math.sin(math.clamp(a, 0, 1) * math.pi * 0.5) else 1 - a * 0.6
+		local side = comboStep or 1
+		rootT = CFrame.new(0, -0.38 * coil, 0.2 * coil) * CFrame.Angles(0.18 * coil, math.rad(-24 * side * coil), math.rad(6 * side * coil))
+		neckT = CFrame.Angles(0.12 * coil + headP, math.rad(18 * side * coil) + headY, 0)
+		if profileKey == "FinalBoss_N5" then
+			-- Agarrao do chefe: braco livre estende a garra para frente
+			lArmT = CFrame.Angles(math.rad(95 * coil), math.rad(18 * coil), math.rad(-14 * coil))
+			rArmT = CFrame.Angles(math.rad(40 * coil), 0, math.rad(30 * coil))
+		else
+			lArmT = CFrame.Angles(math.rad(55 * coil), 0, math.rad(-60 * coil))
+			rArmT = CFrame.Angles(math.rad(55 * coil), 0, math.rad(60 * coil))
+		end
+		lLegT = CFrame.Angles(0.40 * coil, 0, math.rad(-14))
+		rLegT = CFrame.Angles(-0.35 * coil, 0, math.rad(14))
+
+	elseif state == "Stunned" then
+		-- Interrompido: recua desequilibrado, cabeca baixa
+		local snap = math.sin(math.clamp(a * 2, 0, 1) * math.pi * 0.5)
+		local shake = math.sin(t * 24) * 0.04
+		rootT = CFrame.new(0, -0.4 * snap, 0.5 * snap) * CFrame.Angles(0.35 * snap + shake, 0, shake)
+		neckT = CFrame.Angles(-0.35 * snap, shake * 3, 0)
+		lArmT = CFrame.Angles(math.rad(-10), 0, math.rad(-30 * snap))
+		rArmT = CFrame.Angles(math.rad(-10), 0, math.rad(30 * snap))
+		lLegT = CFrame.Angles(0.3 * snap, 0, math.rad(-10))
+		rLegT = CFrame.Angles(-0.2 * snap, 0, math.rad(10))
+
+	elseif state == "FuryTransform" then
+		-- Transformacao da Furia: curva-se (antecipacao), depois arqueia para tras com bracos abertos (apice)
+		local crouch = math.clamp(a / 0.45, 0, 1)
+		local roar = math.clamp((a - 0.45) / 0.35, 0, 1)
+		local tremor = math.sin(t * 46) * 0.035 * roar
+		rootT = CFrame.new(0, -0.6 * crouch + 0.7 * roar, 0) * CFrame.Angles(-0.45 * crouch + 0.85 * roar + tremor, tremor, tremor)
+		neckT = CFrame.Angles(-0.3 * crouch + 0.55 * roar, 0, 0)
+		lArmT = CFrame.Angles(math.rad(-20 * crouch + 60 * roar), 0, math.rad(-20 - 80 * roar))
+		rArmT = CFrame.Angles(math.rad(-20 * crouch + 60 * roar), 0, math.rad(20 + 80 * roar))
+		lLegT = CFrame.Angles(0.35 * crouch - 0.2 * roar, 0, math.rad(-12 - 6 * roar))
+		rLegT = CFrame.Angles(-0.25 * crouch + 0.2 * roar, 0, math.rad(12 + 6 * roar))
+
+	elseif state == "Waves" then
+		-- Ressonancia Tung: tres batidas ritmicas do bastao (direita, esquerda, golpe descendente) — cada onda nasce no impacto
+		local beat = math.clamp(a * 3, 0, 2.999)
+		local idx = math.floor(beat) + 1
+		local f = beat - math.floor(beat)
+		local snap = math.sin(math.clamp(f / 0.45, 0, 1) * math.pi * 0.5)
+		local settle = math.clamp((f - 0.45) / 0.55, 0, 1)
+		local sideSign = if idx == 2 then -1 else 1
+		if idx < 3 then
+			rootT = CFrame.new(0, -0.15 * snap, -0.35 * snap) * CFrame.Angles(-0.2 * snap, math.rad(sideSign * (-40 + 80 * snap)), 0)
+			neckT = CFrame.Angles(0.1 * snap + headP, math.rad(-sideSign * 20 * snap) + headY, 0)
+			rArmT = CFrame.Angles(math.rad(130 - 150 * snap + 20 * settle), math.rad(sideSign * (-50 + 100 * snap)), math.rad(30))
+			lArmT = CFrame.Angles(math.rad(-30 * snap), 0, math.rad(-30))
+		else
+			local lift = 1 - snap
+			rootT = CFrame.new(0, 0.5 * lift - 0.45 * snap, -0.5 * snap) * CFrame.Angles(0.2 * lift - 0.5 * snap, 0, 0)
+			neckT = CFrame.Angles(-0.15 * lift + 0.35 * snap + headP, headY, 0)
+			rArmT = CFrame.Angles(math.rad(170 - 210 * snap), 0, math.rad(10))
+			lArmT = CFrame.Angles(math.rad(160 - 195 * snap), 0, math.rad(-10))
+		end
+		lLegT = CFrame.Angles(0.45 * snap, 0, math.rad(-8))
+		rLegT = CFrame.Angles(-0.4 * snap, 0, math.rad(8))
+		wpnRT = CFrame.Angles(math.rad(40 * snap), 0, 0)
+
+	elseif state == "Flourish" then
+		-- Finalizacao acrobatica: impulso, mortal para tras em espiral e pouso com batida no chao
+		local launch = math.clamp(a / 0.18, 0, 1)
+		local flip = math.clamp((a - 0.12) / 0.55, 0, 1)
+		local land = math.clamp((a - 0.67) / 0.33, 0, 1)
+		local ease = flip * flip * (3 - 2 * flip)
+		local liftY = math.sin(flip * math.pi) * 2.6
+		rootT = CFrame.new(0, liftY - 0.5 * math.sin(land * math.pi), 0) * CFrame.Angles(-ease * math.pi * 2 + (-0.25 * launch) * (1 - flip), ease * math.pi * 0.5, 0)
+		neckT = CFrame.Angles(0.2 * flip * (1 - flip) * 4 + headP, 0, 0)
+		local tuck = math.sin(flip * math.pi)
+		lLegT = CFrame.Angles(1.3 * tuck, 0, math.rad(-10))
+		rLegT = CFrame.Angles(1.1 * tuck - 0.3 * land, 0, math.rad(10))
+		lArmT = CFrame.Angles(math.rad(60 * tuck - 30 * land), 0, math.rad(-40 * tuck))
+		rArmT = CFrame.Angles(math.rad(150 * (1 - land) * tuck + 160 * land - 200 * land * land), 0, math.rad(30 * tuck))
+		wpnRT = CFrame.Angles(math.rad(50 * land), 0, 0)
+
+	elseif state == "Grabbed" then
+		-- Preso pela cauda/garra: pernas balancando, bracos tentando se soltar
+		local kick = math.sin(t * 12)
+		rootT = CFrame.new(0, 0, 0) * CFrame.Angles(0.15, kick * 0.08, kick * 0.06)
+		neckT = CFrame.Angles(-0.25, kick * 0.2, 0)
+		lLegT = CFrame.Angles(kick * 0.6, 0, math.rad(-12))
+		rLegT = CFrame.Angles(-kick * 0.6, 0, math.rad(12))
+		lArmT = CFrame.Angles(math.rad(140 + kick * 20), 0, math.rad(-20))
+		rArmT = CFrame.Angles(math.rad(140 - kick * 20), 0, math.rad(20))
+
+	elseif state == "Thrown" then
+		-- Arremessado: rodopio corporal (o personagem continua controlavel apos a recuperacao)
+		local tumble = t * 9
+		rootT = CFrame.Angles(tumble, 0, math.sin(tumble) * 0.3)
+		neckT = CFrame.Angles(-0.3, 0, 0)
+		lLegT = CFrame.Angles(0.6, 0, math.rad(-25))
+		rLegT = CFrame.Angles(-0.4, 0, math.rad(25))
+		lArmT = CFrame.Angles(math.rad(100), 0, math.rad(-60))
+		rArmT = CFrame.Angles(math.rad(100), 0, math.rad(60))
+
 	elseif state == "CombatIdle" or state == "Observe" then
 		-- Postura alerta de combate/observacao: respiracao mais ativa, arma pronta, peso na frente
 		local breathe = math.sin(t * p.idleSpeed * 1.35)
 		local shift = math.sin(t * p.idleSpeed * 0.65)
 		rootT = CFrame.new(shift * 0.08, -0.10 + breathe * p.idleBob * 1.2, 0)
-			* CFrame.Angles(-0.08 + breathe * 0.03, math.rad(16) + shift * 0.05, shift * 0.03)
-		neckT = CFrame.Angles(0.06 + headP + breathe * 0.04, math.rad(-14) + headY, 0)
+			* CFrame.Angles(-0.08 + breathe * 0.03, math.rad(7) + shift * 0.04, shift * 0.02)
+		neckT = CFrame.Angles(0.06 + headP + breathe * 0.04, math.rad(-6) + headY, 0)
 		lLegT = CFrame.Angles(0.22, 0, math.rad(-6))
 		rLegT = CFrame.Angles(-0.22, 0, math.rad(6))
 		lArmT = CFrame.Angles(math.rad(34) + breathe * 0.08, 0, math.rad(-18))
@@ -428,7 +579,7 @@ function AnimationProfiles.evaluatePose(profileKey, state, clock, phaseSeed, mov
 			* CFrame.Angles(-breathe * 0.035, shift * 0.055 + postureWave * 0.08, shift * 0.03)
 		neckT = CFrame.Angles(breathe * 0.05 + headNod + headP, headScan + headY - postureWave * 0.10, shift * 0.04)
 		lArmT = CFrame.Angles(breathe * 0.08 + 0.05, 0, math.rad(-8) - breathe * 0.04)
-		rArmT = CFrame.Angles(-breathe * 0.08 + 0.10 + postureWave * 0.14, 0, math.rad(9) + breathe * 0.04)
+		rArmT = CFrame.Angles(math.rad(24) - breathe * 0.08 + postureWave * 0.08, math.rad(-6), math.rad(12) + breathe * 0.04)
 		lLegT = CFrame.Angles(shift * 0.04, 0, math.rad(-2))
 		rLegT = CFrame.Angles(-shift * 0.04, 0, math.rad(2))
 		wpnRT = CFrame.Angles(breathe * 0.05 + postureWave * 0.12, 0, 0)

@@ -59,12 +59,48 @@ local function ensureTemplates()
 	if blenderPropTemplates.GlowBloom then loaded += 1 end
 	if blenderPropTemplates.SpawnPlaza3D then loaded += 1 end
 	if blenderPropTemplates.GroundPetalCarpet3D then loaded += 1 end
+	-- V40: tapete denso de petalas (duas variantes para nao repetir) gerado com o algoritmo validado no Blender
+	local okPC, PetalCarpet = pcall(function() return require(ReplicatedStorage:WaitForChild("PetalCarpet")) end)
+	if okPC and PetalCarpet then
+		local okQ, q = pcall(function() return UserSettings().GameSettings.SavedQualityLevel.Value end)
+		local lowQ = okQ and q > 0 and q <= 4
+		blenderPropTemplates.DensePetalCarpet3D = PetalCarpet.createTemplate(4021, if lowQ then 360 else 560)
+		blenderPropTemplates.DensePetalCarpet3D_B = PetalCarpet.createTemplate(7717, if lowQ then 360 else 560)
+		if blenderPropTemplates.DensePetalCarpet3D then loaded += 1 end
+	end
 
 	localPlayer:SetAttribute("BlenderTemplatesLoaded", loaded)
 	templatesReady = true
 end
 
 local mounted = setmetatable({}, { __mode = "k" })
+-- Tapetes densos de petalas so ficam ativos perto da camera (orcamento de triangulos para Android)
+local petalCarpetMeshes = {}
+local PETAL_CARPET_VIEW = 190
+task.spawn(function()
+	while true do
+		task.wait(0.6)
+		local cam = Workspace.CurrentCamera
+		if cam then
+			local cp = cam.CFrame.Position
+			for i = #petalCarpetMeshes, 1, -1 do
+				local m = petalCarpetMeshes[i]
+				if m.Parent == nil and m:GetAttribute("CulledCarpet") ~= true then
+					table.remove(petalCarpetMeshes, i)
+				else
+					local far = (m.Position - cp).Magnitude > PETAL_CARPET_VIEW
+					if far and m.Parent then
+						m:SetAttribute("CulledCarpet", true)
+						m.Parent = nil
+					elseif not far and m.Parent == nil then
+						m:SetAttribute("CulledCarpet", nil)
+						m.Parent = renderFolder
+					end
+				end
+			end
+		end
+	end
+end)
 local treesMounted = 0
 local propsMounted = 0
 local meshPartsCreated = 0
@@ -201,6 +237,9 @@ local function mountProp(proxyPart)
 		success = placeStudioMesh(propType, basePos, scale, yaw, useNormal, Color3.new(1, 1, 1), castShadow, "Prop3D_")
 	elseif blenderPropTemplates[propType] then
 		local spec = blenderPropTemplates[propType]
+		if propType == "DensePetalCarpet3D" and blenderPropTemplates.DensePetalCarpet3D_B and (math.floor(basePos.X * 0.37 + basePos.Z * 0.61) % 2 == 0) then
+			spec = blenderPropTemplates.DensePetalCarpet3D_B
+		end
 		local up = if typeof(normal) == "Vector3" and normal.Magnitude >= 0.1 then normal.Unit else Vector3.new(0, 1, 0)
 		local right = Vector3.new(0, 0, 1):Cross(up)
 		if right.Magnitude < 0.01 then right = Vector3.new(1, 0, 0) else right = right.Unit end
@@ -213,6 +252,9 @@ local function mountProp(proxyPart)
 		propMesh.CFrame = baseCF * CFrame.new(spec.center * scale)
 		propMesh.CastShadow = false
 		propMesh.Parent = renderFolder
+		if propType == "DensePetalCarpet3D" then
+			table.insert(petalCarpetMeshes, propMesh)
+		end
 		meshPartsCreated += 1
 		success = true
 	end

@@ -9,7 +9,7 @@ local CombatConfig = require(ReplicatedStorage:WaitForChild("CombatConfig"))
 local CharacterRigBuilder = require(ReplicatedStorage:WaitForChild("CharacterRigBuilder"))
 
 ReplicatedStorage:SetAttribute("ForestState","Generating")
-ReplicatedStorage:SetAttribute("ForestVersion",38)
+ ReplicatedStorage:SetAttribute("ForestVersion",40)
 ReplicatedStorage:SetAttribute("ForestStage","Starting")
 ReplicatedStorage:SetAttribute("ForestErrorCode","")
 
@@ -813,11 +813,54 @@ local function generateWorld()
    if petalPatchesPlaced % 30 == 0 then task.wait() end
   end
  end
+ -- 3) V40: corredores de petalas densos (60-80% de cobertura visual nas trilhas, como a referencia do caminho Sakura)
+ local densePlaced = 0
+ local function placeDenseCarpet(x, z, scale)
+  if math.sqrt(x * x + z * z) < 41 then return false end
+  for _, arena in ipairs(CombatConfig.ZONES.ZoneD) do
+   if math.sqrt((x - arena.center.X)^2 + (z - arena.center.Z)^2) < 30 then return false end
+  end
+  local hit = Workspace:Raycast(Vector3.new(x, 110, z), Vector3.new(0, -180, 0), groundParams)
+  if not hit or hit.Normal.Y < 0.8 or hit.Position.Y < -1.0 then return false end
+  local proxy = part("TapetePetalasDenso", Vector3.new(1, 0.2, 1),
+   CFrame.new(hit.Position + Vector3.new(0, 0.05, 0)), P.sakuraGlow, Enum.Material.SmoothPlastic, petalSectorFor(x, z))
+  proxy.Transparency = 1
+  optimizeDecorativeMesh(proxy, false)
+  proxy:SetAttribute("BlenderVisualProxy", true)
+  proxy:SetAttribute("PropType", "DensePetalCarpet3D")
+  proxy:SetAttribute("PropBasePos", hit.Position + Vector3.new(0, 0.03, 0))
+  proxy:SetAttribute("PropNormal", hit.Normal)
+  proxy:SetAttribute("PropScale", scale)
+  proxy:SetAttribute("PropYaw", petalRng:NextNumber(0, PI * 2))
+  densePlaced += 1
+  return true
+ end
+ for _, seg in ipairs(trailSegments) do
+  local dx, dz = seg[3] - seg[1], seg[4] - seg[2]
+  local segLen = math.max(1, math.sqrt(dx * dx + dz * dz))
+  local nx, nz = -dz / segLen, dx / segLen
+  local steps = math.max(3, math.floor(segLen / 12))
+  for k = 0, steps do
+   local t = k / steps
+   for _, side in ipairs({ -1, 1 }) do
+    local off = side * petalRng:NextNumber(3.5, 7.5)
+    local along = petalRng:NextNumber(-3, 3)
+    local px = seg[1] + dx * t + nx * off + (dx / segLen) * along
+    local pz = seg[2] + dz * t + nz * off + (dz / segLen) * along
+    -- poucas falhas aleatorias deixam respiros naturais (nao e um tapete uniforme)
+    if petalRng:NextNumber() > 0.12 then
+     placeDenseCarpet(px, pz, petalRng:NextNumber(0.9, 1.2))
+    end
+   end
+  end
+  task.wait()
+ end
+ world:SetAttribute("DensePetalCarpetPatches", densePlaced)
  world:SetAttribute("GroundPetalCarpetPatches", petalPatchesPlaced)
 
  world:SetAttribute("OuterStoneGroups", stonePieces)
  world:SetAttribute("OuterStonePieces", stonePieces)
- world:SetAttribute("ForestExpansionPatch", "Sakura V38 1600x1600 RPG + Articulated Rigs + Ground Petal Carpet")
+ world:SetAttribute("ForestExpansionPatch", "Sakura V39 1600x1600 RPG + Grounded Locomotion + Combat Guard")
 
  -- Limite fisico recuado da borda do Terrain 1600x1600
  local horizonBounds = group("Limites do mundo")
@@ -1140,10 +1183,21 @@ local function generateWorld()
    for index=1,#sequence do
     local start=moods[sequence[index]]
     local target=moods[sequence[(index%#sequence)+1]]
+    -- Evento Aurora Sakura assume a iluminacao: o ciclo pausa e retoma depois da restauracao
+    while ReplicatedStorage:GetAttribute("AuroraLightingOwned")==true do task.wait(1) end
     applyMood(start)
-    task.wait(hold)
+    local holdEnd=os.clock()+hold
+    while os.clock()<holdEnd do
+     if ReplicatedStorage:GetAttribute("AuroraLightingOwned")==true then break end
+     task.wait(1)
+    end
+    while ReplicatedStorage:GetAttribute("AuroraLightingOwned")==true do task.wait(1) end
     local begun=os.clock()
     while world.Parent do
+     if ReplicatedStorage:GetAttribute("AuroraLightingOwned")==true then
+      while ReplicatedStorage:GetAttribute("AuroraLightingOwned")==true do task.wait(1) end
+      begun=os.clock()
+     end
      local t=math.clamp((os.clock()-begun)/transition,0,1)
      local smooth=t*t*(3-2*t)
      local clockDelta=(target.clock-start.clock+12)%24-12

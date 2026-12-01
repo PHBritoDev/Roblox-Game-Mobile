@@ -42,10 +42,11 @@ CombatConfig.PLAYER = {
 	RunSpeed = 27,
 	JumpPower = 54,
 	DoubleJumpImpulse = 58,
-	DashSpeed = 72,
-	DashDuration = 0.22,
-	DashCooldown = 1.65,
-	DashIFrameDuration = 0.28,
+	DashSpeed = 74,
+	DashDuration = 0.2,
+	DashCooldown = 0.5, -- avaliado em teste: 0.5s mantem controle sem permitir dash continuo (minimo com melhorias: DashCooldownFloor)
+	DashCooldownFloor = 0.38,
+	DashIFrameDuration = 0.24,
 	AttackRange = 11.5,
 	BaseDamage = 24,
 	ComboMultipliers = { 1.0, 1.15, 1.35, 1.85 },
@@ -55,6 +56,30 @@ CombatConfig.PLAYER = {
 	SpecialDamageMultiplier = 2.8,
 	SpecialRange = 17,
 	SpecialCooldown = 5.5,
+	-- Combo: 3 golpes validos (que acertaram) em sequencia, cada um dentro da janela, liberam a Finalizacao Acrobatica
+	ComboHitWindow = 1.35,
+	ComboFinisherHits = 3,
+	ComboFinisherRange = 14,
+	ComboFinisherMultiplier = 2.2,
+	ComboFinisherCooldown = 2.5,
+}
+
+-- Escala real do mapa (documentacao Roblox: 1 stud ~ 0.28 m)
+CombatConfig.STUDS_PER_METER = 3.57
+
+-- Habilidade inicial do jogador (desbloqueada para todos ao entrar): Ressonancia Tung — tres ondas de energia
+CombatConfig.PLAYER_ABILITY = {
+	Key = "TungWaves",
+	DisplayName = "Ressonancia Tung",
+	Cooldown = 8, -- ajustavel (faixa pedida 7-9s)
+	Waves = 3,
+	WaveInterval = 0.2,
+	WaveSpeed = 72,
+	WaveRange = 52,
+	WaveHalfWidth = 5.5,
+	DamageMultiplier = 1.0,
+	Color = Color3.fromRGB(255, 196, 92), -- ambar/dourado de madeira ressonante (identidade propria do jogador)
+	Accent = Color3.fromRGB(255, 244, 214),
 }
 
 -- Categorias de inimigos com IA, escala, arma e recompensas separadas para balanceamento
@@ -84,6 +109,9 @@ CombatConfig.ENEMIES = {
 		respawnTime = 16,
 		essenceReward = 20,
 		vfxColor = Color3.fromRGB(255, 178, 214),
+		-- Ciclone de Galhos: gira com o bastao florido por ~4s (antecipacao -> giro -> tontura/recuperacao)
+		spin = { cooldown = 9.5, windup = 0.75, duration = 4.0, radius = 8.5, tickDamage = 5, tickInterval = 0.45, moveSpeed = 8.5, recover = 1.2, triggerRange = 16 },
+		jumpHop = { cooldown = 6.5, height = 9 },
 	},
 	EnemyStrong_N3 = {
 		tier = 3,
@@ -110,6 +138,10 @@ CombatConfig.ENEMIES = {
 		respawnTime = 24,
 		essenceReward = 45,
 		vfxColor = Color3.fromRGB(242, 92, 178),
+		-- Esfera de Petalas: projetil legivel -> explosao -> zona persistente de chuva de petalas
+		petalOrb = { cooldown = 7.5, windup = 0.7, speed = 44, maxRange = 72, minRange = 14, impactDamage = 14,
+			zoneRadiusMeters = 2.5, zoneDuration = 4.2, zoneTickDamage = 5, zoneTickInterval = 0.5 },
+		sidestep = { cooldown = 3.2, chance = 0.55, speed = 46, duration = 0.28 },
 	},
 	MiniBoss_N4 = {
 		tier = 4,
@@ -136,6 +168,10 @@ CombatConfig.ENEMIES = {
 		respawnTime = 45,
 		essenceReward = 140,
 		vfxColor = Color3.fromRGB(235, 58, 178),
+		-- Caudas gemeas com acoes independentes; a cauda em preparacao pode ser interrompida
+		tails = { cooldown = 5.5, windup = 0.9, lashRange = 22, lashDamage = 26, interruptDamageMult = 0.45,
+			interruptStun = 1.4, grabCooldown = 15, grabRange = 24, grabWindup = 1.0, grabHold = 0.8,
+			grabDamage = 18, throwSpeed = 88, throwUp = 36, impactBonusDamage = 16 },
 	},
 	FinalBoss_N5 = {
 		tier = 5,
@@ -162,7 +198,28 @@ CombatConfig.ENEMIES = {
 		respawnTime = 75,
 		essenceReward = 450,
 		vfxColor = Color3.fromRGB(255, 86, 198),
+		grab = { cooldown = 16, range = 19, windup = 1.0, hold = 0.9, damage = 30, throwSpeed = 96, throwUp = 40, impactBonusDamage = 20 },
+		aerial = { followThreshold = 10, maxAir = 34, climbRate = 4.2, cooldown = 5 },
+		fury = { threshold = 0.25, damageMult = 1.3, cooldownMult = 0.75, speedMult = 1.15, transformTime = 1.6 },
 	},
+}
+
+-- Evento global Aurora Sakura (controlado pelo servidor; todos os valores configuraveis)
+CombatConfig.AURORA_EVENT = {
+	FirstEventDelay = 1500,   -- primeira aurora ~25 min apos o servidor abrir
+	Interval = 2700,          -- depois, a cada ~45 min (inicio a inicio)
+	WarnLead = 600,           -- aviso antecipado de 10 min
+	WarnMarks = { 600, 300, 60, 10 }, -- avisos hierarquicos (sem spam)
+	Duration = 420,           -- 7 min de evento
+	Transition = 28,          -- dia -> noite / noite -> dia suave
+	HealthMult = 1.6,         -- +60% de vida
+	DamageMult = 1.25,
+	CooldownMult = 0.8,       -- mais agressivos
+	SpeedMult = 1.08,
+	RewardMult = 2.0,         -- Essencia em dobro (XP ainda nao existe no projeto)
+	AuroraColorA = Color3.fromRGB(176, 92, 255),
+	AuroraColorB = Color3.fromRGB(255, 104, 206),
+	AuroraColorC = Color3.fromRGB(96, 230, 214),
 }
 
 -- Progressao de Missoes do NPC Encapuzado
@@ -206,7 +263,7 @@ CombatConfig.UPGRADES = {
 	Damage = { name = "Forca da Madeira", baseCost = 50, costStep = 45, maxLevel = 6, bonusPerLevel = 8, desc = "+8 Dano base por nivel" },
 	Health = { name = "Casca Ancestral", baseCost = 50, costStep = 40, maxLevel = 6, bonusPerLevel = 35, desc = "+35 Vida maxima por nivel" },
 	Speed = { name = "Passo das Petalas", baseCost = 60, costStep = 50, maxLevel = 5, bonusPerLevel = 2.2, desc = "+2.2 Velocidade de corrida" },
-	Dash = { name = "Impulso do Vento", baseCost = 70, costStep = 55, maxLevel = 4, bonusPerLevel = 0.22, desc = "-0.22s Recarga do Dash" },
+	Dash = { name = "Impulso do Vento", baseCost = 70, costStep = 55, maxLevel = 4, bonusPerLevel = 0.03, desc = "-0.03s Recarga do Dash" },
 }
 
 -- Audios oficiais gratuitos verificados na Roblox Creator Store (APMOfficial, DistrokidOfficial, ProSoundEffects)
