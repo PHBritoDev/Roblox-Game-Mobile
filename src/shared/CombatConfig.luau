@@ -271,10 +271,12 @@ CombatConfig.AUDIO = {
 	Music = {
 		Exploration = "rbxassetid://119364922573470", -- Cherry Blossoms Falling on Still Water (DistrokidOfficial)
 		Alert = "rbxassetid://76098332698422",        -- Zen Garden Dreams (DistrokidOfficial)
-		Combat = "rbxassetid://9048331099",           -- Asian Warrior (APMOfficial)
-		MiniBoss = "rbxassetid://74553068502659",     -- Taiko Battle March (DistrokidOfficial)
-		FinalBoss = "rbxassetid://9046412301",        -- Gekido (APMOfficial)
-		FinalBossPhase2 = "rbxassetid://9038214562",  -- Gekido Taikoso (APMOfficial)
+		-- V40: trilhas ORIGINAIS de guitarra (sintetizadas pelo projeto em assets/audio, escala miyako-bushi + taiko)
+		Combat = "rbxassetid://133938130092579",      -- battle_guitar.ogg (original, 148 BPM)
+		MiniBoss = "rbxassetid://133938130092579",    -- battle_guitar.ogg
+		FinalBoss = "rbxassetid://86175067749432",    -- boss_guitar.ogg (original, 162 BPM, mais pesada)
+		FinalBossPhase2 = "rbxassetid://86175067749432",
+		CombatFallback = "rbxassetid://9048331099",   -- Asian Warrior (APMOfficial) caso o envio ainda esteja em moderacao
 		Victory = "rbxassetid://85306343352603",      -- The Last Sunset in Japan (DistrokidOfficial)
 	},
 	Ambient = {

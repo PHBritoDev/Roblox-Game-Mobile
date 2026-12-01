@@ -71,15 +71,16 @@ local function spawnSlashArc(pos, dir, color, scale, rollRad, duration, sweepSig
 	local arc = slashTmpl.template:Clone()
 	arc.Color = color
 	arc.Material = Enum.Material.Neon
-	arc.Transparency = 0.06
-	arc.Size = slashTmpl.size * (scale * 0.78)
-	arc.CFrame = baseCF * CFrame.new(0, 0, -2.4) * CFrame.Angles(0, math.rad(-48 * sgn), 0)
+	-- V40: arcos menores e translucidos (antes eram placas neon opacas que cobriam a tela)
+	arc.Transparency = 0.38
+	arc.Size = slashTmpl.size * (scale * 0.5)
+	arc.CFrame = baseCF * CFrame.new(0, 0, -1.8) * CFrame.Angles(0, math.rad(-48 * sgn), 0)
 	arc.Parent = vfxFolder
 
-	local goalCF = baseCF * CFrame.new(0, 0, -5.2 * scale) * CFrame.Angles(0, math.rad(54 * sgn), 0)
+	local goalCF = baseCF * CFrame.new(0, 0, -3.4 * scale) * CFrame.Angles(0, math.rad(54 * sgn), 0)
 	local tw = TweenService:Create(arc, TweenInfo.new(duration or 0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 		CFrame = goalCF,
-		Size = slashTmpl.size * (scale * 1.32),
+		Size = slashTmpl.size * (scale * 0.82),
 		Transparency = 1,
 	})
 	tw:Play()
@@ -93,7 +94,7 @@ local function spawnShockwave(pos, color, scale, duration, spinDeg)
 	local ring = ringTmpl.template:Clone()
 	ring.Color = color
 	ring.Material = Enum.Material.Neon
-	ring.Transparency = 0.10
+	ring.Transparency = 0.32
 	ring.Size = ringTmpl.size * (scale * 0.42)
 	ring.CFrame = CFrame.new(pos)
 	ring.Parent = vfxFolder
@@ -116,14 +117,14 @@ local function spawnDashStreak(pos, dir, color, scale)
 	local cone = streakTmpl.template:Clone()
 	cone.Color = color
 	cone.Material = Enum.Material.Neon
-	cone.Transparency = 0.14
-	cone.Size = streakTmpl.size * (scale * 0.85)
+	cone.Transparency = 0.5
+	cone.Size = streakTmpl.size * (scale * 0.5)
 	cone.CFrame = cf * CFrame.new(0, 0, -1.5)
 	cone.Parent = vfxFolder
 
 	local tw = TweenService:Create(cone, TweenInfo.new(0.26, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-		CFrame = cf * CFrame.new(0, 0, -7.5 * scale),
-		Size = streakTmpl.size * Vector3.new(scale * 0.55, scale * 0.55, scale * 1.55),
+		CFrame = cf * CFrame.new(0, 0, -5 * scale),
+		Size = streakTmpl.size * Vector3.new(scale * 0.3, scale * 0.3, scale * 0.95),
 		Transparency = 1,
 	})
 	tw:Play()

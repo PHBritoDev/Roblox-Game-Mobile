@@ -7,10 +7,20 @@ local GroveHorizonData = require(script:WaitForChild("GroveHorizonData"))
 local PropsData = require(script:WaitForChild("PropsData"))
 local RpgData = require(script:WaitForChild("RpgData"))
 local V40AssetsData = require(script:WaitForChild("V40AssetsData"))
+-- Peles V40: um ModuleScript por personagem (SkinsV40_<Rig>), cada um abaixo do limite de 200k caracteres
+local SkinsV40Data = {}
+for _, child in ipairs(script:GetChildren()) do
+	if child:IsA("ModuleScript") and child.Name:sub(1, 9) == "SkinsV40_" then
+		local ok, data = pcall(require, child)
+		if ok and type(data) == "table" then
+			for k, v in pairs(data) do SkinsV40Data[k] = v end
+		end
+	end
+end
 local Textures = require(script:WaitForChild("Textures"))
 
 local MESH_CATALOG = {}
-for _, group in ipairs({ HeroData, ArchingWeepingData, GroveHorizonData, PropsData, RpgData, V40AssetsData }) do
+for _, group in ipairs({ HeroData, ArchingWeepingData, GroveHorizonData, PropsData, RpgData, V40AssetsData, SkinsV40Data }) do
 	for name, spec in pairs(group) do
 		MESH_CATALOG[name] = spec
 	end

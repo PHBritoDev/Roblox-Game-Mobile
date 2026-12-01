@@ -28,12 +28,23 @@ local templatesReady = false
 local studioTemplates = {}
 local blenderTreeTemplates = {}
 local blenderPropTemplates = {}
+local v40TreeTemplates = {}
 
 local function ensureTemplates()
 	if templatesReady then
 		return
 	end
 	local loaded = 0
+	-- V40: sakuras autorais (3 variantes + colossal do lobby) modeladas no Blender, tronco e copa separados
+	for _, key in ipairs({ "Colossal", "A", "B" }) do
+		local wood = SakuraMeshes.getSpec("SakuraV40_" .. key .. "_Wood") and SakuraMeshes.createTemplate("SakuraV40_" .. key .. "_Wood", Enum.Material.Wood, false, nil)
+		local canopy = SakuraMeshes.getSpec("SakuraV40_" .. key .. "_Canopy") and SakuraMeshes.createTemplate("SakuraV40_" .. key .. "_Canopy", Enum.Material.SmoothPlastic, true, nil)
+		if wood and canopy then
+			local top = math.max(canopy.center.Y + canopy.size.Y * 0.5, wood.center.Y + wood.size.Y * 0.5)
+			v40TreeTemplates[key] = { wood = wood, canopy = canopy, top = top }
+			loaded += 2
+		end
+	end
 	for key in pairs(StudioAssets.CATALOG) do
 		local entry = StudioAssets.createTemplate(key)
 		if entry then
@@ -42,15 +53,6 @@ local function ensureTemplates()
 		end
 	end
 
-	-- Arvore arqueada e flora complementar esculpidas no Blender 5.3 (casca cinza-lavanda clara)
-	for _, archetype in ipairs({ "Arching", "Weeping" }) do
-		local trunk = SakuraMeshes.createTemplate(archetype .. "Trunk", Enum.Material.SmoothPlastic, false, "SakuraBark")
-		local canopy = SakuraMeshes.createTemplate(archetype .. "Canopy", Enum.Material.SmoothPlastic, true, "SakuraBlossom")
-		if trunk and canopy then
-			blenderTreeTemplates[archetype] = { trunk = trunk, canopy = canopy }
-			loaded += 2
-		end
-	end
 	blenderPropTemplates.SakuraFern = SakuraMeshes.createTemplate("SakuraFern", Enum.Material.Grass, true, nil)
 	blenderPropTemplates.GlowBloom = SakuraMeshes.createTemplate("GlowBloom", Enum.Material.Neon, true, nil)
 	blenderPropTemplates.SpawnPlaza3D = SakuraMeshes.createTemplate("SpawnPlaza3D", Enum.Material.Cobblestone, false, nil)
@@ -160,9 +162,31 @@ local function mountTree(treeModel)
 	local castShadow = (archetype == "Hero" or archetype == "Arching" or archetype == "Grove")
 	local success = false
 
+	local v40Key = nil
+	if archetype == "Hero" then
+		if v40TreeTemplates.Colossal then v40Key = "Colossal" end
+	elseif v40TreeTemplates.A then
+		local h = math.abs(math.floor(basePos.X * 0.731 + basePos.Z * 0.377))
+		v40Key = if h % 2 == 0 then "A" else "B"
+	end
+	if v40Key and v40TreeTemplates[v40Key] then
+		local bundle = v40TreeTemplates[v40Key]
+		local targetH = if v40Key == "Colossal" then 165 else 46 * scale
+		local k = targetH / math.max(1, bundle.top)
+		local baseCF = CFrame.new(basePos - Vector3.new(0, 0.4 * k, 0)) * CFrame.Angles(0, yaw or 0, 0)
+		for _, part in ipairs({ { bundle.wood, "BlenderTronco_V40" }, { bundle.canopy, "BlenderCopa_V40" } }) do
+			local mp = part[1].template:Clone()
+			mp.Name = part[2] .. "_" .. v40Key
+			mp.Size = part[1].size * k
+			mp.CFrame = baseCF * CFrame.new(part[1].center * k)
+			mp.CastShadow = true
+			mp.Parent = renderFolder
+		end
+		meshPartsCreated += 2
+		success = true
 	-- Usa as malhas 3D texturizadas reais (HeroSakura, WideArchSakura, PurpleSakura) e mescla
 	-- com a Sakura arqueada do Blender 5.3 para moldura dramatica de primeiro plano.
-	if visualKind and studioTemplates[visualKind] then
+	elseif visualKind and studioTemplates[visualKind] then
 		success = placeStudioMesh(visualKind, basePos, scale, yaw, Vector3.new(0, 1, 0), tint, castShadow, "Sakura3D_")
 	elseif archetype == "Arching" and blenderTreeTemplates.Arching then
 		local bundle = blenderTreeTemplates.Arching

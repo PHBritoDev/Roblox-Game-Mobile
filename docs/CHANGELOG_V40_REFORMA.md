@@ -21,3 +21,32 @@ Checkpoint anterior: `backups/pre-v40/` (place `build-v39d-pre-v40.rbxlx` + `src
 
 ## Pendente (próximas rodadas)
 Remodelagem completa de personagens/NPC/árvores no Blender com upload (requer Open Cloud), piscadas/expressões faciais, expansão do mapa e nova arena, áudio de batalha com guitarra licenciado, publicação (place local sem PlaceId; usar o workflow protegido).
+
+## Rodada 2
+
+- **Personagens remodelados no Blender:** player Tung Tung, N2, N3, mini-boss N4 (duas caudas), boss N5 (asas) e NPC encapuzado.
+  - Rig de 6 partes mantido.
+  - Peles carregadas por `CharacterSkinsV40` (um módulo `SkinsV40_<Rig>` por personagem).
+  - Pálpebras e sobrancelhas animadas: piscadas aleatórias, inclusive duplas.
+  - Expressões: neutra, raiva, fúria, surpresa, tonto, derrotado e alegria.
+- **Sakuras autorais V40:**
+  - Duas variantes de floresta mais a Sakura Colossal do lobby.
+  - Tronco e copa separados, com aglomerados facetados, flores de 5 pétalas e cachos pendentes.
+  - Sem nuvens lisas genéricas.
+  - Fonte: `assets/blender/SakuraTrees_v40.blend`.
+- **Lobby:**
+  - A Sakura Colossal tem 165 studs e raízes gigantes.
+  - Deck circular de madeira laqueada abraça o tronco, com guarda-corpo, lanternas de papel e torii.
+  - Uma escada desce até a praça.
+  - Colisão do tronco ajustada ao novo modelo.
+- **Arenas dos chefes:**
+  - Piso de mármore reflexivo e borda de pedra.
+  - Lanternas de pedra 3D com luz quente.
+  - Postes laqueados com cordões de lanternas de papel.
+  - Sakuras emolduram a arena, com a entrada livre.
+  - Chuva de pétalas e névoa rasteira.
+- **Música:** trilhas de batalha originais com guitarra (`assets/audio`).
+  - Combate e mini-boss: `battle_guitar`.
+  - Boss final: `boss_guitar`.
+- **Orçamento de EditableMesh:** as árvores foram reduzidas a ícosaedros facetados.
+  - Se o orçamento acabar em aparelhos fracos, o renderizador cai automaticamente para as malhas antigas.
