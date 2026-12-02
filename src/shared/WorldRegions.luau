@@ -150,9 +150,75 @@ table.insert(WorldRegions.LIST, {
 	},
 })
 
+table.insert(WorldRegions.LIST, {
+	id = "Sky",
+	order = 4,
+	displayName = "Arquipelago de Aurelion",
+	subtitle = "Mundo IV — O Ceu Partido",
+	origin = Vector3.new(-6500, 700, -6500),
+	half = 2200,
+	spawnLocal = Vector3.new(0, 0, 1700),
+	portalLocal = Vector3.new(-56, 0, 1770),
+	recommendedLevel = 26,
+	fallRescueY = -480,
+	enemyZones = {
+		{ key = "SkyWeak_N2", name = "Jardim das Glicinias", at = Vector3.new(-430, 0, 1300), count = 4, radius = 30 },
+		{ key = "SkyWeak_N2", name = "Prado dos Ventos", at = Vector3.new(400, 0, 1260), count = 4, radius = 30 },
+		{ key = "SkyWeak_N2", name = "Ruinas Brancas", at = Vector3.new(-30, 0, 990), count = 3, radius = 24 },
+		{ key = "SkyWeak_N2b", name = "Bosque Lilas", at = Vector3.new(-720, 0, 880), count = 4, radius = 30 },
+		{ key = "SkyWeak_N2b", name = "Cascata Celeste", at = Vector3.new(620, 0, 860), count = 4, radius = 30 },
+		{ key = "SkyStrong_N3", name = "Santuario dos Cristais", at = Vector3.new(-300, 0, 520), count = 3, radius = 34 },
+		{ key = "SkyStrong_N3", name = "Terracos de Marmore", at = Vector3.new(460, 0, 440), count = 3, radius = 34 },
+		{ key = "SkyStrong_N3b", name = "Praca dos Anjos", at = Vector3.new(0, 0, 120), count = 4, radius = 36 },
+	},
+	domains = {
+		{ key = "SkyMini_Seraphel", name = "Jardim Suspenso de Seraphel", at = Vector3.new(-900, 0, -180), kind = "mini" },
+		{ key = "SkyMini_Observatory", name = "Observatorio Estelar", at = Vector3.new(920, 0, -220), kind = "mini" },
+		{ key = "SkyBoss", name = "Palacio de Aurelion", at = Vector3.new(0, 0, -1150), kind = "boss" },
+	},
+	skybox = { Rt = 76538644987709, Lf = 75497268114321, Up = 110586661047544, Dn = 116260877980085, Bk = 125687828338304, Ft = 87720305879731 },
+	lighting = {
+		clock = 17.4,
+		brightness = 3,
+		ambient = Color3.fromRGB(118, 100, 140),
+		outdoor = Color3.fromRGB(168, 150, 190),
+		sunTint = Color3.fromRGB(255, 206, 176),
+		shadeTint = Color3.fromRGB(120, 100, 176),
+		exposure = 0.1,
+		atmColor = Color3.fromRGB(222, 196, 232),
+		atmDecay = Color3.fromRGB(150, 122, 192),
+		atmDensity = 0.16,
+		atmHaze = 0.7,
+		atmGlare = 0.6,
+		atmOffset = 0.15,
+		bloom = 0.7,
+		bloomThreshold = 1.3,
+		tint = Color3.fromRGB(255, 246, 250),
+		saturation = 0.08,
+		contrast = 0.1,
+		rays = 0.12,
+		stars = 0,
+		cloudCover = 0.48,
+		cloudDensity = 0.42,
+		cloudColor = Color3.fromRGB(255, 230, 240),
+		envDiffuse = 0.8,
+		envSpecular = 0.6,
+		geoLatitude = 30,
+	},
+	airFx = "Sky",
+	audio = {
+		music = { "rbxassetid://97824279873255", "rbxassetid://132801504449216", "rbxassetid://84614727409655" }, -- Koya Dawn / Moon over Hiei / Fuji Sengen Mist (DistrokidOfficial)
+		musicVolume = 0.22,
+		silenceMin = 50,
+		silenceMax = 110,
+	},
+})
+
 -- Portais extras (progressao entre mundos): { region, local, target, label, color }
 WorldRegions.EXTRA_PORTALS = {
 	{ region = "Lava", at = Vector3.new(70, 0, 1850), target = "Inferno", label = "Viajar: Abismo de Malakar", color = Color3.fromRGB(190, 60, 255) },
+	-- acesso provisorio ao Ceu (a forma definitiva de subir sera decidida depois)
+	{ region = "Inferno", at = Vector3.new(64, 0, 1730), target = "Sky", label = "Viajar: Arquipelago de Aurelion", color = Color3.fromRGB(160, 200, 255) },
 }
 
 WorldRegions.BY_ID = {}

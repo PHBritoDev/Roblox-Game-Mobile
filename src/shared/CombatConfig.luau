@@ -322,6 +322,14 @@ CombatConfig.ENEMY_VARIANTS = {
 	InfernoMini_Skulls = { base = "MiniBoss_N4", name = "Guardiao dos Cranios Gemeos — Mini Boss", hp = 6.6, dmg = 3.9, reward = 6.5, color = Color3.fromRGB(180, 60, 255), bodyTint = Color3.fromRGB(150, 120, 120), biome = "Inferno" },
 	InfernoMini_Pinnacle = { base = "MiniBoss_N4", name = "Arauto da Chama Rubra — Mini Boss", hp = 6.9, dmg = 4.0, reward = 6.8, color = Color3.fromRGB(255, 50, 40), bodyTint = Color3.fromRGB(140, 70, 70), biome = "Inferno" },
 	InfernoBoss = { base = "FinalBoss_N5", name = "Malakar, Soberano do Abismo — Boss Final", hp = 8.0, dmg = 4.4, reward = 8.5, color = Color3.fromRGB(255, 30, 40), bodyTint = Color3.fromRGB(110, 60, 70), biome = "Inferno" },
+	-- Arquipelago de Aurelion
+	SkyWeak_N2 = { base = "EnemyWeak_N2", name = "Fada do Vento", hp = 9.0, dmg = 5.0, reward = 9.0, color = Color3.fromRGB(150, 210, 255), bodyTint = Color3.fromRGB(236, 230, 255), biome = "Sky" },
+	SkyWeak_N2b = { base = "EnemyWeak_N2", name = "Fada da Tempestade", hp = 10.2, dmg = 5.5, reward = 10, color = Color3.fromRGB(120, 180, 255), bodyTint = Color3.fromRGB(210, 214, 255), biome = "Sky" },
+	SkyStrong_N3 = { base = "EnemyStrong_N3", name = "Sentinela Alada", hp = 9.8, dmg = 5.4, reward = 9.8, color = Color3.fromRGB(255, 220, 140), bodyTint = Color3.fromRGB(246, 236, 220), biome = "Sky" },
+	SkyStrong_N3b = { base = "EnemyStrong_N3", name = "Paladino Celeste", hp = 11.2, dmg = 6.0, reward = 11, color = Color3.fromRGB(255, 200, 110), bodyTint = Color3.fromRGB(230, 220, 200), biome = "Sky" },
+	SkyMini_Seraphel = { base = "MiniBoss_N4", name = "Seraphel, Jardineira dos Ventos — Mini Boss", hp = 12.5, dmg = 6.6, reward = 12.5, color = Color3.fromRGB(160, 220, 255), bodyTint = Color3.fromRGB(240, 240, 255), biome = "Sky" },
+	SkyMini_Observatory = { base = "MiniBoss_N4", name = "Oraculo Estelar — Mini Boss", hp = 13, dmg = 6.8, reward = 13, color = Color3.fromRGB(200, 160, 255), bodyTint = Color3.fromRGB(226, 214, 255), biome = "Sky" },
+	SkyBoss = { base = "FinalBoss_N5", name = "Aurelion, Imperador do Ceu Partido — Boss Final", hp = 15, dmg = 7.4, reward = 15, color = Color3.fromRGB(255, 220, 130), bodyTint = Color3.fromRGB(250, 240, 220), biome = "Sky" },
 }
 
 for key, v in pairs(CombatConfig.ENEMY_VARIANTS) do

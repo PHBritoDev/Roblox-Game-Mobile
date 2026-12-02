@@ -308,6 +308,24 @@ local ashAir = emitter("CinzaNoAr", {
 	ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume,
 })
 
+local skyMotes = emitter("LuzesCelestes", {
+	Texture = "rbxassetid://111525707427788",
+	Color = ColorSequence.new(Color3.fromRGB(255, 236, 200), Color3.fromRGB(200, 170, 255)),
+	LightEmission = 1,
+	LightInfluence = 0,
+	Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.3, 0.35), NumberSequenceKeypoint.new(1, 0) }),
+	Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.3, 0.2), NumberSequenceKeypoint.new(1, 1) }),
+	Lifetime = NumberRange.new(6, 10),
+	Rate = 10,
+	Speed = NumberRange.new(0.4, 1.2),
+	SpreadAngle = Vector2.new(180, 180),
+	Acceleration = Vector3.new(0.8, 0.3, 0.4),
+	Shape = Enum.ParticleEmitterShape.Box,
+	ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume,
+})
+
+local spinners = {}
+
 local function lowQuality()
 	local ok, q = pcall(function()
 		return UserSettings().GameSettings.SavedQualityLevel.Value
@@ -587,6 +605,26 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 
 	local fxKind = current and (current.airFx or current.id)
+	skyMotes.Enabled = fxKind == "Sky"
+	if fxKind == "Sky" then
+		local cam = Workspace.CurrentCamera
+		airAnchor.CFrame = CFrame.new((if cam then cam.CFrame.Position:Lerp(root.Position, 0.5) else root.Position) + Vector3.new(0, 6, 0))
+		skyMotes.Rate = if lowQuality() then 4 else 10
+		if os.clock() - (spinners.scan or 0) > 3 then
+			spinners.scan = os.clock()
+			spinners.list = {}
+			local fold = Workspace:FindFirstChild("DreamcoreRegions")
+			for _, d in ipairs(fold and fold:GetDescendants() or {}) do
+				if d:IsA("BasePart") and d:GetAttribute("Spin") then
+					table.insert(spinners.list, d)
+				end
+			end
+		end
+		for _, p in ipairs(spinners.list or {}) do
+			p.CFrame = CFrame.new(p.Position) * CFrame.Angles(0, p:GetAttribute("Spin") * dt, 0) * (p.CFrame - p.Position)
+		end
+		stepLava(dt, root)
+	end
 	local inLava = fxKind == "Lava" or fxKind == "Inferno"
 	embersAir.Enabled = inLava
 	ashAir.Enabled = inLava

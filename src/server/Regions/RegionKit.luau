@@ -191,6 +191,52 @@ function Kit.writeTerrain(minX, minZ, maxX, maxZ, baseY, heightFn, chunk, onProg
 	end
 end
 
+-- Volume flutuante (ilhas): fn(x,z) -> top, bottom, material ; nil = ar. Escreve so a caixa da ilha.
+function Kit.writeVolume(minX, minZ, maxX, maxZ, yMin, yMax, fn)
+	local terrain = Workspace.Terrain
+	local RES = 4
+	yMin = math.floor(yMin / RES) * RES
+	yMax = math.ceil(yMax / RES) * RES
+	local nx = math.floor((maxX - minX) / RES)
+	local nz = math.floor((maxZ - minZ) / RES)
+	local ny = math.max(1, math.floor((yMax - yMin) / RES))
+	local tops, bots, mats, unders = table.create(nx), table.create(nx), table.create(nx), table.create(nx)
+	for ix = 1, nx do
+		local t, b, m, u = table.create(nz), table.create(nz), table.create(nz), table.create(nz)
+		for iz = 1, nz do
+			local top, bottom, mat, under = fn(minX + (ix - 0.5) * RES, minZ + (iz - 0.5) * RES)
+			t[iz] = top or -math.huge
+			b[iz] = bottom or math.huge
+			m[iz] = mat or Enum.Material.Air
+			u[iz] = under or m[iz]
+		end
+		tops[ix], bots[ix], mats[ix], unders[ix] = t, b, m, u
+	end
+	local AIR = Enum.Material.Air
+	local materials, occ = table.create(nx), table.create(nx)
+	for ix = 1, nx do
+		local mx, ox = table.create(ny), table.create(ny)
+		local t, b, m, u = tops[ix], bots[ix], mats[ix], unders[ix]
+		for iy = 1, ny do
+			local cb = yMin + (iy - 1) * RES
+			local my, oy = table.create(nz), table.create(nz)
+			for iz = 1, nz do
+				local o = (math.min(t[iz], cb + RES) - math.max(b[iz], cb)) / RES
+				if o <= 0 then
+					my[iz] = AIR
+					oy[iz] = 0
+				else
+					my[iz] = if cb + RES < t[iz] - 7 then u[iz] else m[iz]
+					oy[iz] = if o > 1 then 1 else o
+				end
+			end
+			mx[iy], ox[iy] = my, oy
+		end
+		materials[ix], occ[ix] = mx, ox
+	end
+	terrain:WriteVoxels(Region3.new(Vector3.new(minX, yMin, minZ), Vector3.new(minX + nx * RES, yMin + ny * RES, minZ + nz * RES)), RES, materials, occ)
+end
+
 ---------------------------------------------------------------------------
 -- Malhas 3D geradas (catalogo RegionAssets) com colisao adequada
 ---------------------------------------------------------------------------

@@ -9,10 +9,12 @@ local regionsFolder = script.Parent:WaitForChild("Regions")
 local Kit = require(regionsFolder:WaitForChild("RegionKit"))
 local LavaRegion = require(regionsFolder:WaitForChild("LavaRegion"))
 local InfernoRegion = require(regionsFolder:WaitForChild("InfernoRegion"))
+local SkyRegion = require(regionsFolder:WaitForChild("SkyRegion"))
 
 local BUILDERS = {
 	Lava = LavaRegion,
 	Inferno = InfernoRegion,
+	Sky = SkyRegion,
 }
 
 local function setStage(s)
@@ -116,6 +118,30 @@ task.spawn(function()
 					-- empurrao para cima e para fora: da tempo de reagir, nao prende o jogador
 					local v = hrp.AssemblyLinearVelocity
 					hrp.AssemblyLinearVelocity = Vector3.new(v.X, math.max(v.Y, 38), v.Z)
+				end
+			end
+		end
+	end
+end)
+
+-- Queda no mar de nuvens: devolve o jogador a chegada da regiao (sem morte injusta por queda longa)
+task.spawn(function()
+	while true do
+		task.wait(0.3)
+		for _, player in ipairs(Players:GetPlayers()) do
+			local char = player.Character
+			local hrp = char and char:FindFirstChild("HumanoidRootPart")
+			if hrp and not busy[player] then
+				local r = WorldRegions.regionAt(hrp.Position)
+				if r and r.fallRescueY and r.spawnPart and hrp.Position.Y < r.origin.Y + r.fallRescueY then
+					busy[player] = true
+					player:SetAttribute("Travelling", true)
+					task.wait(0.5)
+					char:PivotTo(CFrame.new(r.spawnPart.Position + Vector3.new(0, 4, 0)))
+					hrp.AssemblyLinearVelocity = Vector3.zero
+					task.wait(0.5)
+					player:SetAttribute("Travelling", false)
+					busy[player] = nil
 				end
 			end
 		end
