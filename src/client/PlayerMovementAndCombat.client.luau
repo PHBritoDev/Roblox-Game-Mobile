@@ -15,6 +15,12 @@ local QuestAction = remotes:WaitForChild("QuestAction")
 local UpgradeAction = remotes:WaitForChild("UpgradeAction")
 local CombatVFXEvent = remotes:WaitForChild("CombatVFXEvent")
 local ABILITY = CombatConfig.PLAYER_ABILITY
+local CombatClips = require(ReplicatedStorage:WaitForChild("CombatClips"))
+local VFXKit = require(ReplicatedStorage:WaitForChild("VFXKit"))
+local COMBO_LEN = 5
+local queuedAttackAt = 0
+local animStepOverride = nil
+local lastGroundY = nil
 
 -- CORRECAO do "andar de lado": Shift era ao mesmo tempo Correr e o atalho padrao do Shift-Lock do Roblox.
 -- Ao correr, o Shift-Lock travava o corpo na direcao da camera/mouse e o personagem andava de lado.
@@ -152,7 +158,11 @@ local function setWeaponTrailEnabled(char, enabled)
 	local w = shell and shell:FindFirstChild("TungTungWeapon3D")
 	local tr = w and w:FindFirstChild("WeaponMotionTrail")
 	if tr and tr:IsA("Trail") then
-		tr.Enabled = enabled
+		tr.Enabled = false
+	end
+	local vt = w and (w:FindFirstChild("VFXKitTrail") or VFXKit.attachWeaponTrail(w, Color3.fromRGB(255, 196, 92), Color3.fromRGB(255, 120, 190), 0.3))
+	if vt then
+		vt.Enabled = enabled
 	end
 end
 
@@ -243,9 +253,15 @@ end
 
 local function triggerAttack()
 	local now = os.clock()
-	if now - lastAttackAt < CombatConfig.PLAYER.ComboCooldown then
+	-- Cancelamento: o proximo golpe so entra depois do quadro de impacto do atual (com buffer de entrada)
+	local clipNow = CombatClips.find("PlayerTungTung", "Strike", animStepOverride or math.max(1, swingComboIdx))
+	local elapsed = swingAnimDuration - swingAnimTimer
+	local cancelAt = if swingAnimTimer > 0 and not swingIsSpecial and clipNow then clipNow.duration * 0.55 else 0
+	if now - lastAttackAt < CombatConfig.PLAYER.ComboCooldown or (swingAnimTimer > 0 and elapsed < cancelAt) or (swingIsSpecial and swingAnimTimer > 0) then
+		queuedAttackAt = now
 		return
 	end
+	queuedAttackAt = 0
 	local char = localPlayer.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart")
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -253,27 +269,63 @@ local function triggerAttack()
 		return
 	end
 
-	if now - lastAttackAt > 1.35 then
-		swingComboIdx = 1
+	-- Variantes: no ar = mergulho; durante/logo apos o dash = corte em investida
+	local humState = hum:GetState()
+	local airborne = (humState == Enum.HumanoidStateType.Freefall or humState == Enum.HumanoidStateType.Jumping)
+	local variant = nil
+	if airborne and (root.Position.Y - (lastGroundY or root.Position.Y)) > 2.5 then
+		variant = "Plunge"
+	elseif now < dashActiveUntil + 0.12 then
+		variant = "DashSlash"
+	end
+	if variant then
+		animStepOverride = if variant == "Plunge" then 6 else 7
 	else
-		swingComboIdx = (swingComboIdx % 4) + 1
+		animStepOverride = nil
+		if now - lastAttackAt > CombatConfig.PLAYER.ComboHitWindow then
+			swingComboIdx = 1
+		else
+			swingComboIdx = (swingComboIdx % COMBO_LEN) + 1
+		end
 	end
 	lastAttackAt = now
 	swingIsSpecial = false
-	swingAnimDuration = if swingComboIdx == 4 then 0.36 else 0.27
+	local clip = CombatClips.find("PlayerTungTung", "Strike", animStepOverride or swingComboIdx)
+	swingAnimDuration = if clip then clip.duration else 0.4
 	swingAnimTimer = swingAnimDuration
-	swingRecoverTimer = 0.18
+	swingRecoverTimer = 0.16
 
 	local aimDir = getCombatAimDir(root)
 	root.CFrame = CFrame.lookAt(root.Position, root.Position + aimDir)
-	-- Avanco direcional progressivo por golpe do combo (sem executar a sequencia parado no mesmo lugar!)
-	local lungeSpd = ({ 20, 23, 28, 34 })[swingComboIdx] or 22
-	applyDirectionalImpulse(root, aimDir, lungeSpd, 0.11)
-	if swingComboIdx == 4 then
-		cameraShakeAmp = math.max(cameraShakeAmp, 0.45)
+	-- Avanco direcional por golpe (o 3o e o 5o sao saltos curtos, o 4o e um giro deslizando)
+	local lunge = if animStepOverride == 6 then { 6, 0.1 }
+		elseif animStepOverride == 7 then { 46, 0.16 }
+		else ({ { 20, 0.12 }, { 22, 0.12 }, { 16, 0.14 }, { 12, 0.24 }, { 20, 0.2 } })[swingComboIdx] or { 20, 0.12 }
+	if animStepOverride == 6 then
+		-- mergulho: pausa no ar e despenca no quadro do golpe
+		root.AssemblyLinearVelocity = Vector3.new(0, 14, 0)
+		task.delay(0.22, function()
+			if root.Parent then
+				root.AssemblyLinearVelocity = Vector3.new(root.AssemblyLinearVelocity.X, -110, root.AssemblyLinearVelocity.Z)
+			end
+		end)
+	elseif animStepOverride == 7 then
+		dashActiveUntil = now
+		VFXKit.speedLines(Color3.fromRGB(255, 236, 200), 0.3, 0.55)
+	end
+	-- Magnetismo de alvo: nao atravessa o inimigo; avanca so ate ficar em alcance de golpe
+	local near = findBestTarget(14)
+	local nRoot = near and near:FindFirstChild("HumanoidRootPart")
+	local lungeScale = 1
+	if nRoot then
+		local gap = Vector3.new(nRoot.Position.X - root.Position.X, 0, nRoot.Position.Z - root.Position.Z).Magnitude - (nRoot.Size.X * 0.5 + 3.2)
+		lungeScale = math.clamp(gap / math.max(1, lunge[1] * lunge[2]), 0, 1)
+	end
+	if lungeScale > 0.05 then
+		applyDirectionalImpulse(root, aimDir, lunge[1] * lungeScale, lunge[2])
 	end
 
-	CombatAction:FireServer("Attack", aimDir)
+	CombatAction:FireServer("Attack", aimDir, variant)
 end
 
 local function triggerSpecial()
@@ -289,15 +341,17 @@ local function triggerSpecial()
 	end
 	lastSpecialAt = now
 	swingIsSpecial = true
+	animStepOverride = nil
 	swingComboIdx = 5
-	swingAnimDuration = 0.44
+	local spClip = CombatClips.find("PlayerTungTung", "Special", 5)
+	swingAnimDuration = if spClip then spClip.duration else 0.6
 	swingAnimTimer = swingAnimDuration
 	swingRecoverTimer = 0.22
 
 	local aimDir = getCombatAimDir(root)
 	root.CFrame = CFrame.lookAt(root.Position, root.Position + aimDir)
-	applyDirectionalImpulse(root, aimDir, 30, 0.14)
-	cameraShakeAmp = math.max(cameraShakeAmp, 0.72)
+	applyDirectionalImpulse(root, aimDir, 34, 0.24)
+	VFXKit.speedLines(Color3.fromRGB(255, 236, 214), 0.35, 0.5)
 	CombatAction:FireServer("Special", aimDir)
 end
 
@@ -775,6 +829,9 @@ RunService.RenderStepped:Connect(function(dt)
 
 	-- Atualiza estado de animacao para o CharacterAnimator.client.luau
 	char:SetAttribute("ClientIsSprinting", isSprinting)
+	if hum.FloorMaterial ~= Enum.Material.Air then
+		lastGroundY = root.Position.Y
+	end
 	local trailOn = false
 	-- Preso: acompanha a cauda/garra do inimigo ate o arremesso
 	if now < grabHoldUntil then
@@ -810,16 +867,29 @@ RunService.RenderStepped:Connect(function(dt)
 		char:SetAttribute("ClientAnimAlpha", 0.5)
 		trailOn = true
 	elseif swingAnimTimer > 0 then
-		swingAnimTimer = math.max(0, swingAnimTimer - stepDt)
+		-- Hit-stop: congela o golpe por alguns quadros no impacto (peso do acerto)
+		if (tonumber(localPlayer:GetAttribute("HitStopUntil")) or 0) <= now then
+			swingAnimTimer = math.max(0, swingAnimTimer - stepDt)
+		end
+		-- Executa o golpe guardado no buffer assim que a janela de cancelamento abrir
+		if queuedAttackAt > 0 and now - queuedAttackAt < 0.45 and not swingIsSpecial then
+			local clipNow = CombatClips.find("PlayerTungTung", "Strike", animStepOverride or swingComboIdx)
+			if clipNow and (swingAnimDuration - swingAnimTimer) >= clipNow.duration * 0.55 and now - lastAttackAt >= CombatConfig.PLAYER.ComboCooldown then
+				task.defer(triggerAttack)
+			end
+		end
 		local alpha = 1 - (swingAnimTimer / math.max(0.01, swingAnimDuration))
 		char:SetAttribute("ClientAnimState", if swingIsSpecial then "Special" else "Strike")
-		char:SetAttribute("ClientComboStep", swingComboIdx)
+		char:SetAttribute("ClientComboStep", if swingIsSpecial then swingComboIdx else (animStepOverride or swingComboIdx))
 		char:SetAttribute("ClientAnimAlpha", alpha)
 		trailOn = true
 	elseif swingRecoverTimer > 0 then
 		swingRecoverTimer = math.max(0, swingRecoverTimer - stepDt)
 		char:SetAttribute("ClientAnimState", "Recover")
-		char:SetAttribute("ClientAnimAlpha", 1 - (swingRecoverTimer / 0.20))
+		char:SetAttribute("ClientAnimAlpha", 1 - (swingRecoverTimer / 0.16))
+		if queuedAttackAt > 0 and now - queuedAttackAt < 0.45 then
+			task.defer(triggerAttack)
+		end
 	else
 		char:SetAttribute("ClientAnimState", "")
 		char:SetAttribute("ClientAnimAlpha", 0)

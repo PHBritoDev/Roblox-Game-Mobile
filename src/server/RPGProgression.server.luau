@@ -142,8 +142,8 @@ local function equipTungTungAppearance(player, character)
 			"Right",
 			"PlayerWoodClub",
 			1.02,
-			Vector3.new(0.12, -0.12, -0.28),
-			CFrame.Angles(math.rad(-125), math.rad(10), math.rad(6))
+			nil,
+			nil
 		)
 		if clubMesh then
 			clubMesh.Name = "TungTungWeapon3D"

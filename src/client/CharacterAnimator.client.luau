@@ -11,6 +11,23 @@ local Workspace = game:GetService("Workspace")
 local localPlayer = Players.LocalPlayer
 local AnimationProfiles = require(ReplicatedStorage:WaitForChild("AnimationProfiles"))
 local SakuraMeshes = require(ReplicatedStorage:WaitForChild("SakuraMeshes"))
+local CombatClips = require(ReplicatedStorage:WaitForChild("CombatClips"))
+
+-- Marcadores de animacao (VFX/sons sincronizados ao quadro do golpe)
+local clipMarkerEvent = ReplicatedStorage:FindFirstChild("ClipMarker") or Instance.new("BindableEvent")
+clipMarkerEvent.Name = "ClipMarker"
+clipMarkerEvent.Parent = ReplicatedStorage
+
+-- Segura a arma de pe (hastes/cajados) ou inclinada a frente (bastao) nos estados procedurais
+local WRIST_HOLD = {
+	PlayerTungTung = CFrame.Angles(math.rad(26), math.rad(-6), 0),
+	EnemyWeak_N2 = CFrame.Angles(math.rad(72), 0, 0),
+	EnemyStrong_N3 = CFrame.Angles(math.rad(74), 0, 0),
+	MiniBoss_N4 = CFrame.Angles(math.rad(58), 0, math.rad(16)),
+	FinalBoss_N5 = CFrame.Angles(math.rad(76), 0, 0),
+	MysteriousQuestNPC = CFrame.identity,
+}
+local CLIP_STATES = { Strike = true, Special = true, Windup = true }
 
 local animStates = {}
 
@@ -46,17 +63,24 @@ local function getRigMotors(container)
 	end
 	local rArm = shell:FindFirstChild("Rig_RightArm")
 	local lArm = shell:FindFirstChild("Rig_LeftArm")
+	local pelvis = shell:FindFirstChild("Rig_Pelvis")
+	local rHand = shell:FindFirstChild("Rig_RightHand")
+	local lHand = shell:FindFirstChild("Rig_LeftHand")
+	local hipParent = pelvis or torso
 	return {
 		rootPart = root,
 		torso = torso,
 		RootJoint = root:FindFirstChild("RigRootJoint"),
+		Waist = pelvis and pelvis:FindFirstChild("RigWaist") or nil,
 		Neck = torso:FindFirstChild("RigNeck"),
 		LeftShoulder = torso:FindFirstChild("RigLeftShoulder"),
 		RightShoulder = torso:FindFirstChild("RigRightShoulder"),
-		LeftHip = torso:FindFirstChild("RigLeftHip"),
-		RightHip = torso:FindFirstChild("RigRightHip"),
-		WeaponRight = rArm and rArm:FindFirstChild("RigWeaponMotor_Right") or nil,
-		WeaponLeft = lArm and lArm:FindFirstChild("RigWeaponMotor_Left") or nil,
+		LeftWrist = lArm and lArm:FindFirstChild("RigLeftWrist") or nil,
+		RightWrist = rArm and rArm:FindFirstChild("RigRightWrist") or nil,
+		LeftHip = hipParent:FindFirstChild("RigLeftHip"),
+		RightHip = hipParent:FindFirstChild("RigRightHip"),
+		WeaponRight = (rHand and rHand:FindFirstChild("RigWeaponMotor_Right")) or (rArm and rArm:FindFirstChild("RigWeaponMotor_Right")) or nil,
+		WeaponLeft = (lHand and lHand:FindFirstChild("RigWeaponMotor_Left")) or (lArm and lArm:FindFirstChild("RigWeaponMotor_Left")) or nil,
 	}
 end
 
@@ -66,10 +90,14 @@ local function ensureEntry(model, rigKey)
 		return rec
 	end
 	rec = {
+		model = model,
 		rigKey = rigKey,
 		seed = (math.abs(model:GetAttribute("SeedOffset") or 0) * 1.73) + math.random() * 4.0,
 		cur = {
 			RootJoint = CFrame.identity,
+			Waist = CFrame.identity,
+			LeftWrist = CFrame.identity,
+			RightWrist = CFrame.identity,
 			Neck = CFrame.identity,
 			LeftShoulder = CFrame.identity,
 			RightShoulder = CFrame.identity,
@@ -170,6 +198,52 @@ local function applyMotors(motors, rec, dt, state, clock, speedNorm, comboStep, 
 	rec.prevYaw = curYaw
 	rec.smoothedTurnRate += (math.clamp(dYaw, -6, 6) - rec.smoothedTurnRate) * math.clamp(dt * 10, 0, 1)
 
+	local hitStop = (tonumber(localPlayer:GetAttribute("HitStopUntil")) or 0) > os.clock()
+	if hitStop then
+		return
+	end
+	local clip = if CLIP_STATES[state] then CombatClips.find(rec.rigKey, state, comboStep) else nil
+	if not clip and state == "CombatIdle" and rec.rigKey == "PlayerTungTung" then
+		clip = CombatClips.GUARD_CLIP
+	end
+	if clip then
+		local clipTime = if clip == CombatClips.GUARD_CLIP then 0 else actionAlpha * clip.duration
+		local pose = CombatClips.evaluate(clip, clipTime)
+		-- respiracao/olhar sobre a pose do clip
+		local breathe = math.sin(clock * 3.1 + rec.seed) * 0.03
+		pose.Waist = pose.Waist * CFrame.Angles(breathe, 0, 0)
+		pose.Neck = pose.Neck * CFrame.Angles(math.clamp(lookPitch or 0, -0.4, 0.5) * 0.6, math.clamp(lookYaw or 0, -0.6, 0.6) * 0.5, 0)
+		-- marcadores
+		local clipId = tostring(clip) .. ":" .. tostring(comboStep)
+		if rec.clipId ~= clipId or clipTime < (rec.clipTime or 0) - 0.01 then
+			rec.clipId = clipId
+			rec.clipTime = -1
+			rec.firedMarkers = {}
+		end
+		if clip.markers then
+			for idx, mk in ipairs(clip.markers) do
+				if not rec.firedMarkers[idx] and clipTime >= mk.t and (rec.clipTime or -1) < mk.t + 0.25 then
+					rec.firedMarkers[idx] = true
+					clipMarkerEvent:Fire(rec.model, mk, rec.rigKey, state, comboStep)
+				end
+			end
+		end
+		rec.clipTime = clipTime
+		local blendRate = if clip == CombatClips.GUARD_CLIP then 12 else 34
+		local a = math.clamp(dt * blendRate, 0, 1)
+		for k, targetCF in pairs(pose) do
+			local m = motors[k]
+			if m and m:IsA("Motor6D") then
+				local baseC0 = getBaseC0(m)
+				rec.cur[k] = rec.cur[k]:Lerp(targetCF, a)
+				m.C0 = baseC0 * rec.cur[k]
+				m.Transform = CFrame.identity
+			end
+		end
+		return
+	end
+	rec.clipId = nil
+
 	local rT, nT, lAT, rAT, lLT, rLT, wRT, wLT, blend = AnimationProfiles.evaluatePose(
 		rec.rigKey,
 		state,
@@ -196,6 +270,9 @@ local function applyMotors(motors, rec, dt, state, clock, speedNorm, comboStep, 
 		RightHip = rLT,
 		WeaponRight = wRT,
 		WeaponLeft = wLT,
+		Waist = CFrame.identity,
+		RightWrist = WRIST_HOLD[rec.rigKey] or CFrame.identity,
+		LeftWrist = WRIST_HOLD[rec.rigKey] or CFrame.identity,
 	}
 
 	for k, targetCF in pairs(targets) do
@@ -433,6 +510,17 @@ RunService.RenderStepped:Connect(function(dt)
 			state = "CombatIdle"
 		end
 
+		-- Ferramenta de QA (somente Studio): congela uma pose "Estado:passo:alpha"
+		local qa = char:GetAttribute("QAPose")
+		if type(qa) == "string" and RunService:IsStudio() then
+			local qs, qn, qal = string.match(qa, "^(%a+):(%d+):([%d%.]+)$")
+			if qs then
+				state = qs
+				comboStep = tonumber(qn) or 1
+				actionAlpha = tonumber(qal) or 0
+			end
+		end
+
 		if rec.prevState ~= state then
 			rec.prevState = state
 			rec.stateElapsed = 0
@@ -534,6 +622,10 @@ RunService.RenderStepped:Connect(function(dt)
 				elseif animState == "HitReactHeavy" then 0.36
 				elseif animState == "HitReactLight" then 0.22
 				else 0.40
+			local eClip = if CLIP_STATES[animState] then CombatClips.find(rigKey, animState, comboStep) else nil
+			if eClip then
+				dur = if animState == "Windup" then 0.52 else eClip.duration
+			end
 			local actionAlpha = math.clamp(rec.stateElapsed / dur, 0, 1)
 
 			if animState == "TailWindup" or animState == "TailStrike" or animState == "Grabbing" then

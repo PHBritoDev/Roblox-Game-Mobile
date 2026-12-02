@@ -72,12 +72,33 @@ function CharacterRigBuilder.buildArticulatedRig(rigKey, rootPart, container, cu
 
 	local joints = {}
 
-	-- Raiz -> Tronco (frente real = -Z)
+	-- V41: Pelve oculta (pivo no quadril) -> Cintura -> Tronco. Permite torcer o tronco sem girar as pernas.
+	local pelvisRel = Vector3.new(torsoInfo.relPos.X, torsoInfo.relPos.Y - torsoInfo.size.Y * 0.40, torsoInfo.relPos.Z)
+	local pelvis = Instance.new("Part")
+	pelvis.Name = "Rig_Pelvis"
+	pelvis.Size = Vector3.new(torsoInfo.size.X * 0.6, 0.3, torsoInfo.size.Z * 0.6)
+	pelvis.Transparency = 1
+	pelvis.CanCollide = false
+	pelvis.CanTouch = false
+	pelvis.CanQuery = false
+	pelvis.Massless = true
+	pelvis.Anchored = true
+	pelvis.CFrame = rootPart.CFrame * facingRot * CFrame.new(pelvisRel)
+	pelvis.Parent = container
+	parts.Pelvis = { part = pelvis, relPos = pelvisRel, size = pelvis.Size }
+
 	joints.RootJoint = makeMotor(
 		"RigRootJoint",
 		rootPart,
+		pelvis,
+		facingRot * CFrame.new(pelvisRel),
+		CFrame.identity
+	)
+	joints.Waist = makeMotor(
+		"RigWaist",
+		pelvis,
 		torsoInfo.part,
-		facingRot * CFrame.new(torsoInfo.relPos),
+		CFrame.new(torsoInfo.relPos - pelvisRel),
 		CFrame.identity
 	)
 
@@ -115,24 +136,43 @@ function CharacterRigBuilder.buildArticulatedRig(rigKey, rootPart, container, cu
 	local lHipLocal = Vector3.new(0, lLegInfo.size.Y * 0.44, 0)
 	joints.LeftHip = makeMotor(
 		"RigLeftHip",
-		torsoInfo.part,
+		pelvis,
 		lLegInfo.part,
-		CFrame.new((lLegInfo.relPos + lHipLocal) - torsoInfo.relPos),
+		CFrame.new((lLegInfo.relPos + lHipLocal) - pelvisRel),
 		CFrame.new(lHipLocal)
 	)
 
 	local rHipLocal = Vector3.new(0, rLegInfo.size.Y * 0.44, 0)
 	joints.RightHip = makeMotor(
 		"RigRightHip",
-		torsoInfo.part,
+		pelvis,
 		rLegInfo.part,
-		CFrame.new((rLegInfo.relPos + rHipLocal) - torsoInfo.relPos),
+		CFrame.new((rLegInfo.relPos + rHipLocal) - pelvisRel),
 		CFrame.new(rHipLocal)
 	)
 
+	-- V41: Maos ocultas com pulso articulado (a arma fica presa na mao e o pulso gira de verdade nos golpes)
+	for _, side in ipairs({ "Left", "Right" }) do
+		local armInfo = parts[side .. "Arm"]
+		local hand = Instance.new("Part")
+		hand.Name = "Rig_" .. side .. "Hand"
+		hand.Size = Vector3.new(0.2, 0.2, 0.2)
+		hand.Transparency = 1
+		hand.CanCollide = false
+		hand.CanTouch = false
+		hand.CanQuery = false
+		hand.Massless = true
+		local handLocal = Vector3.new(0, -armInfo.size.Y * 0.40, -armInfo.size.Z * 0.08)
+		hand.CFrame = armInfo.part.CFrame * CFrame.new(handLocal)
+		hand.Anchored = true
+		hand.Parent = container
+		parts[side .. "Hand"] = { part = hand, relPos = armInfo.relPos + handLocal, size = hand.Size }
+		joints[side .. "Wrist"] = makeMotor("Rig" .. side .. "Wrist", armInfo.part, hand, CFrame.new(handLocal), CFrame.identity)
+	end
+
 	-- 3) Libera Anchored somente apos todos os 6 Motor6D conectados ao rootPart
-	for _, partName in ipairs(partOrder) do
-		parts[partName].part.Anchored = false
+	for _, info in pairs(parts) do
+		info.part.Anchored = false
 	end
 
 	local lowestY = math.min(
@@ -152,24 +192,39 @@ function CharacterRigBuilder.buildArticulatedRig(rigKey, rootPart, container, cu
 	}
 end
 
--- Anexa uma arma 3D do catalogo diretamente a mao (RightArm ou LeftArm) via Motor6D com BaseC0 salvo!
-function CharacterRigBuilder.attachWeaponToArm(rigData, side, weaponKey, weaponScale, gripOffset, gripAngles)
+local AXIS_ROT = {
+	["-Z"] = CFrame.identity,
+	["+Z"] = CFrame.Angles(0, math.pi, 0),
+	["+Y"] = CFrame.Angles(math.rad(90), 0, 0),
+	["-Y"] = CFrame.Angles(math.rad(-90), 0, 0),
+	["+X"] = CFrame.Angles(0, math.rad(-90), 0),
+	["-X"] = CFrame.Angles(0, math.rad(90), 0),
+}
+local AXIS_VEC = { ["-Z"] = Vector3.new(0, 0, -1), ["+Z"] = Vector3.new(0, 0, 1), ["+Y"] = Vector3.new(0, 1, 0), ["-Y"] = Vector3.new(0, -1, 0), ["+X"] = Vector3.new(1, 0, 0), ["-X"] = Vector3.new(-1, 0, 0) }
+
+-- V41: a arma e soldada na MAO pelo ponto de empunhadura real do cabo (nao pelo centro da malha).
+-- No referencial da mao: -Z = direcao da lamina/cabeca da arma, saindo do punho fechado.
+function CharacterRigBuilder.attachWeaponToArm(rigData, side, weaponKey, weaponScale, _gripOffset, gripAngles)
+	local handInfo = rigData.parts[side .. "Hand"]
 	local armInfo = if side == "Left" then rigData.parts.LeftArm else rigData.parts.RightArm
 	if not armInfo then
 		return nil, nil
 	end
+	local catalog = StudioAssets.CATALOG[weaponKey]
 	local wTmpl = StudioAssets.createTemplate(weaponKey)
 	local wMesh
 	local scale = weaponScale or 1.0
+	local size
 	if wTmpl and wTmpl.template then
 		wMesh = wTmpl.template:Clone()
-		wMesh.Size = wTmpl.size * scale
+		size = wTmpl.size * scale
 	else
 		wMesh = Instance.new("Part")
-		wMesh.Size = Vector3.new(0.6, 4.8 * scale, 0.6)
+		size = Vector3.new(0.6, 0.6, 4.8 * scale)
 		wMesh.Color = Color3.fromRGB(165, 110, 74)
 		wMesh.Material = Enum.Material.Wood
 	end
+	wMesh.Size = size
 	wMesh.Name = "RigWeapon_" .. side
 	wMesh.Anchored = true
 	wMesh.CanCollide = false
@@ -179,14 +234,32 @@ function CharacterRigBuilder.attachWeaponToArm(rigData, side, weaponKey, weaponS
 	wMesh.CastShadow = true
 	wMesh.Parent = armInfo.part.Parent
 
-	local handOffset = Vector3.new(0, -armInfo.size.Y * 0.42, 0) + (gripOffset or Vector3.zero)
-	local rot = gripAngles or CFrame.Angles(math.rad(15), 0, 0)
+	local grip = catalog and catalog.grip or { point = Vector3.new(0, 0, 0.36), bladeAxis = "-Z", roll = 0 }
+	local gripPoint = grip.point * size
+	local axisRot = AXIS_ROT[grip.bladeAxis] or CFrame.identity
+	local c1 = CFrame.new(gripPoint) * axisRot * CFrame.Angles(0, 0, math.rad(grip.roll or 0))
+
+	-- Pontos da lamina para o rastro (base logo acima do punho, ponta na extremidade oposta)
+	local axisVec = AXIS_VEC[grip.bladeAxis] or Vector3.new(0, 0, -1)
+	local extent = math.abs(axisVec:Dot(size)) * 0.5
+	local baseAtt = Instance.new("Attachment")
+	baseAtt.Name = "BladeBase"
+	baseAtt.Position = gripPoint + axisVec * (extent * 0.35)
+	baseAtt.Parent = wMesh
+	local tipAtt = Instance.new("Attachment")
+	tipAtt.Name = "BladeTip"
+	tipAtt.Position = axisVec * extent * 0.98
+	tipAtt.Parent = wMesh
+	wMesh:SetAttribute("BladeLength", (tipAtt.Position - gripPoint).Magnitude)
+
+	local part0 = if handInfo then handInfo.part else armInfo.part
+	local baseC0 = if handInfo then CFrame.identity else CFrame.new(0, -armInfo.size.Y * 0.42, 0)
 	local motor = makeMotor(
 		"RigWeaponMotor_" .. side,
-		armInfo.part,
+		part0,
 		wMesh,
-		CFrame.new(handOffset) * rot,
-		CFrame.identity
+		baseC0 * (gripAngles or CFrame.Angles(math.rad(12), 0, 0)),
+		c1
 	)
 	wMesh.Anchored = false
 	return wMesh, motor

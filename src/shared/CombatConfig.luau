@@ -49,7 +49,10 @@ CombatConfig.PLAYER = {
 	DashIFrameDuration = 0.24,
 	AttackRange = 11.5,
 	BaseDamage = 24,
-	ComboMultipliers = { 1.0, 1.15, 1.35, 1.85 },
+	ComboMultipliers = { 1.0, 1.12, 1.3, 1.5, 2.1 },
+	-- Atraso ate o quadro de impacto de cada golpe do combo (s) — casado com CombatClips
+	ComboImpactDelay = { 0.085, 0.09, 0.17, 0.15, 0.35 },
+	SpecialImpactDelay = 0.17,
 	ComboCooldown = 0.34,
 	CritChance = 0.18,
 	CritMultiplier = 1.65,

@@ -233,7 +233,16 @@ end
 -- =========================================================================
 -- ASSINATURAS VISUAIS UNICAS POR PERSONAGEM (§15.12)
 -- =========================================================================
+-- V41: estes eventos agora sao desenhados pelo CombatVFXV41 (marcadores de animacao + VFXKit)
+local V41_HANDLED = {
+	DamageNumber = true, PlayerSlash = true, PlayerSpecial = true, HitImpact = true, PlayerDash = true, PerfectDodge = true,
+	EnemyWeakSlash = true, EnemyStrongSlash = true, EnemySlash = true, MiniBossDualScythe = true,
+	BossTriBladeSlash = true, BossAirStrike = true, EnemyDefeat = true,
+}
 CombatVFXEvent.OnClientEvent:Connect(function(kind, pos, color, arg1, arg2)
+	if V41_HANDLED[kind] then
+		return
+	end
 	if kind == "DamageNumber" then
 		spawnDamageNumber(pos, color, arg1, arg2 == true)
 

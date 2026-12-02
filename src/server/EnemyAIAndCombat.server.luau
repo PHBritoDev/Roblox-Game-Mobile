@@ -220,7 +220,8 @@ local function createEnemyModel(specKey, homePos, zoneName, arenaIdx)
 				else Vector3.new(0.15, -0.25, -0.45)
 			local gripRot = if spec.tier == 4 then CFrame.Angles(math.rad(-35), if side == "Right" then math.rad(15) else math.rad(-15), 0)
 				else CFrame.Angles(math.rad(-22), 0, 0)
-			local wMesh = CharacterRigBuilder.attachWeaponToArm(rigData, side, spec.weaponKey, spec.weaponScale, gripOff, gripRot)
+			local wMesh = CharacterRigBuilder.attachWeaponToArm(rigData, side, spec.weaponKey, spec.weaponScale, nil, nil)
+			local _ = gripOff, gripRot
 			if wMesh then
 				attachWeaponTrail(wMesh, Color3.fromRGB(255, 240, 250), spec.vfxColor)
 			end
@@ -503,7 +504,7 @@ local function enemiesInArc(origin, aimLook, range, minDot)
 	return list
 end
 
-CombatAction.OnServerEvent:Connect(function(player, actionType, payload)
+CombatAction.OnServerEvent:Connect(function(player, actionType, payload, variant)
 	local char = player.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart")
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -590,7 +591,7 @@ CombatAction.OnServerEvent:Connect(function(player, actionType, payload)
 		if now - cd.lastHit > CombatConfig.PLAYER.ComboHitWindow then
 			cd.combo = 1
 		else
-			cd.combo = (cd.combo % 4) + 1
+			cd.combo = (cd.combo % 5) + 1
 		end
 		cd.lastHit = now
 		player:SetAttribute("ComboStep", cd.combo)
@@ -601,16 +602,38 @@ CombatAction.OnServerEvent:Connect(function(player, actionType, payload)
 	pc.lastAttackAt = now
 	pc.lastAttackPos = root.Position
 
-	local range = if isSpecial then CombatConfig.PLAYER.SpecialRange else CombatConfig.PLAYER.AttackRange
-	local mult = if isSpecial then CombatConfig.PLAYER.SpecialDamageMultiplier else (CombatConfig.PLAYER.ComboMultipliers[cd.combo] or 1.0)
+	-- V41: o dano acontece no QUADRO de impacto da animacao (sincronizado com os marcadores do clip)
+	local comboAtSwing = cd.combo
+	-- Variantes de golpe: mergulho aereo (Plunge) e corte em investida (DashSlash)
+	local variantKind = if (not isSpecial) and (variant == "Plunge" or variant == "DashSlash") then variant else nil
+	local impactDelay = if isSpecial then (CombatConfig.PLAYER.SpecialImpactDelay or 0.16)
+		elseif variantKind == "Plunge" then 0.30
+		elseif variantKind == "DashSlash" then 0.11
+		else ((CombatConfig.PLAYER.ComboImpactDelay or {})[comboAtSwing] or 0.08)
+	task.delay(impactDelay, function()
+	if not player.Parent or not root.Parent then
+		return
+	end
+	local hum2 = char:FindFirstChildOfClass("Humanoid")
+	if not hum2 or hum2.Health <= 0 then
+		return
+	end
+	local range = if isSpecial then CombatConfig.PLAYER.SpecialRange
+		elseif variantKind == "Plunge" then CombatConfig.PLAYER.AttackRange + 3
+		elseif variantKind == "DashSlash" then CombatConfig.PLAYER.AttackRange + 2
+		else CombatConfig.PLAYER.AttackRange
+	local mult = if isSpecial then CombatConfig.PLAYER.SpecialDamageMultiplier
+		elseif variantKind == "Plunge" then 1.7
+		elseif variantKind == "DashSlash" then 1.4
+		else (CombatConfig.PLAYER.ComboMultipliers[comboAtSwing] or 1.0)
 	local landed = false
 	local firstTarget = nil
-	for _, info in ipairs(enemiesInArc(root.Position, aimLook, range, if isSpecial then -2 else -0.2)) do
+	for _, info in ipairs(enemiesInArc(root.Position, aimLook, range, if isSpecial or comboAtSwing == 4 or variantKind == "Plunge" then -2 else -0.2)) do
 		local e = info.e
-		local isCrit = math.random() < CombatConfig.PLAYER.CritChance or (cd.combo == 4 and not isSpecial)
+		local isCrit = math.random() < CombatConfig.PLAYER.CritChance or (comboAtSwing == 5 and not isSpecial)
 		local dmg = math.floor(baseDmg * mult * (if isCrit then CombatConfig.PLAYER.CritMultiplier else 1) + 0.5)
-		local heavyHit = isCrit or isSpecial or (cd.combo == 4)
-		local pushDir = if (isSpecial or cd.combo == 4) and info.dist > 0.1 then info.flat else nil
+		local heavyHit = isCrit or isSpecial or (comboAtSwing >= 4)
+		local pushDir = if (isSpecial or comboAtSwing == 5) and info.dist > 0.1 then info.flat else nil
 		if applyHitToEnemy(player, e, dmg, isCrit, heavyHit, pushDir) > 0 then
 			landed = true
 			firstTarget = firstTarget or e
@@ -630,7 +653,7 @@ CombatAction.OnServerEvent:Connect(function(player, actionType, payload)
 			pc.chain = 0
 		end
 		player:SetAttribute("ComboChain", pc.chain)
-		if pc.chain >= CombatConfig.PLAYER.ComboFinisherHits and now >= pc.finisherReadyAt and firstTarget and firstTarget.alive then
+		if pc.chain >= CombatConfig.PLAYER.ComboFinisherHits and comboAtSwing == 5 and now >= pc.finisherReadyAt and firstTarget and firstTarget.alive then
 			pc.chain = 0
 			pc.finisherReadyAt = now + CombatConfig.PLAYER.ComboFinisherCooldown
 			player:SetAttribute("ComboChain", 0)
@@ -651,6 +674,7 @@ CombatAction.OnServerEvent:Connect(function(player, actionType, payload)
 			end)
 		end
 	end
+	end)
 end)
 
 -- =========================================================================

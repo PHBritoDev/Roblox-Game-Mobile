@@ -189,6 +189,8 @@ StudioAssets.CATALOG = {
 
 	-- Armas 3D Separadas (No 7 Bastao, Foices Sakura, No 8 Alabarda 3 Laminas, Bastao do Jogador)
 	PlayerWoodClub = {
+		-- Empunhadura: cabo (pomo) no +Z, cabeca do bastao para -Z
+		grip = { point = Vector3.new(0, 0, 0.36), bladeAxis = "-Z", roll = 0 },
 		meshId = "rbxassetid://76296589290952",
 		textureId = "rbxassetid://114520858633144",
 		size = Vector3.new(0.65, 0.65, 4.6),
@@ -197,6 +199,7 @@ StudioAssets.CATALOG = {
 		sinkRatio = 0.0,
 	},
 	WeaponSakuraStaff_N7 = {
+		grip = { point = Vector3.new(0, -0.22, 0), bladeAxis = "+Y", roll = 0 },
 		meshId = "rbxassetid://119790347168975",
 		textureId = "rbxassetid://136999283749007",
 		size = Vector3.new(2.0, 6.8, 2.0),
@@ -205,6 +208,7 @@ StudioAssets.CATALOG = {
 		sinkRatio = 0.0,
 	},
 	WeaponSakuraScythe = {
+		grip = { point = Vector3.new(0, -0.30, 0), bladeAxis = "+Y", roll = 90 },
 		meshId = "rbxassetid://136417735194036",
 		textureId = "rbxassetid://93555303736109",
 		size = Vector3.new(4.4, 8.2, 0.9),
@@ -213,6 +217,7 @@ StudioAssets.CATALOG = {
 		sinkRatio = 0.0,
 	},
 	WeaponTriBladeHalberd_N8 = {
+		grip = { point = Vector3.new(0, -0.20, 0), bladeAxis = "+Y", roll = 90 },
 		meshId = "rbxassetid://84463315261048",
 		textureId = "rbxassetid://127239101202193",
 		size = Vector3.new(5.8, 13.0, 1.2),

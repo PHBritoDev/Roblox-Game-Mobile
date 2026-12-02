@@ -50,3 +50,30 @@ Remodelagem completa de personagens/NPC/árvores no Blender com upload (requer O
   - Boss final: `boss_guitar`.
 - **Orçamento de EditableMesh:** as árvores foram reduzidas a ícosaedros facetados.
   - Se o orçamento acabar em aparelhos fracos, o renderizador cai automaticamente para as malhas antigas.
+
+## Rodada 3 — Combate (V41)
+
+- **Personagens:** as peles 3D feitas no Blender foram removidas e os personagens voltaram aos modelos originais do jogo.
+- **Rig completo:**
+  - Pelve, cintura (o tronco torce sem girar as pernas), pescoço, ombros, pulsos (mãos ocultas) e quadris.
+- **Armas presas na mão pelo cabo:**
+  - Cada arma tem um ponto de empunhadura e um eixo da lâmina no catálogo (`StudioAssets` → `grip`).
+  - Pontos BladeBase/BladeTip alimentam o rastro.
+- **Animações por keyframes (`shared/CombatClips.luau`):**
+  - Interpolação Catmull-Rom, com antecipação, impacto e follow-through.
+  - Jogador:
+    - combo de 5 golpes: horizontal, diagonal ascendente, vertical com salto, giro duplo e salto-esmagamento;
+    - golpe aéreo (mergulho), corte em investida (após o dash) e Florada.
+  - Inimigos: N.2 (corte e estocada), N.3 (golpe acima da cabeça), N.4 (X e giro duplo) e N.5 (varredura e golpe descendente).
+- **Marcadores de animação:** disparam os VFX e sons no quadro exato do golpe.
+  - O dano no servidor também espera o quadro de impacto (`ComboImpactDelay`).
+- **VFX novos com texturas próprias** (`assets/vfx`, geradas por script):
+  - meia-lua de corte com núcleo HDR;
+  - flash e estrela de impacto, linhas radiais, faíscas, estilhaços;
+  - anel de choque, rachadura incandescente;
+  - linhas de velocidade e flash de tela;
+  - números de dano com pop.
+- **Peso dos golpes:** hit-stop e tremor de câmera.
+- **Ritmo do combo:** buffer de entrada com cancelamento após o impacto, e magnetismo de alvo no avanço.
+- **Auras por hierarquia** (chama + partículas + luz), com contorno elemental no jogador em combate e nos chefes.
+  - Aviso de ataque na arma dos inimigos.
