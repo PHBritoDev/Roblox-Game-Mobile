@@ -1,0 +1,599 @@
+-- V42: atmosfera local por regiao (luz, ceu, particulas no ar, mixagem de som, titulo de chegada,
+-- fade de viagem e lava animada). Tudo no cliente; a Floresta Sakura continua com o ciclo do servidor.
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Lighting = game:GetService("Lighting")
+local SoundService = game:GetService("SoundService")
+local TweenService = game:GetService("TweenService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+
+local WorldRegions = require(ReplicatedStorage:WaitForChild("WorldRegions"))
+local player = Players.LocalPlayer
+local rng = Random.new()
+
+---------------------------------------------------------------------------
+-- Iluminacao: mistura suave do estado do servidor para o perfil da regiao
+---------------------------------------------------------------------------
+local PROPS = {
+	{ Lighting, "ClockTime", "clock" },
+	{ Lighting, "Brightness", "brightness" },
+	{ Lighting, "Ambient", "ambient" },
+	{ Lighting, "OutdoorAmbient", "outdoor" },
+	{ Lighting, "ColorShift_Top", "sunTint" },
+	{ Lighting, "ColorShift_Bottom", "shadeTint" },
+	{ Lighting, "ExposureCompensation", "exposure" },
+	{ Lighting, "GeographicLatitude", "geoLatitude" },
+	{ Lighting, "EnvironmentDiffuseScale", "envDiffuse" },
+	{ Lighting, "EnvironmentSpecularScale", "envSpecular" },
+}
+
+local function effects()
+	return {
+		atm = Lighting:FindFirstChildOfClass("Atmosphere"),
+		bloom = Lighting:FindFirstChildOfClass("BloomEffect"),
+		grade = Lighting:FindFirstChild("DreamcoreColor") or Lighting:FindFirstChildOfClass("ColorCorrectionEffect"),
+		rays = Lighting:FindFirstChildOfClass("SunRaysEffect"),
+		sky = Lighting:FindFirstChildOfClass("Sky"),
+		clouds = Workspace.Terrain:FindFirstChildOfClass("Clouds"),
+	}
+end
+
+local FACES = { "Bk", "Dn", "Ft", "Lf", "Rt", "Up" }
+local savedSky = nil
+local function setRegionSky(region)
+	local sky = Lighting:FindFirstChildOfClass("Sky")
+	if not sky then
+		return
+	end
+	if region and region.skybox then
+		if not savedSky then
+			savedSky = { stars = sky.CelestialBodiesShown }
+			for _, f in ipairs(FACES) do
+				savedSky[f] = sky["Skybox" .. f]
+			end
+		end
+		for _, f in ipairs(FACES) do
+			sky["Skybox" .. f] = "rbxassetid://" .. tostring(region.skybox[f])
+		end
+	elseif savedSky then
+		for _, f in ipairs(FACES) do
+			sky["Skybox" .. f] = savedSky[f]
+		end
+		savedSky = nil
+	end
+end
+
+local function snapshot()
+	local e = effects()
+	local s = {}
+	for _, p in ipairs(PROPS) do
+		s[p[3]] = p[1][p[2]]
+	end
+	if e.atm then
+		s.atmColor, s.atmDecay, s.atmDensity, s.atmHaze, s.atmGlare, s.atmOffset = e.atm.Color, e.atm.Decay, e.atm.Density, e.atm.Haze, e.atm.Glare, e.atm.Offset
+	end
+	if e.bloom then
+		s.bloom, s.bloomThreshold = e.bloom.Intensity, e.bloom.Threshold
+	end
+	if e.grade then
+		s.tint, s.saturation, s.contrast = e.grade.TintColor, e.grade.Saturation, e.grade.Contrast
+	end
+	if e.rays then
+		s.rays = e.rays.Intensity
+	end
+	if e.sky then
+		s.stars = e.sky.StarCount
+	end
+	if e.clouds then
+		s.cloudCover, s.cloudDensity, s.cloudColor = e.clouds.Cover, e.clouds.Density, e.clouds.Color
+	end
+	return s
+end
+
+local function mix(a, b, t)
+	if a == nil then
+		return b
+	end
+	if b == nil then
+		return a
+	end
+	if typeof(a) == "Color3" then
+		return a:Lerp(b, t)
+	end
+	return a + (b - a) * t
+end
+
+local function apply(from, to, t)
+	local e = effects()
+	for _, p in ipairs(PROPS) do
+		local key = p[3]
+		local v
+		if key == "clock" and from.clock and to.clock then
+			local d = (to.clock - from.clock + 12) % 24 - 12
+			v = (from.clock + d * t) % 24
+		else
+			v = mix(from[key], to[key], t)
+		end
+		if v ~= nil then
+			p[1][p[2]] = v
+		end
+	end
+	if e.atm then
+		e.atm.Color = mix(from.atmColor, to.atmColor, t)
+		e.atm.Decay = mix(from.atmDecay, to.atmDecay, t)
+		e.atm.Density = mix(from.atmDensity, to.atmDensity, t)
+		e.atm.Haze = mix(from.atmHaze, to.atmHaze, t)
+		e.atm.Glare = mix(from.atmGlare, to.atmGlare, t)
+		e.atm.Offset = mix(from.atmOffset, to.atmOffset, t)
+	end
+	if e.bloom then
+		e.bloom.Intensity = mix(from.bloom, to.bloom, t)
+		e.bloom.Threshold = mix(from.bloomThreshold, to.bloomThreshold, t)
+	end
+	if e.grade then
+		e.grade.TintColor = mix(from.tint, to.tint, t)
+		e.grade.Saturation = mix(from.saturation, to.saturation, t)
+		e.grade.Contrast = mix(from.contrast, to.contrast, t)
+	end
+	if e.rays then
+		e.rays.Intensity = mix(from.rays, to.rays, t)
+	end
+	if e.sky and from.stars and to.stars then
+		e.sky.StarCount = math.floor(mix(from.stars, to.stars, t) + 0.5)
+	end
+	if e.clouds then
+		e.clouds.Cover = mix(from.cloudCover, to.cloudCover, t)
+		e.clouds.Density = mix(from.cloudDensity, to.cloudDensity, t)
+		e.clouds.Color = mix(from.cloudColor, to.cloudColor, t)
+	end
+end
+
+---------------------------------------------------------------------------
+-- UI: fade de viagem + titulo de chegada + aviso de queimadura
+---------------------------------------------------------------------------
+local gui = Instance.new("ScreenGui")
+gui.Name = "RegionHUD"
+gui.IgnoreGuiInset = true
+gui.ResetOnSpawn = false
+gui.DisplayOrder = 40
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local fade = Instance.new("Frame")
+fade.Size = UDim2.fromScale(1, 1)
+fade.BackgroundColor3 = Color3.new(0, 0, 0)
+fade.BackgroundTransparency = 1
+fade.BorderSizePixel = 0
+fade.ZIndex = 10
+fade.Parent = gui
+
+local burn = Instance.new("ImageLabel")
+burn.Size = UDim2.fromScale(1, 1)
+burn.BackgroundTransparency = 1
+burn.Image = "rbxassetid://111525707427788"
+burn.ImageColor3 = Color3.fromRGB(255, 70, 20)
+burn.ImageTransparency = 1
+burn.ScaleType = Enum.ScaleType.Stretch
+burn.ZIndex = 5
+burn.Parent = gui
+
+local titleHolder = Instance.new("Frame")
+titleHolder.AnchorPoint = Vector2.new(0.5, 0)
+titleHolder.Position = UDim2.fromScale(0.5, 0.16)
+titleHolder.Size = UDim2.fromScale(0.8, 0.16)
+titleHolder.BackgroundTransparency = 1
+titleHolder.ZIndex = 8
+titleHolder.Parent = gui
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.fromScale(1, 0.62)
+title.BackgroundTransparency = 1
+title.Font = Enum.Font.Fondamento
+title.TextScaled = true
+title.TextColor3 = Color3.fromRGB(255, 236, 214)
+title.TextStrokeColor3 = Color3.fromRGB(40, 10, 4)
+title.TextStrokeTransparency = 0.4
+title.TextTransparency = 1
+title.ZIndex = 8
+title.Parent = titleHolder
+
+local subtitle = Instance.new("TextLabel")
+subtitle.Position = UDim2.fromScale(0, 0.64)
+subtitle.Size = UDim2.fromScale(1, 0.3)
+subtitle.BackgroundTransparency = 1
+subtitle.Font = Enum.Font.Fondamento
+subtitle.TextScaled = true
+subtitle.TextColor3 = Color3.fromRGB(255, 180, 120)
+subtitle.TextTransparency = 1
+subtitle.TextStrokeTransparency = 1
+subtitle.ZIndex = 8
+subtitle.Parent = titleHolder
+
+local line = Instance.new("Frame")
+line.AnchorPoint = Vector2.new(0.5, 0)
+line.Position = UDim2.fromScale(0.5, 0.62)
+line.Size = UDim2.new(0, 0, 0, 2)
+line.BorderSizePixel = 0
+line.BackgroundColor3 = Color3.fromRGB(255, 160, 90)
+line.ZIndex = 8
+line.Parent = titleHolder
+
+local function showTitle(region)
+	title.Text = region.displayName
+	subtitle.Text = region.subtitle or ""
+	local inInfo = TweenInfo.new(1.6, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
+	TweenService:Create(title, inInfo, { TextTransparency = 0, TextStrokeTransparency = 0.5 }):Play()
+	TweenService:Create(subtitle, inInfo, { TextTransparency = 0.1 }):Play()
+	TweenService:Create(line, TweenInfo.new(2.2, Enum.EasingStyle.Quint), { Size = UDim2.new(0.42, 0, 0, 2) }):Play()
+	task.delay(5.5, function()
+		local outInfo = TweenInfo.new(2, Enum.EasingStyle.Sine, Enum.EasingDirection.In)
+		TweenService:Create(title, outInfo, { TextTransparency = 1, TextStrokeTransparency = 1 }):Play()
+		TweenService:Create(subtitle, outInfo, { TextTransparency = 1 }):Play()
+		TweenService:Create(line, outInfo, { Size = UDim2.new(0, 0, 0, 2) }):Play()
+	end)
+end
+
+player:GetAttributeChangedSignal("Travelling"):Connect(function()
+	local on = player:GetAttribute("Travelling") == true
+	TweenService:Create(fade, TweenInfo.new(if on then 0.5 else 1.1, Enum.EasingStyle.Sine), { BackgroundTransparency = if on then 0 else 1 }):Play()
+end)
+
+player:GetAttributeChangedSignal("LavaBurnAt"):Connect(function()
+	burn.ImageTransparency = 0.35
+	TweenService:Create(burn, TweenInfo.new(0.7, Enum.EasingStyle.Quad), { ImageTransparency = 1 }):Play()
+end)
+
+---------------------------------------------------------------------------
+-- Particulas no ar ao redor da camera (brasas subindo + cinza caindo)
+---------------------------------------------------------------------------
+local airFolder = Instance.new("Folder")
+airFolder.Name = "RegionAirFX"
+airFolder.Parent = Workspace
+
+local airAnchor = Instance.new("Part")
+airAnchor.Name = "AnchorAr"
+airAnchor.Anchored = true
+airAnchor.CanCollide = false
+airAnchor.CanQuery = false
+airAnchor.CanTouch = false
+airAnchor.Transparency = 1
+airAnchor.Size = Vector3.new(120, 40, 120)
+airAnchor.Parent = airFolder
+
+local function emitter(name, props)
+	local e = Instance.new("ParticleEmitter")
+	e.Name = name
+	for k, v in pairs(props) do
+		e[k] = v
+	end
+	e.Enabled = false
+	e.Parent = airAnchor
+	return e
+end
+
+local embersAir = emitter("BrasasNoAr", {
+	Texture = "rbxassetid://86303642909731",
+	Color = ColorSequence.new(Color3.fromRGB(255, 214, 150), Color3.fromRGB(255, 90, 30)),
+	LightEmission = 1,
+	LightInfluence = 0,
+	Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.28), NumberSequenceKeypoint.new(0.7, 0.2), NumberSequenceKeypoint.new(1, 0) }),
+	Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.15, 0.1), NumberSequenceKeypoint.new(1, 1) }),
+	Lifetime = NumberRange.new(4, 7),
+	Rate = 16,
+	Speed = NumberRange.new(1.5, 4),
+	SpreadAngle = Vector2.new(60, 60),
+	Acceleration = Vector3.new(1.4, 1.6, 0.5),
+	Drag = 0.25,
+	RotSpeed = NumberRange.new(-60, 60),
+	Shape = Enum.ParticleEmitterShape.Box,
+	ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume,
+	EmissionDirection = Enum.NormalId.Top,
+})
+
+local ashAir = emitter("CinzaNoAr", {
+	Texture = "rbxassetid://104075324509448",
+	Color = ColorSequence.new(Color3.fromRGB(110, 100, 100), Color3.fromRGB(60, 56, 58)),
+	LightEmission = 0,
+	LightInfluence = 1,
+	Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.22), NumberSequenceKeypoint.new(1, 0.16) }),
+	Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.2, 0.35), NumberSequenceKeypoint.new(0.85, 0.4), NumberSequenceKeypoint.new(1, 1) }),
+	Lifetime = NumberRange.new(7, 11),
+	Rate = 22,
+	Speed = NumberRange.new(0.5, 1.2),
+	SpreadAngle = Vector2.new(180, 180),
+	Acceleration = Vector3.new(1.2, -0.9, 0.6),
+	RotSpeed = NumberRange.new(-90, 90),
+	Rotation = NumberRange.new(0, 360),
+	Shape = Enum.ParticleEmitterShape.Box,
+	ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume,
+})
+
+local function lowQuality()
+	local ok, q = pcall(function()
+		return UserSettings().GameSettings.SavedQualityLevel.Value
+	end)
+	return ok and q > 0 and q <= 3
+end
+
+---------------------------------------------------------------------------
+-- Audio regional: cama grave + eventos aleatorios espacados + musica com silencio
+---------------------------------------------------------------------------
+local group = SoundService:FindFirstChild("RegionAmbientGroup") or Instance.new("SoundGroup")
+group.Name = "RegionAmbientGroup"
+group.Volume = 0.7
+group.Parent = SoundService
+
+local audioFolder = Instance.new("Folder")
+audioFolder.Name = "RegionAudio"
+audioFolder.Parent = SoundService
+
+local function newSound(id, vol, looped)
+	local s = Instance.new("Sound")
+	s.SoundId = id
+	s.Volume = vol or 0.5
+	s.Looped = looped == true
+	s.SoundGroup = group
+	s.Parent = audioFolder
+	return s
+end
+
+local audio = { region = nil, bed = nil, music = {}, oneShotAt = {}, nextMusicAt = 0, musicIdx = 0, playing = nil }
+
+local function fadeTo(s, vol, dur)
+	if not s then
+		return
+	end
+	TweenService:Create(s, TweenInfo.new(dur or 3, Enum.EasingStyle.Sine), { Volume = vol }):Play()
+end
+
+local function startRegionAudio(region)
+	local cfg = region.audio
+	if not cfg then
+		return
+	end
+	audio.region = region
+	if cfg.bed then
+		audio.bed = audio.bed or newSound(cfg.bed.id, 0, true)
+		audio.bed.SoundId = cfg.bed.id
+		audio.bed.PlaybackSpeed = cfg.bed.pitch or 1
+		audio.bed:Play()
+		fadeTo(audio.bed, cfg.bed.volume, 4)
+	end
+	table.clear(audio.oneShotAt)
+	for i, o in ipairs(cfg.oneShots or {}) do
+		audio.oneShotAt[i] = os.clock() + rng:NextNumber(8, o.gapMin)
+	end
+	-- primeira musica entra depois de alguns segundos de silencio (respira com a chegada)
+	audio.nextMusicAt = os.clock() + 9
+end
+
+local function stopRegionAudio()
+	if audio.bed then
+		fadeTo(audio.bed, 0, 3)
+	end
+	if audio.playing then
+		fadeTo(audio.playing, 0, 3)
+		local s = audio.playing
+		task.delay(3.2, function()
+			if s ~= audio.playing then
+				s:Stop()
+			end
+		end)
+		audio.playing = nil
+	end
+	audio.region = nil
+end
+
+local function stepAudio(root)
+	local region = audio.region
+	if not region then
+		return
+	end
+	local cfg = region.audio
+	local now = os.clock()
+	-- eventos: roncos distantes com altura/posicao aleatorias (nunca o mesmo som duas vezes igual)
+	for i, o in ipairs(cfg.oneShots or {}) do
+		if now >= (audio.oneShotAt[i] or 0) then
+			audio.oneShotAt[i] = now + rng:NextNumber(o.gapMin, o.gapMax)
+			local s = newSound(o.id, o.volume * rng:NextNumber(0.75, 1.1), false)
+			s.PlaybackSpeed = rng:NextNumber(o.pitchMin or 0.9, o.pitchMax or 1.1)
+			s:Play()
+			s.Ended:Connect(function()
+				s:Destroy()
+			end)
+			task.delay(40, function()
+				if s.Parent then
+					s:Destroy()
+				end
+			end)
+		end
+	end
+	-- musica: toca uma faixa inteira, descansa (silencio), toca a proxima
+	local inCombat = (player:GetAttribute("DynamicMusicState") or "Exploration") ~= "Exploration" and player:GetAttribute("DynamicMusicState") ~= "Alert"
+	if audio.playing then
+		if inCombat then
+			fadeTo(audio.playing, 0, 1.5)
+		elseif audio.playing.Volume < 0.01 and audio.playing.IsPlaying then
+			fadeTo(audio.playing, cfg.musicVolume or 0.2, 3)
+		end
+		if not audio.playing.IsPlaying then
+			audio.playing = nil
+			audio.nextMusicAt = now + rng:NextNumber(cfg.silenceMin or 60, cfg.silenceMax or 120)
+		end
+	elseif now >= audio.nextMusicAt and not inCombat and cfg.music and #cfg.music > 0 then
+		audio.musicIdx = audio.musicIdx % #cfg.music + 1
+		local id = cfg.music[audio.musicIdx]
+		local s = audio.music[id] or newSound(id, 0, false)
+		audio.music[id] = s
+		s.TimePosition = 0
+		s:Play()
+		fadeTo(s, cfg.musicVolume or 0.2, 5)
+		audio.playing = s
+	end
+end
+
+-- Crepitar de fogo 3D nos braseiros mais proximos (pool pequeno, sem custo global)
+local firePool = {}
+for i = 1, 4 do
+	local s = Instance.new("Sound")
+	s.Name = "Crepitar" .. i
+	s.Looped = true
+	s.Volume = 0
+	s.RollOffMode = Enum.RollOffMode.InverseTapered
+	s.RollOffMinDistance = 6
+	s.RollOffMaxDistance = 70
+	s.SoundGroup = group
+	firePool[i] = { sound = s, host = nil }
+end
+local fireHosts = {}
+local lastFireScan = 0
+
+local function stepFires(root, region)
+	local now = os.clock()
+	if now - lastFireScan > 3 then
+		lastFireScan = now
+		table.clear(fireHosts)
+		local folder = Workspace:FindFirstChild("DreamcoreRegions")
+		if folder and region then
+			for _, d in ipairs(folder:GetDescendants()) do
+				if d:IsA("BasePart") and d:GetAttribute("AmbientFire") and (d.Position - root.Position).Magnitude < 90 then
+					table.insert(fireHosts, d)
+				end
+			end
+			table.sort(fireHosts, function(a, b)
+				return (a.Position - root.Position).Magnitude < (b.Position - root.Position).Magnitude
+			end)
+		end
+		local cfg = region and region.audio and region.audio.fire
+		for i, slot in ipairs(firePool) do
+			local host = fireHosts[i]
+			if host and cfg then
+				if slot.host ~= host then
+					slot.sound.SoundId = cfg.id
+					slot.sound.Parent = host
+					slot.sound.PlaybackSpeed = 0.9 + i * 0.05
+					slot.sound.TimePosition = rng:NextNumber(0, 20)
+					slot.sound.Volume = 0
+					slot.sound:Play()
+					fadeTo(slot.sound, cfg.volume, 1.5)
+					slot.host = host
+				end
+			elseif slot.host then
+				fadeTo(slot.sound, 0, 1)
+				slot.host = nil
+			end
+		end
+	end
+end
+
+---------------------------------------------------------------------------
+-- Lava viva: crosta escorre ao longo do fluxo (so texturas proximas)
+---------------------------------------------------------------------------
+local lavaTex = {}
+local lastLavaScan = 0
+local function stepLava(dt, root)
+	local now = os.clock()
+	if now - lastLavaScan > 2.5 then
+		lastLavaScan = now
+		table.clear(lavaTex)
+		local folder = Workspace:FindFirstChild("DreamcoreRegions")
+		if folder then
+			for _, d in ipairs(folder:GetDescendants()) do
+				if d:IsA("Texture") and d.Name == "CrostaLava" then
+					local p = d.Parent
+					if p and p:IsA("BasePart") and (p.Position - root.Position).Magnitude < 700 then
+						table.insert(lavaTex, { tex = d, speed = p:GetAttribute("LavaFlow") or 3 })
+					end
+				end
+			end
+		end
+	end
+	for _, l in ipairs(lavaTex) do
+		l.tex.OffsetStudsV = (l.tex.OffsetStudsV + l.speed * dt) % 4096
+	end
+end
+
+---------------------------------------------------------------------------
+-- Loop principal
+---------------------------------------------------------------------------
+local current = nil
+local blend = 0
+local fromState, regionState = nil, nil
+local leaving = false
+local checkAcc = 0
+
+RunService.RenderStepped:Connect(function(dt)
+	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if not root then
+		return
+	end
+	checkAcc += dt
+	if checkAcc > 0.4 then
+		checkAcc = 0
+		local r = WorldRegions.regionAt(root.Position)
+		if r ~= current then
+			if r then
+				if not current then
+					fromState = snapshot()
+				end
+				regionState = r.lighting
+				current = r
+				leaving = false
+				blend = 0
+				player:SetAttribute("ClientRegion", r.id)
+				showTitle(r)
+				setRegionSky(r)
+				startRegionAudio(r)
+			else
+				leaving = true
+				current = nil
+				player:SetAttribute("ClientRegion", nil)
+				setRegionSky(nil)
+				stopRegionAudio()
+			end
+		end
+	end
+
+	if current or leaving then
+		if current then
+			blend = math.min(1, blend + dt / 2.5)
+		else
+			blend = math.max(0, blend - dt / 2.5)
+		end
+		if fromState and regionState then
+			local t = blend * blend * (3 - 2 * blend)
+			local target = regionState
+			local qa = Lighting:GetAttribute("QA_Overrides")
+			if qa then
+				-- ajuste fino ao vivo no Studio (atributos QA_<chave> no Lighting)
+				target = table.clone(regionState)
+				for k, v in pairs(Lighting:GetAttributes()) do
+					if k:sub(1, 3) == "QA_" then
+						target[k:sub(4)] = v
+					end
+				end
+			end
+			apply(fromState, target, t)
+		end
+		if leaving and blend <= 0 then
+			leaving = false
+			fromState = nil
+		end
+	end
+
+	local inLava = current and current.id == "Lava"
+	embersAir.Enabled = inLava == true
+	ashAir.Enabled = inLava == true
+	if inLava then
+		local low = lowQuality()
+		embersAir.Rate = if low then 7 else 16
+		ashAir.Rate = if low then 8 else 22
+		local cam = Workspace.CurrentCamera
+		local focus = if cam then cam.CFrame.Position:Lerp(root.Position, 0.5) else root.Position
+		airAnchor.CFrame = CFrame.new(focus + Vector3.new(0, 6, 0))
+		stepLava(dt, root)
+	end
+	stepAudio(root)
+	stepFires(root, current)
+end)

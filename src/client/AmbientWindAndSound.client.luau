@@ -108,6 +108,10 @@ local function stepAmbient(dt)
   return
  end
 
+ if localPlayer:GetAttribute("ClientRegion") then
+  petalEmitter.Enabled=false
+  return
+ end
  petalAnchor.CFrame=CFrame.new(root.Position+Vector3.new(0,14,0))
  petalEmitter.Enabled=true
 

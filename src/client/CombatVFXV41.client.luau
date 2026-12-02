@@ -189,6 +189,10 @@ local function setupModel(model, rigKey)
 		return nil
 	end
 	local pal = PALETTE[rigKey] or PALETTE.PlayerTungTung
+	local auraTint = model:GetAttribute("AuraTint")
+	if typeof(auraTint) == "Color3" then
+		pal = { main = auraTint, alt = auraTint:Lerp(Color3.new(1, 0.92, 0.75), 0.55), aura = { auraTint, auraTint:Lerp(Color3.new(0.25, 0.05, 0.02), 0.6) } }
+	end
 	local cfg = AURA_CFG[rigKey]
 	rec = { rigKey = rigKey, trails = {} }
 	local hcfg = HIGHLIGHT[rigKey]

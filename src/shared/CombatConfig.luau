@@ -294,4 +294,52 @@ CombatConfig.AUDIO = {
 	},
 }
 
+-- V42: variantes regionais dos inimigos (Mundo de Lava, Inferno, Ceu).
+-- Mesmo rig/IA da familia base (assetKey), com atributos, nome, cor e poder proprios.
+-- Definidas aqui (estaticas) para servidor e cliente enxergarem a mesma tabela.
+local function deepCopy(t)
+	local c = {}
+	for k, v in pairs(t) do
+		c[k] = if type(v) == "table" then deepCopy(v) else v
+	end
+	return c
+end
+
+CombatConfig.ENEMY_VARIANTS = {
+	-- Mundo de Lava: o fraco daqui ja supera o Boss Final da Sakura em vida por golpe
+	LavaWeak_N2 = { base = "EnemyWeak_N2", name = "Brasa Errante", hp = 2.6, dmg = 1.9, reward = 2.6, color = Color3.fromRGB(255, 120, 40), bodyTint = Color3.fromRGB(255, 170, 130), biome = "Lava" },
+	LavaWeak_N2b = { base = "EnemyWeak_N2", name = "Brasa Errante Ancia", hp = 3.2, dmg = 2.2, reward = 3.1, color = Color3.fromRGB(255, 96, 28), bodyTint = Color3.fromRGB(240, 140, 110), biome = "Lava" },
+	LavaStrong_N3 = { base = "EnemyStrong_N3", name = "Guardiao de Basalto", hp = 2.8, dmg = 2.0, reward = 2.8, color = Color3.fromRGB(255, 84, 24), bodyTint = Color3.fromRGB(200, 120, 100), biome = "Lava" },
+	LavaStrong_N3b = { base = "EnemyStrong_N3", name = "Cinzeiro Carbonizado", hp = 3.4, dmg = 2.3, reward = 3.3, color = Color3.fromRGB(255, 60, 20), bodyTint = Color3.fromRGB(150, 96, 84), biome = "Lava" },
+	LavaMini_Chains = { base = "MiniBoss_N4", name = "Carcereiro das Correntes — Mini Boss", hp = 3.6, dmg = 2.3, reward = 3.5, color = Color3.fromRGB(255, 110, 30), bodyTint = Color3.fromRGB(170, 120, 110), biome = "Lava" },
+	LavaMini_Cauldron = { base = "MiniBoss_N4", name = "Matriarca do Caldeirao — Mini Boss", hp = 3.8, dmg = 2.4, reward = 3.6, color = Color3.fromRGB(255, 70, 20), bodyTint = Color3.fromRGB(190, 110, 90), biome = "Lava" },
+	LavaBoss = { base = "FinalBoss_N5", name = "Ignivar, Imperador do Vulcao — Boss Final", hp = 4.2, dmg = 2.6, reward = 4.5, color = Color3.fromRGB(255, 80, 10), bodyTint = Color3.fromRGB(180, 110, 90), biome = "Lava" },
+}
+
+for key, v in pairs(CombatConfig.ENEMY_VARIANTS) do
+	local baseSpec = CombatConfig.ENEMIES[v.base]
+	if baseSpec then
+		local spec = deepCopy(baseSpec)
+		spec.displayName = v.name
+		spec.maxHealth = math.floor(baseSpec.maxHealth * v.hp + 0.5)
+		spec.damage = math.floor(baseSpec.damage * v.dmg + 0.5)
+		spec.essenceReward = math.floor((baseSpec.essenceReward or 10) * v.reward + 0.5)
+		local function scaleDamage(t)
+			for k, val in pairs(t) do
+				if type(val) == "table" then
+					scaleDamage(val)
+				elseif type(val) == "number" and type(k) == "string" and k ~= "damage" and k:lower():find("damage$") then
+					t[k] = math.floor(val * v.dmg + 0.5)
+				end
+			end
+		end
+		scaleDamage(spec)
+		spec.vfxColor = v.color
+		spec.bodyTint = v.bodyTint
+		spec.biome = v.biome
+		spec.variantOf = v.base
+		CombatConfig.ENEMIES[key] = spec
+	end
+end
+
 return CombatConfig

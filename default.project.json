@@ -4,7 +4,8 @@
     "$className": "DataModel",
     "Workspace": {
       "$properties": {
-        "StreamingEnabled": true
+        "StreamingEnabled": true,
+        "StreamingTargetRadius": 3072
       },
       "Baseplate": {
         "$className": "Part",

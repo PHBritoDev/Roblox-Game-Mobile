@@ -77,7 +77,7 @@ obstacleRayParams.FilterType = Enum.RaycastFilterType.Include
 
 local function groundYAt(x, z)
 	terrainRayParams.FilterDescendantsInstances = { Workspace.Terrain }
-	local hit = Workspace:Raycast(Vector3.new(x, 120, z), Vector3.new(0, -220, 0), terrainRayParams)
+	local hit = Workspace:Raycast(Vector3.new(x, if math.abs(x) + math.abs(z) > 2500 then 1200 else 120, z), Vector3.new(0, if math.abs(x) + math.abs(z) > 2500 then -1400 else -220, 0), terrainRayParams)
 	return if hit then hit.Position.Y else 0
 end
 
@@ -159,7 +159,12 @@ local function createEnemyModel(specKey, homePos, zoneName, arenaIdx)
 	local spec = CombatConfig.ENEMIES[specKey]
 	local model = Instance.new("Model")
 	model.Name = spec.displayName
-	model:SetAttribute("EnemyKey", specKey)
+	model:SetAttribute("EnemyKey", spec.assetKey or specKey)
+	model:SetAttribute("VariantKey", specKey)
+	if spec.biome then
+		model:SetAttribute("Biome", spec.biome)
+		model:SetAttribute("AuraTint", spec.vfxColor)
+	end
 	model:SetAttribute("EnemyTier", spec.tier)
 	model:SetAttribute("ZoneName", zoneName)
 	model:SetAttribute("ArenaIndex", arenaIdx or 0)
@@ -210,6 +215,35 @@ local function createEnemyModel(specKey, homePos, zoneName, arenaIdx)
 	-- Constroi o Rig Articulado real de 6 membros (Head, Torso, Left/Right Arm, Left/Right Leg) com Motor6D!
 	local rigData = CharacterRigBuilder.buildArticulatedRig(spec.assetKey, root, model, 1.0)
 	local hipOffset = if rigData then rigData.hipHeight else (rootSize.Y * 0.5)
+
+	-- V42: variantes regionais — corpo tingido (casca queimada/basalto) + brasas que sobem do torso
+	if spec.bodyTint then
+		for _, d in ipairs(model:GetDescendants()) do
+			if d:IsA("BasePart") and d ~= root then
+				d.Color = spec.bodyTint
+			end
+		end
+		local torso = model:FindFirstChild("Rig_Torso", true)
+		if torso and spec.biome == "Lava" then
+			local a = Instance.new("Attachment")
+			a.Name = "BrasasDoCorpo"
+			a.Parent = torso
+			local em = Instance.new("ParticleEmitter")
+			em.Texture = "rbxassetid://86303642909731"
+			em.Color = ColorSequence.new(Color3.fromRGB(255, 210, 130), spec.vfxColor)
+			em.LightEmission = 1
+			em.LightInfluence = 0
+			em.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.22 * spec.tier * 0.5), NumberSequenceKeypoint.new(1, 0) })
+			em.Lifetime = NumberRange.new(0.9, 1.6)
+			em.Rate = 3 + spec.tier * 2
+			em.Speed = NumberRange.new(2, 4)
+			em.SpreadAngle = Vector2.new(35, 35)
+			em.Acceleration = Vector3.new(0, 3, 0)
+			em.Shape = Enum.ParticleEmitterShape.Box
+			em.ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume
+			em.Parent = a
+		end
+	end
 
 	-- Anexa arma(s) 3D diretamente na(s) mao(s) articulada(s) via Motor6D!
 	if rigData then
@@ -917,6 +951,24 @@ local function stepEnemy(e, dt, now, clock)
 		end
 		return
 	end
+	-- V42: inimigos sem jogador a menos de ~520 studs ficam dormentes (mundo aberto grande, custo zero)
+	e.dormantCheckAt = e.dormantCheckAt or 0
+	if now >= e.dormantCheckAt then
+		e.dormantCheckAt = now + 1 + (e.seedIdx % 5) * 0.1
+		local near = false
+		for _, pl in ipairs(Players:GetPlayers()) do
+			local ch = pl.Character
+			local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
+			if hrp and (hrp.Position - e.pos).Magnitude < 520 then
+				near = true
+				break
+			end
+		end
+		e.dormant = not near
+	end
+	if e.dormant then
+		return
+	end
 
 	local spec = e.spec
 	local cdm = enemyCooldownMult(e)
@@ -1377,6 +1429,44 @@ task.spawn(function()
 	for idx, zD in ipairs(CombatConfig.ZONES.ZoneD) do
 		createEnemyModel("FinalBoss_N5", zD.center, zD.name, idx)
 	end
+
+	-- V42: inimigos e chefes das novas regioes (spawnam quando a regiao termina de gerar)
+	task.spawn(function()
+		local okWR, WorldRegions = pcall(function()
+			return require(ReplicatedStorage:WaitForChild("WorldRegions", 10))
+		end)
+		if not okWR or not WorldRegions then
+			return
+		end
+		for _, region in ipairs(WorldRegions.LIST) do
+			local attr = "RegionState_" .. region.id
+			local waitUntil = os.clock() + 600
+			while ReplicatedStorage:GetAttribute(attr) ~= "Ready" and os.clock() < waitUntil do
+				if ReplicatedStorage:GetAttribute(attr) == "Failed" then
+					break
+				end
+				task.wait(1)
+			end
+			if ReplicatedStorage:GetAttribute(attr) == "Ready" then
+				for _, z in ipairs(region.enemyZones) do
+					if CombatConfig.ENEMIES[z.key] then
+						for i = 1, z.count do
+							local ang = (i / z.count) * math.pi * 2 + (#z.name % 7)
+							local p = region.origin + z.at + Vector3.new(math.cos(ang) * z.radius * 0.55, 0, math.sin(ang) * z.radius * 0.55)
+							createEnemyModel(z.key, p, region.displayName .. " — " .. z.name, 0)
+						end
+					end
+				end
+				for idx, d in ipairs(region.domains) do
+					if CombatConfig.ENEMIES[d.key] then
+						createEnemyModel(d.key, region.origin + d.at, d.name, 10 + idx)
+					end
+				end
+				ReplicatedStorage:SetAttribute("ActiveRPGEnemyCount", #activeEnemies)
+				print("[Dreamcore RPG] Regiao", region.id, "povoada. Total:", #activeEnemies)
+			end
+		end
+	end)
 
 	syncEventBuffs()
 	ReplicatedStorage:SetAttribute("ActiveRPGEnemyCount", #activeEnemies)

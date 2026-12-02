@@ -102,7 +102,8 @@ local function transitionMusic(targetState)
 			if not track.IsPlaying then
 				pcall(function() track:Play() end)
 			end
-			TweenService:Create(track, TweenInfo.new(1.8, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), { Volume = 0.65 }):Play()
+			local regionQuiet = localPlayer:GetAttribute("ClientRegion") ~= nil and (targetState == "Exploration" or targetState == "Alert")
+			TweenService:Create(track, TweenInfo.new(1.8, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), { Volume = if regionQuiet then 0 else 0.65 }):Play()
 		else
 			if track.Volume > 0.01 then
 				local tw = TweenService:Create(track, TweenInfo.new(1.6, Enum.EasingStyle.Sine, Enum.EasingDirection.In), { Volume = 0 })
@@ -117,6 +118,9 @@ local function transitionMusic(targetState)
 	end
 	-- Reduz suavemente a ambiencia durante combates de Boss para priorizar clareza da mixagem
 	local ambTarget = if targetState == "Exploration" then 0.30 elseif targetState == "Alert" then 0.22 else 0.10
+	if localPlayer:GetAttribute("ClientRegion") then
+		ambTarget = 0
+	end
 	TweenService:Create(birdsAmbient, TweenInfo.new(1.5), { Volume = ambTarget }):Play()
 end
 
@@ -195,4 +199,13 @@ task.spawn(function()
 	end
 	pcall(function() birdsAmbient:Play() end)
 	transitionMusic("Exploration")
+end)
+
+-- V42: ao entrar/sair de outra regiao, a trilha e a ambiencia da Sakura cedem lugar a mixagem regional
+localPlayer:GetAttributeChangedSignal("ClientRegion"):Connect(function()
+	local st = currentState
+	if st then
+		currentState = nil
+		transitionMusic(st)
+	end
 end)

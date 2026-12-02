@@ -1,0 +1,1103 @@
+-- V42 | Mundo II — Terras de Ignivar (regiao vulcanica de mundo aberto, ~4400 x 4400 studs).
+-- Progressao sul -> norte: Acampamento das Cinzas (chegada) -> planicies de fendas -> bosque carbonizado /
+-- campo de obsidiana / canion dos rios de magma -> dominios dos mini chefes (Fortaleza da Ponte Acorrentada
+-- e Caldeirao Abissal) -> Vulcao de Ignivar, com estrada em espiral ate o Trono da Cratera (Boss Final).
+local Workspace = game:GetService("Workspace")
+local Kit = require(script.Parent:WaitForChild("RegionKit"))
+
+local M = {}
+
+local MAT = {
+	ash = Enum.Material.Mud,
+	cliff = Enum.Material.Basalt,
+	road = Enum.Material.Asphalt,
+	crack = Enum.Material.CrackedLava,
+	sulfur = Enum.Material.Sandstone,
+	paved = Enum.Material.Pavement,
+	scree = Enum.Material.Limestone,
+}
+
+-- Pontos-chave (coordenadas locais)
+local SPAWN = Vector2.new(0, 1760)
+local VOLC = Vector2.new(0, -900)
+local FORT = Vector2.new(-1150, -150)
+local FORT_APPROACH = Vector2.new(-1150, 170)
+local CAUL = Vector2.new(1100, -250)
+local CANYON = Vector2.new(900, 600)
+local FOREST = Vector2.new(-900, 640)
+local OBSIDIAN = Vector2.new(-20, 400)
+local SULFUR = Vector2.new(560, 980)
+
+local V_R, V_RIM, V_H = 1000, 205, 800
+local CRATER_FLOOR, LAKE_Y, ARENA_Y, ARENA_R = 718, 723, 730, 62
+local FORT_Y, GORGE_BED, GORGE_LAVA = 64, -30, -24
+local CAUL_RIM, CAUL_SHELF, CAUL_LAVA = 46, -22, -27
+
+local SPIRAL_TURNS = 1.2
+local SPIRAL_START_R, SPIRAL_END_R = 900, 212
+
+local function dist(ax, az, b)
+	local dx, dz = ax - b.X, az - b.Y
+	return math.sqrt(dx * dx + dz * dz)
+end
+
+local function coneHeight(d, ang)
+	if d >= V_R then
+		return 0
+	end
+	local t = math.clamp((d - V_RIM) / (V_R - V_RIM), 0, 1)
+	-- perfil estratovulcao: base larga e suave, topo ingreme (silhueta forte a distancia)
+	local h = V_H * (1 - t) ^ 1.85
+	-- borda da cratera irregular (dentes de rocha e brechas)
+	-- (ruido em cos/sin do angulo: sem costura no lado oeste)
+	local ca, sa = math.cos(ang), math.sin(ang)
+	local lip = (1 - Kit.smoothstep(0, 0.07, t)) * (math.noise(ca * 2.2, sa * 2.2, 8.2) * 34 + Kit.ridge(ca * 5.5, sa * 5.5, 2.2) ^ 2 * 26)
+	-- esporoes radiais afiados (cristas de lava solidificada) + ravinas entre eles
+	local spur = (Kit.ridge(ca * 6.4, sa * 6.4, 4.4 + d / 420) ^ 2.2 - 0.35) * 70 * math.sin(math.pi * math.min(1, t * 1.15))
+	local gully = math.noise(ca * 3.8, sa * 3.8, 3.7 + d / 120) * 22 * math.sin(math.pi * t)
+	return h + lip + spur * (1 - t * 0.6) + gully * (1 - t)
+end
+
+local function spiralAt(t)
+	local ang = math.pi * 0.5 + t * SPIRAL_TURNS * math.pi * 2
+	local r = SPIRAL_START_R + (SPIRAL_END_R - SPIRAL_START_R) * t
+	return VOLC.X + math.cos(ang) * r, VOLC.Y + math.sin(ang) * r, ang, r
+end
+
+-- Caminhos (estradas e rios) declarados em coordenadas locais
+local ROADS = {
+	{ name = "Estrada Principal", hw = 11, pts = { { 0, 1690 }, { 30, 1500 }, { -20, 1250 }, { 40, 1000 }, { 10, 760 }, { -20, 560 }, { 10, 300 }, { 4, 120 }, { 0, 0 } } },
+	{ name = "Trilha do Poente", hw = 9, pts = { { -20, 1250 }, { -300, 1120 }, { -620, 960 }, { -860, 760 }, { -1000, 520 }, { -1100, 330 }, { -1150, 190 } } },
+	{ name = "Trilha do Canion", hw = 9, pts = { { 40, 1000 }, { 330, 900 }, { 600, 760 }, { 760, 520 }, { 900, 330 }, { 1050, 180 }, { 1100, 92 } } },
+	{ name = "Ramal das Sentinelas Oeste", hw = 7, pts = { { 10, 300 }, { -300, -110 }, { -430, -250 } } },
+	{ name = "Ramal das Sentinelas Leste", hw = 7, pts = { { 10, 300 }, { 300, -100 }, { 440, -280 } } },
+	{ name = "Ramal da Sulfatara", hw = 6, pts = { { 30, 1500 }, { 300, 1280 }, { 380, 1300 }, { 560, 980 } } },
+}
+
+local RIVERS = {
+	{ name = "Rio de Magma do Poente", hw = 13, bank = 12, depth = 7, pts = { { -430, -1060 }, { -560, -820 }, { -700, -560 }, { -830, -300 }, { -930, -80 }, { -980, -20 } } },
+	{ name = "Rio de Magma do Canion", hw = 16, bank = 14, depth = 8, pts = { { 430, -950 }, { 560, -640 }, { 640, -380 }, { 760, 150 }, { 860, 560 }, { 1010, 980 }, { 1320, 1450 }, { 1720, 1900 }, { 2150, 2150 } } },
+	{ name = "Fenda Rubra", hw = 5, bank = 7, depth = 4, damage = 10, pts = { { -170, 1540 }, { -300, 1400 }, { -430, 1260 }, { -700, 1150 }, { -980, 1080 } } },
+	{ name = "Fenda da Sulfatara", hw = 4, bank = 6, depth = 3, damage = 10, pts = { { 700, 1180 }, { 600, 1060 }, { 470, 900 }, { 300, 820 } } },
+}
+
+-- Corridas de lava nas encostas: nascem na borda da cratera e descem pelas ravinas
+-- (duas delas alimentam os grandes rios de magma; a do sul e visivel desde o acampamento)
+do
+	local flows = {
+		{ deg = 200, toR = 452, name = "Corrida do Poente" },
+		{ deg = 353, toR = 428, name = "Corrida do Canion" },
+		{ deg = 96, toR = 900, name = "Corrida do Sul" },
+		{ deg = 212, toR = 900, name = "Corrida Noroeste" },
+		{ deg = 283, toR = 900, name = "Corrida Norte" },
+		{ deg = 335, toR = 900, name = "Corrida Nordeste" },
+	}
+	for i, f in ipairs(flows) do
+		local pts = {}
+		local steps = 9
+		for s = 0, steps do
+			local t = s / steps
+			local r = (V_RIM + 14) + (f.toR - V_RIM - 14) * t
+			local wob = math.noise(i * 3.7, t * 2.6, 1.9) * math.rad(9) * t
+			local a = math.rad(f.deg) + wob
+			table.insert(pts, { VOLC.X + math.cos(a) * r, VOLC.Y + math.sin(a) * r })
+		end
+		table.insert(RIVERS, { name = f.name, hw = 10, bank = 10, depth = 6, pts = pts, flank = true })
+	end
+end
+
+-- Desfiladeiro de lava que protege a fortaleza (leito absoluto)
+local GORGE = { { -960, -20 }, { -1050, 25 }, { -1150, 45 }, { -1300, 50 }, { -1480, 62 }, { -1750, 90 }, { -2000, 130 }, { -2250, 170 } }
+local GORGE_HW, GORGE_BANK = 36, 8
+
+local function vecs(list)
+	local out = {}
+	for _, p in ipairs(list) do
+		table.insert(out, Vector3.new(p[1], 0, p[2]))
+	end
+	return out
+end
+
+function M.build(region, parentFolder, setStage)
+	local O = region.origin
+	local root = Kit.folder(parentFolder, "Regiao_" .. region.id)
+	local terrain = Workspace.Terrain
+
+	terrain:SetMaterialColor(MAT.ash, Color3.fromRGB(62, 52, 50))
+	terrain:SetMaterialColor(MAT.cliff, Color3.fromRGB(50, 46, 52))
+	terrain:SetMaterialColor(MAT.road, Color3.fromRGB(58, 50, 48))
+	terrain:SetMaterialColor(MAT.crack, Color3.fromRGB(76, 46, 40))
+	terrain:SetMaterialColor(MAT.sulfur, Color3.fromRGB(168, 142, 70))
+	terrain:SetMaterialColor(MAT.paved, Color3.fromRGB(70, 60, 62))
+	terrain:SetMaterialColor(MAT.scree, Color3.fromRGB(88, 74, 70))
+
+	---------------------------------------------------------------------
+	-- 1) Campo de altura natural (sem estradas/rios)
+	---------------------------------------------------------------------
+	local function natural(x, z)
+		-- planicie ondulada de cinzas
+		local h = 6 + 11 * Kit.fbm(x / 430, z / 430, 3, 11) + 4 * Kit.fbm(x / 110, z / 110, 2, 21)
+		-- campo de obsidiana: cristas serrilhadas baixas
+		local dObs = dist(x, z, OBSIDIAN)
+		if dObs < 360 then
+			h += (Kit.ridge(x / 46, z / 46, 5.5) ^ 3) * 9 * (1 - Kit.smoothstep(220, 360, dObs))
+		end
+		-- canion: mesas em degraus (camadas de basalto como nos penhascos de referencia)
+		local dCan = dist(x, z, CANYON)
+		if dCan < 640 then
+			local m = Kit.fbm(x / 250, z / 250, 2, 41)
+			local raw = math.clamp((m + 0.05) * 230, 0, 96)
+			local step = 22
+			local base = math.floor(raw / step) * step
+			local frac = (raw - base) / step
+			local terr = base + Kit.smoothstep(0.62, 1, frac) * step
+			h = math.max(h, Kit.lerp(h, 8 + terr, 1 - Kit.smoothstep(470, 640, dCan)))
+		end
+		-- montanhas da borda: moldura de horizonte, impede sair do mapa
+		local e = math.max(math.abs(x), math.abs(z))
+		if e > 1560 then
+			local rim = Kit.smoothstep(1560, 2120, e)
+			h = math.max(h, rim * (170 + 120 * Kit.ridge(x / 300, z / 300, 9.1) + 40 * Kit.fbm(x / 90, z / 90, 2, 3)))
+		end
+		-- vulcao
+		local dV = dist(x, z, VOLC)
+		if dV < V_R then
+			local ang = math.atan2(z - VOLC.Y, x - VOLC.X)
+			if dV >= V_RIM then
+				local c = coneHeight(dV, ang)
+				local k = Kit.smoothstep(V_R, V_R - 220, dV)
+				h = math.max(h, Kit.lerp(h, c, k))
+			else
+				h = V_H - (V_H - CRATER_FLOOR) * Kit.smoothstep(V_RIM, V_RIM - 58, dV)
+			end
+		end
+		-- fortaleza: mesa com penhascos
+		local dF = dist(x, z, FORT)
+		if dF < 200 then
+			h = math.max(h, FORT_Y - 74 * Kit.smoothstep(128 + 10 * math.noise(x / 40, z / 40, 6), 152, dF))
+		end
+		local dA = dist(x, z, FORT_APPROACH)
+		if dA < 170 then
+			h = math.max(h, FORT_Y - 4 - 66 * Kit.smoothstep(96 + 12 * math.noise(x / 36, z / 36, 7), 128, dA))
+		end
+		-- caldeirao: anel de cratera
+		local dC = dist(x, z, CAUL)
+		if dC < 340 then
+			if dC >= 255 then
+				h = math.max(h, CAUL_RIM * (1 - Kit.smoothstep(262, 335, dC)) + h * Kit.smoothstep(262, 335, dC))
+			else
+				local rimTop = CAUL_RIM + 6 * math.noise(x / 30, z / 30, 1.3)
+				h = Kit.lerp(CAUL_SHELF, rimTop, Kit.smoothstep(226, 252, dC))
+				if dC < 204 then
+					h = CAUL_LAVA - 8
+				end
+				if dC < 58 then
+					h = CAUL_SHELF + 2
+				end
+			end
+		end
+		-- acampamento: plato acolhedor de chegada
+		local dS = dist(x, z, SPAWN)
+		if dS < 230 then
+			h = Kit.lerp(18, h, Kit.smoothstep(120, 220, dS))
+		end
+		return h
+	end
+
+	---------------------------------------------------------------------
+	-- 2) Estradas e rios com perfis suavizados
+	---------------------------------------------------------------------
+	setStage("Lava:Caminhos")
+	local roads = Kit.newPathSet()
+	for _, r in ipairs(ROADS) do
+		local path = Kit.addPath(roads, vecs(r.pts), { hw = r.hw, name = r.name })
+		for _, s in ipairs(path.samples) do
+			s.raw = natural(s.x, s.z)
+		end
+		local n = #path.samples
+		for i, s in ipairs(path.samples) do
+			local acc, w = 0, 0
+			for j = math.max(1, i - 12), math.min(n, i + 12) do
+				local wt = 1 - math.abs(j - i) / 13
+				acc += path.samples[j].raw * wt
+				w += wt
+			end
+			s.y = acc / w + 0.6
+		end
+	end
+
+	-- espiral do vulcao (amostrada a cada ~8 studs)
+	local spiralPts = {}
+	local steps = 520
+	for i = 0, steps do
+		local x, z = spiralAt(i / steps)
+		table.insert(spiralPts, Vector3.new(x, 0, z))
+	end
+	local spiralPath = Kit.addPath(roads, spiralPts, { hw = 12, name = "Estrada Espiral de Ignivar", spiral = true }, 8)
+	for _, s in ipairs(spiralPath.samples) do
+		local dV = dist(s.x, s.z, VOLC)
+		s.y = V_H * (1 - math.clamp((dV - V_RIM) / (V_R - V_RIM), 0, 1)) ^ 1.85 - 1.5
+	end
+	-- garante subida monotona e emenda suave com a estrada principal
+	for i = 2, #spiralPath.samples do
+		local a, b = spiralPath.samples[i - 1], spiralPath.samples[i]
+		if b.y < a.y then
+			b.y = a.y
+		end
+	end
+	local endX, endZ, endAng = spiralAt(1)
+	local rampDir = Vector2.new(VOLC.X - endX, VOLC.Y - endZ).Unit
+	local rampStart = Vector2.new(endX, endZ)
+	-- a rampa termina na borda da arena, do lado de quem chega
+	local rampEnd = Vector2.new(VOLC.X - rampDir.X * (ARENA_R - 6), VOLC.Y - rampDir.Y * (ARENA_R - 6))
+	local _ = endAng
+	local spiralTopY = spiralPath.samples[#spiralPath.samples].y
+	local rampPath = Kit.addPath(roads, { Vector3.new(rampStart.X, 0, rampStart.Y), Vector3.new(rampEnd.X, 0, rampEnd.Y) }, { hw = 11, name = "Rampa da Cratera", ramp = true }, 6)
+	for _, s in ipairs(rampPath.samples) do
+		local t = s.dist / rampPath.length
+		s.y = Kit.lerp(spiralTopY, ARENA_Y, Kit.smoothstep(0, 1, t))
+	end
+
+	-- acessos dos dominios
+	local caulRamp = Kit.addPath(roads, { Vector3.new(CAUL.X, 0, CAUL.Y + 345), Vector3.new(CAUL.X, 0, CAUL.Y + 226) }, { hw = 12, name = "Rampa do Caldeirao", ramp = true }, 6)
+	local caulOuterY = natural(CAUL.X, CAUL.Y + 350)
+	for _, s in ipairs(caulRamp.samples) do
+		local t = s.dist / caulRamp.length
+		s.y = Kit.lerp(caulOuterY, CAUL_SHELF + 0.5, t)
+	end
+	local caulCause = Kit.addPath(roads, { Vector3.new(CAUL.X, 0, CAUL.Y + 226), Vector3.new(CAUL.X, 0, CAUL.Y + 54) }, { hw = 10, name = "Passadico do Caldeirao", ramp = true }, 6)
+	for _, s in ipairs(caulCause.samples) do
+		s.y = CAUL_SHELF + 1
+	end
+
+	local rivers = Kit.newPathSet()
+	local riverPaths = {}
+	for _, r in ipairs(RIVERS) do
+		local path = Kit.addPath(rivers, vecs(r.pts), { hw = r.hw, bank = r.bank, depth = r.depth, name = r.name, damage = r.damage })
+		local n = #path.samples
+		for _, s in ipairs(path.samples) do
+			s.raw = natural(s.x, s.z)
+		end
+		for i, s in ipairs(path.samples) do
+			local acc, w = 0, 0
+			for j = math.max(1, i - 6), math.min(n, i + 6) do
+				acc += path.samples[j].raw
+				w += 1
+			end
+			s.y = acc / w - r.depth
+		end
+		for i = 2, n do
+			local a, b = path.samples[i - 1], path.samples[i]
+			if b.y > a.y - 0.05 then
+				b.y = a.y - 0.05
+			end
+		end
+		table.insert(riverPaths, path)
+	end
+	local gorgePath = Kit.addPath(rivers, vecs(GORGE), { hw = GORGE_HW, bank = GORGE_BANK, gorge = true, name = "Desfiladeiro Acorrentado" })
+	for _, s in ipairs(gorgePath.samples) do
+		s.y = GORGE_BED
+	end
+
+	---------------------------------------------------------------------
+	-- 3) Altura final + material por coluna
+	---------------------------------------------------------------------
+	local function final(wx, wz)
+		local x, z = wx - O.X, wz - O.Z
+		local h = natural(x, z)
+		local dV = dist(x, z, VOLC)
+		local mat, steep = MAT.ash, MAT.cliff
+
+		-- variacao de material base
+		local crackN = Kit.fbm(x / 70, z / 70, 2, 51)
+		if crackN > 0.22 and dV > V_RIM then
+			mat = MAT.crack
+		elseif Kit.fbm(x / 160, z / 160, 2, 61) > 0.3 then
+			mat = MAT.scree
+		end
+		if dist(x, z, SULFUR) < 210 and Kit.fbm(x / 40, z / 40, 2, 71) > -0.1 then
+			mat = MAT.sulfur
+		end
+		if dV < V_R then
+			if h > 380 then
+				mat = if crackN > 0.05 then MAT.crack else MAT.cliff
+			elseif h > 120 then
+				mat = if crackN > 0.18 then MAT.crack else MAT.scree
+			end
+		end
+		if math.max(math.abs(x), math.abs(z)) > 1700 and h > 60 then
+			mat = MAT.cliff
+		end
+
+		-- estradas (achatam o relevo numa plataforma suave)
+		local s, d = Kit.nearest(roads, x, z)
+		if s then
+			local hw = s.path.data.hw
+			if d < hw + 14 then
+				local k = Kit.smoothstep(hw, hw + 14, d)
+				h = Kit.lerp(s.y, h, k)
+				if d < hw - 1 + 2 * math.noise(x / 9, z / 9, 2) then
+					mat = if s.path.data.ramp then MAT.paved else MAT.road
+					steep = nil
+				end
+			end
+		end
+
+		-- rios e desfiladeiro (prioridade maxima: cortam tudo)
+		local rs, rd = Kit.nearest(rivers, x, z)
+		if rs then
+			local data = rs.path.data
+			local reach = data.hw + data.bank
+			if rd < reach then
+				local k = Kit.smoothstep(data.hw * 0.55, reach, rd)
+				local bed = rs.y
+				if data.gorge then
+					-- paredes quase verticais
+					k = Kit.smoothstep(data.hw - 2, reach, rd)
+					h = Kit.lerp(bed, math.max(h, bed), k ^ 0.35)
+				else
+					h = math.min(h, Kit.lerp(bed, h, k))
+				end
+				if rd < data.hw + 6 then
+					mat = MAT.crack
+				end
+			end
+		end
+
+		-- crater: arena e lago
+		if dV < V_RIM - 40 then
+			mat = MAT.cliff
+			if dV < ARENA_R + 8 then
+				h = math.max(h, Kit.lerp(ARENA_Y, CRATER_FLOOR, Kit.smoothstep(ARENA_R, ARENA_R + 8, dV)))
+				if dV < ARENA_R then
+					mat = MAT.paved
+					steep = nil
+				end
+			end
+		end
+		-- caldeirao: plataforma central
+		local dC = dist(x, z, CAUL)
+		if dC < 62 then
+			h = math.max(h, CAUL_SHELF + 2)
+			mat = MAT.paved
+			steep = nil
+		elseif dC < 255 and dC > 204 then
+			if h < CAUL_SHELF + 3 then
+				mat = MAT.scree
+			end
+		end
+		-- fortaleza: patio pavimentado
+		if dist(x, z, FORT) < 120 then
+			mat = MAT.paved
+			steep = nil
+		end
+		if dist(x, z, SPAWN) < 118 then
+			mat = if math.noise(x / 14, z / 14, 8) > 0.15 then MAT.paved else MAT.ash
+			steep = nil
+		end
+		return h, mat, steep
+	end
+
+	setStage("Lava:Terreno")
+	local minX, minZ = O.X - region.half, O.Z - region.half
+	local maxX, maxZ = O.X + region.half, O.Z + region.half
+	terrain:FillBlock(CFrame.new(O.X, -60, O.Z), Vector3.new(region.half * 2, 40, region.half * 2), MAT.cliff)
+	Kit.writeTerrain(minX, minZ, maxX, maxZ, -40, final, 256, function(p)
+		root:SetAttribute("TerrainProgress", math.floor(p * 100))
+	end)
+
+	---------------------------------------------------------------------
+	-- 4) Lava: rios, desfiladeiro, lagos
+	---------------------------------------------------------------------
+	setStage("Lava:Magma")
+	local lavaFolder = Kit.folder(root, "Lava")
+	local function worldSamples(path, yOffset, every)
+		local out = {}
+		for i = 1, #path.samples, every or 1 do
+			local s = path.samples[i]
+			table.insert(out, { x = s.x + O.X, z = s.z + O.Z, y = s.y + yOffset })
+		end
+		local last = path.samples[#path.samples]
+		table.insert(out, { x = last.x + O.X, z = last.z + O.Z, y = last.y + yOffset })
+		return out
+	end
+	for _, path in ipairs(riverPaths) do
+		local seg = Kit.folder(lavaFolder, path.data.name)
+		Kit.lavaRiver(worldSamples(path, 2.2, 1), path.data.hw * 1.7, seg, 3)
+		if path.data.flank then
+			-- halos espacados: as corridas desenham riscos incandescentes no vulcao vistos de longe
+			for i, p in ipairs(seg:GetChildren()) do
+				if i % 5 == 0 then
+					Kit.glowBillboard(p, Vector3.new(0, 4, 0), 58, Color3.fromRGB(255, 110, 36), 0.5, 5000)
+				end
+			end
+		end
+		if path.data.damage then
+			for _, p in ipairs(seg:GetChildren()) do
+				p:SetAttribute("LavaDamage", path.data.damage)
+			end
+		end
+	end
+	local gorgeFolder = Kit.folder(lavaFolder, "Desfiladeiro")
+	Kit.lavaRiver(worldSamples(gorgePath, GORGE_LAVA - GORGE_BED, 1), GORGE_HW * 1.8, gorgeFolder, 4)
+	-- cascata de lava onde o rio do poente despenca no desfiladeiro
+	do
+		local last = riverPaths[1].samples[#riverPaths[1].samples]
+		local topY = last.y + 2
+		local fallH = topY - GORGE_LAVA
+		if fallH > 4 then
+			local fall = Kit.lavaSlab(
+				CFrame.new(last.x + O.X - 14, GORGE_LAVA + fallH * 0.5, last.z + O.Z) * CFrame.Angles(0, 0, math.rad(90)),
+				Vector3.new(fallH, 3, 24),
+				gorgeFolder,
+				{ flow = 9 }
+			)
+			fall.Name = "CascataDeLava"
+		end
+	end
+
+	-- lago da cratera (cilindro deitado)
+	local lake = Kit.part(lavaFolder, "LagoDaCratera", Vector3.new(2, 300, 300), CFrame.new(O.X + VOLC.X, LAKE_Y - 1, O.Z + VOLC.Y) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(255, 96, 20), Enum.Material.Neon, { Shape = Enum.PartType.Cylinder, CastShadow = false })
+	lake:SetAttribute("LavaDamage", 34)
+	-- lago do caldeirao
+	local caulLake = Kit.part(lavaFolder, "LagoDoCaldeirao", Vector3.new(2, 420, 420), CFrame.new(O.X + CAUL.X, CAUL_LAVA - 1, O.Z + CAUL.Y) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(255, 84, 16), Enum.Material.Neon, { Shape = Enum.PartType.Cylinder, CastShadow = false })
+	caulLake:SetAttribute("LavaDamage", 30)
+	for _, p in ipairs({ lake, caulLake }) do
+		local crust = Instance.new("Texture")
+		crust.Name = "CrostaLava"
+		crust.Texture = "rbxassetid://94072284350527"
+		crust.Face = Enum.NormalId.Right
+		crust.StudsPerTileU = 54
+		crust.StudsPerTileV = 54
+		crust.Color3 = Color3.fromRGB(46, 14, 8)
+		crust.Transparency = 0.1
+		crust.Parent = p
+		p:SetAttribute("LavaFlow", 1.2)
+	end
+
+	---------------------------------------------------------------------
+	-- 5) Pontes onde estradas cruzam rios
+	---------------------------------------------------------------------
+	setStage("Lava:Pontes")
+	local structures = Kit.folder(root, "Estruturas")
+	local STONE = Color3.fromRGB(58, 52, 56)
+	local function stoneBridge(a, b, y, width, ya, yb)
+		local pa, pb = Vector3.new(a.X, (ya or y) - 1.3, a.Y), Vector3.new(b.X, (yb or y) - 1.3, b.Y)
+		local mid = (pa + pb) * 0.5
+		local len = (pb - pa).Magnitude
+		local cf = CFrame.lookAt(mid, pb)
+		local bridge = Kit.folder(structures, "Ponte de Basalto")
+		Kit.part(bridge, "Tabuleiro", Vector3.new(width, 3, len), cf, STONE, Enum.Material.Basalt)
+		for side = -1, 1, 2 do
+			Kit.part(bridge, "Mureta", Vector3.new(1.6, 3.2, len), cf * CFrame.new(side * (width * 0.5 - 0.8), 3, 0), Color3.fromRGB(46, 40, 44), Enum.Material.Basalt)
+			for i = 0, 2 do
+				local z = (i - 1) * (len * 0.45)
+				local post = Kit.part(bridge, "Pilar", Vector3.new(2.6, 6, 2.6), cf * CFrame.new(side * (width * 0.5 - 0.8), 4.4, z), Color3.fromRGB(40, 36, 40), Enum.Material.Basalt)
+				if i ~= 1 then
+					local glow = Kit.part(bridge, "Runa", Vector3.new(2.7, 0.5, 2.7), post.CFrame * CFrame.new(0, 2.2, 0), Color3.fromRGB(255, 120, 40), Enum.Material.Neon, { CanCollide = false, CastShadow = false })
+					glow.Transparency = 0.15
+				end
+			end
+		end
+		-- arco inferior
+		Kit.part(bridge, "Arco", Vector3.new(width - 2, 6, len * 0.6), cf * CFrame.new(0, -4, 0), Color3.fromRGB(44, 40, 44), Enum.Material.Basalt)
+	end
+	-- toda amostra de rio que encosta numa estrada (inclusive a espiral) vira travessia; agrupa por 70 studs
+	local crossings = {}
+	for _, rp in ipairs(riverPaths) do
+		for _, s in ipairs(rp.samples) do
+			local q, d = Kit.nearest(roads, s.x, s.z)
+			if q and d < 6 and not q.path.data.ramp then
+				local dup = false
+				for _, c in ipairs(crossings) do
+					if (c.q.x - q.x) ^ 2 + (c.q.z - q.z) ^ 2 < 4900 then
+						dup = true
+						break
+					end
+				end
+				if not dup then
+					table.insert(crossings, { q = q, s = s, river = rp })
+				end
+			end
+		end
+	end
+	for _, c in ipairs(crossings) do
+		local q = c.q
+		local samples = q.path.samples
+		local a0 = samples[math.max(1, q.index - 2)]
+		local b0 = samples[math.min(#samples, q.index + 2)]
+		local dir = Vector2.new(b0.x - a0.x, b0.z - a0.z)
+		if dir.Magnitude > 0.1 then
+			dir = dir.Unit
+			local span = c.river.data.hw + c.river.data.bank + 8
+			local a = Vector2.new(q.x, q.z) - dir * span
+			local b = Vector2.new(q.x, q.z) + dir * span
+			local qa = Kit.nearest(roads, a.X, a.Y, function(p) return p.path == q.path end)
+			local qb = Kit.nearest(roads, b.X, b.Y, function(p) return p.path == q.path end)
+			local minY = c.s.y + 9
+			local ya = math.max(if qa then qa.y else q.y, minY) + 0.5
+			local yb = math.max(if qb then qb.y else q.y, minY) + 0.5
+			stoneBridge(Vector2.new(a.X + O.X, a.Y + O.Z), Vector2.new(b.X + O.X, b.Y + O.Z), (ya + yb) * 0.5, q.path.data.hw * 2 + 2, ya, yb)
+		end
+	end
+	root:SetAttribute("BridgeCount", #crossings)
+
+	---------------------------------------------------------------------
+	-- 6) Malhas 3D distribuidas por bioma (jitter grid deterministico)
+	---------------------------------------------------------------------
+	setStage("Lava:Vegetacao")
+	local props = Kit.folder(root, "Props")
+	local rng = Random.new(42042)
+	local reservedPts = {
+		{ SPAWN, 130 }, { VOLC, V_RIM + 30 }, { FORT, 210 }, { FORT_APPROACH, 110 }, { CAUL, 345 },
+	}
+	for _, z in ipairs(region.enemyZones) do
+		table.insert(reservedPts, { Vector2.new(z.at.X, z.at.Z), z.radius + 10 })
+	end
+	local function blocked(x, z, margin)
+		for _, r in ipairs(reservedPts) do
+			if dist(x, z, r[1]) < r[2] then
+				return true
+			end
+		end
+		local _, d = Kit.nearest(roads, x, z)
+		if d < 20 + (margin or 0) then
+			return true
+		end
+		local _, rd = Kit.nearest(rivers, x, z)
+		if rd < 34 + (margin or 0) then
+			return true
+		end
+		return false
+	end
+
+	local CELL = 46
+	local placed = 0
+	local batch = 0
+	for gx = -region.half + CELL, region.half - CELL, CELL do
+		for gz = -region.half + CELL, region.half - CELL, CELL do
+			local x = gx + rng:NextNumber(-CELL * 0.42, CELL * 0.42)
+			local z = gz + rng:NextNumber(-CELL * 0.42, CELL * 0.42)
+			local roll = rng:NextNumber()
+			local yaw = rng:NextNumber(0, math.pi * 2)
+			local e = math.max(math.abs(x), math.abs(z))
+			local dV = dist(x, z, VOLC)
+			local key, scale, tilt = nil, 1, 0
+			if e > 1900 then
+				if roll < 0.05 then
+					key, scale = "ObsidianMonolith", rng:NextNumber(3.2, 5.5)
+				end
+			elseif dist(x, z, FOREST) < 430 then
+				if roll < 0.5 then
+					key, scale = "CharredTree", rng:NextNumber(0.8, 1.55)
+				elseif roll < 0.56 then
+					key, scale, tilt = "BasaltColumns", rng:NextNumber(0.7, 1.4), 0.5
+				end
+			elseif dist(x, z, OBSIDIAN) < 340 then
+				if roll < 0.24 then
+					key, scale, tilt = "ObsidianMonolith", rng:NextNumber(0.9, 2.2), 0.15
+				elseif roll < 0.34 then
+					key, scale = "ObsidianCluster", rng:NextNumber(0.6, 1.3)
+				end
+			elseif dist(x, z, SULFUR) < 240 then
+				if roll < 0.32 then
+					key, scale, tilt = "Fumarole", rng:NextNumber(1.2, 2.6), 0.6
+				elseif roll < 0.38 then
+					key, scale = "BasaltColumns", rng:NextNumber(0.6, 1.1)
+				end
+			elseif dist(x, z, CANYON) < 560 then
+				if roll < 0.12 then
+					key, scale, tilt = "BasaltColumns", rng:NextNumber(0.9, 1.9), 0.4
+				elseif roll < 0.17 then
+					key, scale = "CharredTree", rng:NextNumber(0.7, 1.2)
+				end
+			elseif dV < V_R - 40 then
+				if roll < 0.05 then
+					key, scale, tilt = "ObsidianCluster", rng:NextNumber(0.6, 1.4), 0.6
+				elseif roll < 0.11 then
+					key, scale, tilt = "BasaltColumns", rng:NextNumber(0.8, 1.6), 0.7
+				elseif roll < 0.14 then
+					key, scale, tilt = "ObsidianMonolith", rng:NextNumber(1, 1.8), 0.3
+				end
+			else
+				if roll < 0.08 then
+					key, scale = "CharredTree", rng:NextNumber(0.7, 1.35)
+				elseif roll < 0.14 then
+					key, scale, tilt = "BasaltColumns", rng:NextNumber(0.6, 1.3), 0.5
+				elseif roll < 0.165 then
+					key, scale, tilt = "ObsidianMonolith", rng:NextNumber(0.8, 1.6), 0.2
+				elseif roll < 0.18 then
+					key, scale = "RunePillar", rng:NextNumber(0.8, 1.2)
+				elseif roll < 0.2 then
+					key, scale, tilt = "Fumarole", rng:NextNumber(1, 2), 0.6
+				elseif roll < 0.215 then
+					key, scale = "ObsidianCluster", rng:NextNumber(0.5, 0.9)
+				end
+			end
+			if key and not blocked(x, z, if scale > 2 then 30 else 0) then
+				local mp = Kit.place(key, x + O.X, z + O.Z, { scale = scale, yaw = yaw, tilt = tilt }, props)
+				if mp then
+					placed += 1
+					if key == "Fumarole" and rng:NextNumber() < 0.35 then
+						M.heatVent(mp)
+					end
+				end
+				batch += 1
+				if batch >= 60 then
+					batch = 0
+					task.wait()
+				end
+			end
+		end
+	end
+
+	-- Flores de brasa: vida rasteira nas planicies proximas (sem colisao)
+	local flowers = Kit.folder(root, "FloresDeBrasa")
+	local fcount = 0
+	for i = 1, 900 do
+		local x = rng:NextNumber(-1100, 1100)
+		local z = rng:NextNumber(500, 1700)
+		local n = Kit.fbm(x / 160, z / 160, 2, 91)
+		if n > 0.05 and not blocked(x, z, -12) then
+			local mp = Kit.place("EmberFlowers", x + O.X, z + O.Z, { scale = rng:NextNumber(0.9, 2.1), yaw = rng:NextNumber(0, 6.28), tilt = 0.8 }, flowers)
+			if mp then
+				fcount += 1
+			end
+		end
+		if i % 120 == 0 then
+			task.wait()
+		end
+	end
+	root:SetAttribute("PropCount", placed)
+	root:SetAttribute("FlowerCount", fcount)
+
+	---------------------------------------------------------------------
+	-- 7) Locais especiais
+	---------------------------------------------------------------------
+	setStage("Lava:Acampamento")
+	M.buildCamp(region, structures, SPAWN)
+	setStage("Lava:Fortaleza")
+	M.buildFortress(region, structures, natural)
+	setStage("Lava:Caldeirao")
+	M.buildCauldron(region, structures)
+	setStage("Lava:Cratera")
+	M.buildCrater(region, structures, rampDir, spiralPath)
+	M.buildVolcanoProxy(region, root)
+	M.atmosphere(region, root)
+
+	return root
+end
+
+---------------------------------------------------------------------------
+-- Detalhes
+---------------------------------------------------------------------------
+local SPARK_TEX = "rbxassetid://86303642909731"
+local SMOKE_TEX = "rbxassetid://130829529699860"
+
+function M.heatVent(mp)
+	local a = Instance.new("Attachment")
+	a.Position = Vector3.new(0, mp.Size.Y * 0.45, 0)
+	a.Parent = mp
+	local steam = Instance.new("ParticleEmitter")
+	steam.Name = "VaporSulfuroso"
+	steam.Texture = SMOKE_TEX
+	steam.Color = ColorSequence.new(Color3.fromRGB(236, 214, 170), Color3.fromRGB(150, 130, 120))
+	steam.LightEmission = 0.05
+	steam.LightInfluence = 0.9
+	steam.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 2), NumberSequenceKeypoint.new(1, 11) })
+	steam.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.15, 0.72), NumberSequenceKeypoint.new(1, 1) })
+	steam.Lifetime = NumberRange.new(3.5, 5.5)
+	steam.Rate = 1.6
+	steam.Speed = NumberRange.new(3, 5)
+	steam.SpreadAngle = Vector2.new(10, 10)
+	steam.Rotation = NumberRange.new(0, 360)
+	steam.RotSpeed = NumberRange.new(-12, 12)
+	steam.Acceleration = Vector3.new(1.2, 0.6, 0.4)
+	steam.Drag = 0.4
+	steam.Parent = a
+end
+
+local function rng01(i)
+	return (math.noise(i * 1.37, 0.5, 9.1) + 1) * 0.5
+end
+
+local function brazier(x, z, parent, y, scale)
+	local mp = Kit.place("Brazier", x, z, { y = y, scale = scale or 1.4, yaw = math.random() * 6.28 }, parent)
+	if mp then
+		Kit.fire(mp, Vector3.new(0, mp.Size.Y * 0.46, 0), (scale or 1.4) * 0.9, Color3.fromRGB(255, 132, 44), 22)
+		mp:SetAttribute("AmbientFire", true)
+	end
+	return mp
+end
+
+function M.portalRing(cf, parent, color, label)
+	local ring = Instance.new("Model")
+	ring.Name = label or "Portal"
+	-- anel de pedra: 16 blocos chanfrados em circulo + runas emissivas
+	local R = 11
+	for i = 0, 15 do
+		local a = (i / 16) * math.pi * 2
+		local p = Instance.new("Part")
+		p.Name = "Aduela"
+		p.Anchored = true
+		p.Size = Vector3.new(3.2, 4.6, 3.4)
+		p.CFrame = cf * CFrame.new(0, 13, 0) * CFrame.Angles(0, 0, a) * CFrame.new(0, R, 0)
+		p.Material = Enum.Material.Basalt
+		p.Color = Color3.fromRGB(62, 56, 62)
+		p.CanTouch = false
+		p.Parent = ring
+		if i % 2 == 0 then
+			local rune = Instance.new("Part")
+			rune.Name = "Runa"
+			rune.Anchored = true
+			rune.CanCollide = false
+			rune.CanTouch = false
+			rune.CastShadow = false
+			rune.Size = Vector3.new(1.2, 2.2, 3.5)
+			rune.CFrame = p.CFrame * CFrame.new(0, 0, 0.05)
+			rune.Material = Enum.Material.Neon
+			rune.Color = color
+			rune.Parent = ring
+		end
+	end
+	local base = Instance.new("Part")
+	base.Name = "Base"
+	base.Anchored = true
+	base.Size = Vector3.new(30, 2, 12)
+	base.CFrame = cf * CFrame.new(0, 0.6, 0)
+	base.Material = Enum.Material.Basalt
+	base.Color = Color3.fromRGB(54, 48, 54)
+	base.Parent = ring
+	-- veu do portal (disco translucido com brilho suave e particulas espirais)
+	local veil = Instance.new("Part")
+	veil.Name = "Veu"
+	veil.Shape = Enum.PartType.Cylinder
+	veil.Anchored = true
+	veil.CanCollide = false
+	veil.CanTouch = false
+	veil.CastShadow = false
+	veil.Size = Vector3.new(0.4, R * 2 - 2, R * 2 - 2)
+	veil.CFrame = cf * CFrame.new(0, 13, 0) * CFrame.Angles(0, math.rad(90), 0)
+	veil.Material = Enum.Material.Neon
+	veil.Color = color
+	veil.Transparency = 0.55
+	veil.Parent = ring
+	local a = Instance.new("Attachment")
+	a.Parent = veil
+	local swirl = Instance.new("ParticleEmitter")
+	swirl.Texture = SPARK_TEX
+	swirl.Color = ColorSequence.new(Color3.new(1, 1, 1), color)
+	swirl.LightEmission = 1
+	swirl.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.4), NumberSequenceKeypoint.new(1, 0) })
+	swirl.Lifetime = NumberRange.new(1.5, 2.5)
+	swirl.Rate = 12
+	swirl.Speed = NumberRange.new(0.5, 1.5)
+	swirl.SpreadAngle = Vector2.new(180, 180)
+	swirl.RotSpeed = NumberRange.new(-90, 90)
+	swirl.Shape = Enum.ParticleEmitterShape.Disc
+	swirl.ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume
+	swirl.Parent = a
+	Kit.pointLight(veil, color, 26, 1.4, false)
+	ring.PrimaryPart = base
+	ring.Parent = parent
+	return ring, veil
+end
+
+function M.buildCamp(region, parent, spawnL)
+	local O = region.origin
+	local camp = Kit.folder(parent, "Acampamento das Cinzas")
+	local c = Vector3.new(spawnL.X + O.X, 0, spawnL.Y + O.Z)
+	local gy = Kit.groundAt(c.X, c.Z) or 18
+	-- forja ancestral: coracao do acampamento
+	local forge = Kit.place("ForgeRuin", c.X + 62, c.Z - 30, { scale = 1.35, yaw = math.rad(-120) }, camp)
+	if forge then
+		Kit.fire(forge, Vector3.new(0, forge.Size.Y * 0.1, 0), 2.2, Color3.fromRGB(255, 120, 36), 34)
+		forge:SetAttribute("AmbientFire", true)
+	end
+	-- circulo de braseiros e pilares runicos
+	for i = 0, 7 do
+		local a = (i / 8) * math.pi * 2 + 0.2
+		local x, z = c.X + math.cos(a) * 52, c.Z + math.sin(a) * 52
+		if i % 2 == 0 then
+			brazier(x, z, camp, nil, 1.5)
+		else
+			Kit.place("RunePillar", x, z, { scale = 0.9, yaw = a }, camp)
+		end
+	end
+	-- spawn proprio da regiao (nao neutro: so usado via RespawnLocation)
+	local sp = Instance.new("SpawnLocation")
+	sp.Name = "Chegada_" .. region.id
+	sp.Size = Vector3.new(14, 1, 14)
+	sp.CFrame = CFrame.new(c.X, gy + 0.5, c.Z)
+	sp.Anchored = true
+	sp.Neutral = false
+	sp.AllowTeamChangeOnTouch = false
+	sp.TeamColor = BrickColor.new("Really black")
+	sp.Transparency = 1
+	sp.CanTouch = false
+	sp.Duration = 0
+	sp:SetAttribute("RegionId", region.id)
+	sp.Parent = camp
+	region.spawnPart = sp
+	-- portal de retorno para a Floresta Sakura
+	local pl = region.portalLocal
+	local px, pz = pl.X + O.X, pl.Z + O.Z
+	local py = Kit.groundAt(px, pz) or gy
+	local ring, veil = M.portalRing(CFrame.new(px, py, pz) * CFrame.Angles(0, math.rad(25), 0), camp, Color3.fromRGB(255, 150, 214), "Portal para a Floresta Sakura")
+	veil:SetAttribute("PortalTarget", "Sakura")
+	region.returnPortal = veil
+end
+
+function M.buildFortress(region, parent, natural)
+	local O = region.origin
+	local fort = Kit.folder(parent, "Fortaleza da Ponte Acorrentada")
+	local fx, fz = FORT.X + O.X, FORT.Y + O.Z
+	local topY = Kit.groundAt(fx, fz) or FORT_Y
+	-- portao principal no limite sul da mesa, voltado para a ponte
+	local gateZ = fz + 128 - 10
+	local gate = Kit.place("FortressGate", fx, gateZ, { y = topY - 1, scale = 1.45, yaw = 0 }, fort)
+	-- muralhas ligando o portao as bordas do penhasco
+	local WALL = Color3.fromRGB(52, 46, 52)
+	-- muralha acompanha a borda da mesa (raio 120) dos dois lados do portao, ate o fundo
+	for side = -1, 1, 2 do
+		for i = 0, 11 do
+			local ang = math.rad(24 + i * 13)
+			local wx, wz = fx + side * math.sin(ang) * 121, fz + math.cos(ang) * 121
+			local wy = Kit.groundAt(wx, wz) or topY
+			local tangent = Vector3.new(side * math.cos(ang), 0, -math.sin(ang))
+			local cf = CFrame.lookAt(Vector3.new(wx, wy + 11, wz), Vector3.new(wx, wy + 11, wz) + tangent)
+			local w = Kit.part(fort, "Muralha", Vector3.new(9, 28, 28.5), cf, WALL, Enum.Material.Basalt)
+			for c = -1, 1 do
+				Kit.part(fort, "Ameia", Vector3.new(9.4, 5, 6), w.CFrame * CFrame.new(0, 16.5, c * 9.5), WALL, Enum.Material.Basalt)
+			end
+			if i % 3 == 1 then
+				local tower = Kit.part(fort, "Torre", Vector3.new(16, 42, 16), CFrame.new(wx, wy + 18, wz), Color3.fromRGB(46, 40, 46), Enum.Material.Basalt)
+				Kit.fire(Kit.part(fort, "Lanterna", Vector3.new(4, 1, 4), tower.CFrame * CFrame.new(0, 21.5, 0), Color3.fromRGB(36, 30, 30), Enum.Material.Metal), Vector3.new(0, 1, 0), 1.5, Color3.fromRGB(255, 120, 40), 0)
+			end
+		end
+	end
+	-- ponte acorrentada sobre o desfiladeiro (tabuas + correntes + pilares)
+	local southY = (Kit.groundAt(fx, fz + 236) or (FORT_Y - 4))
+	local bz0, bz1 = gateZ + 6, fz + 240
+	local by0, by1 = topY - 0.6, southY - 0.6
+	local planks = Kit.folder(fort, "Ponte Acorrentada")
+	local n = math.floor((bz1 - bz0) / 2.4)
+	for i = 0, n do
+		local t = i / n
+		local z = Kit.lerp(bz0, bz1, t)
+		local sag = math.sin(t * math.pi) * 5
+		local y = Kit.lerp(by0, by1, t) - sag
+		local plank = Kit.part(planks, "Tabua", Vector3.new(15, 0.8, 2.2), CFrame.new(fx, y, z) * CFrame.Angles(0, (math.noise(i * 0.7, 2) * 0.05), math.noise(i * 0.9, 3) * 0.04), Color3.fromRGB(70 + (i % 3) * 6, 50, 40), Enum.Material.WoodPlanks)
+		plank.CastShadow = true
+		if i % 4 == 0 then
+			for side = -1, 1, 2 do
+				Kit.part(planks, "Corrente", Vector3.new(0.6, 3.6, 0.6), CFrame.new(fx + side * 7.2, y + 1.8, z), Color3.fromRGB(40, 36, 36), Enum.Material.Metal, { CanCollide = false })
+			end
+		end
+	end
+	-- corrimaos de corrente (parede invisivel evita queda acidental mas permite pular por cima)
+	for side = -1, 1, 2 do
+		local segs = 12
+		for i = 0, segs - 1 do
+			local t0, t1 = i / segs, (i + 1) / segs
+			local p0 = Vector3.new(fx + side * 7.2, Kit.lerp(by0, by1, t0) - math.sin(t0 * math.pi) * 5 + 3.6, Kit.lerp(bz0, bz1, t0))
+			local p1 = Vector3.new(fx + side * 7.2, Kit.lerp(by0, by1, t1) - math.sin(t1 * math.pi) * 5 + 3.6, Kit.lerp(bz0, bz1, t1))
+			local mid = (p0 + p1) / 2
+			local len = (p1 - p0).Magnitude
+			Kit.part(planks, "CorrenteGuia", Vector3.new(0.5, 0.5, len), CFrame.lookAt(mid, p1), Color3.fromRGB(36, 32, 32), Enum.Material.Metal)
+		end
+		-- torres de ancoragem
+		for _, zz in ipairs({ bz0 - 3, bz1 + 3 }) do
+			local yy = if zz < (bz0 + bz1) / 2 then by0 else by1
+			Kit.part(planks, "PilarDeAncoragem", Vector3.new(3.4, 12, 3.4), CFrame.new(fx + side * 8.5, yy + 5.5, zz), WALL, Enum.Material.Basalt)
+			Kit.fire(Kit.part(planks, "Topo", Vector3.new(3.6, 1, 3.6), CFrame.new(fx + side * 8.5, yy + 12, zz), Color3.fromRGB(40, 34, 34), Enum.Material.Metal), Vector3.new(0, 1, 0), 1.1, Color3.fromRGB(255, 120, 40), 18)
+		end
+	end
+	-- patio interno: braseiros, pilares quebrados e guardioes
+	for i = 0, 5 do
+		local a = (i / 6) * math.pi * 2 + math.pi / 6
+		brazier(fx + math.cos(a) * 82, fz + math.sin(a) * 82, fort, nil, 1.7)
+	end
+	for i = 0, 7 do
+		local a = (i / 8) * math.pi * 2
+		Kit.place("RunePillar", fx + math.cos(a) * 104, fz + math.sin(a) * 104, { scale = rng01(i) * 0.6 + 1.1, yaw = a }, fort)
+	end
+	Kit.place("FireGuardian", fx, fz - 96, { scale = 2.1, yaw = 0 }, fort)
+	local _ = gate, natural
+end
+
+function M.buildCauldron(region, parent)
+	local O = region.origin
+	local caul = Kit.folder(parent, "Caldeirao Abissal")
+	local cx, cz = CAUL.X + O.X, CAUL.Y + O.Z
+	local topY = CAUL_SHELF + 2
+	-- borda octogonal de obsidiana com runas
+	for i = 0, 7 do
+		local a = (i / 8) * math.pi * 2
+		local cf = CFrame.new(cx, topY + 0.3, cz) * CFrame.Angles(0, a, 0) * CFrame.new(0, 0, 54)
+		Kit.part(caul, "BordaObsidiana", Vector3.new(46, 3.2, 7), cf, Color3.fromRGB(30, 26, 32), Enum.Material.Basalt)
+		Kit.part(caul, "VeioDeMagma", Vector3.new(40, 0.4, 1.2), cf * CFrame.new(0, 1.7, -1.5), Color3.fromRGB(255, 110, 30), Enum.Material.Neon, { CanCollide = false, CastShadow = false })
+		if i ~= 0 then
+			brazier(cx + math.sin(a + math.pi / 8) * 48, cz + math.cos(a + math.pi / 8) * 48, caul, topY + 1.8, 1.6)
+		end
+	end
+	-- circulo runico central
+	for i = 0, 23 do
+		local a = (i / 24) * math.pi * 2
+		Kit.part(caul, "Runa", Vector3.new(4.2, 0.3, 0.8), CFrame.new(cx, topY + 0.1, cz) * CFrame.Angles(0, a, 0) * CFrame.new(0, 0, 20), Color3.fromRGB(255, 96, 28), Enum.Material.Neon, { CanCollide = false, CastShadow = false })
+	end
+	-- cascatas de lava despencando da borda
+	-- (escorrem pela parede interna seguindo a inclinacao real do terreno, ate o lago)
+	for i = 0, 4 do
+		local a = (i / 5) * math.pi * 2 + 0.35
+		local dir = Vector3.new(math.cos(a), 0, math.sin(a))
+		if dir.Z < 0.85 then -- nunca sobre o passadico (lado sul)
+			local topR, botR = 256, 200
+			local tx, tz = cx + dir.X * topR, cz + dir.Z * topR
+			local ty = (Kit.groundAt(tx, tz) or CAUL_RIM) + 0.8
+			local top = Vector3.new(tx, ty, tz)
+			local bot = Vector3.new(cx + dir.X * botR, CAUL_LAVA + 0.5, cz + dir.Z * botR)
+			local len = (top - bot).Magnitude
+			local fall = Kit.lavaSlab(CFrame.lookAt((top + bot) * 0.5, bot) * CFrame.new(0, 1.2, 0), Vector3.new(12, 1.6, len), caul, { flow = 12, tile = 28 })
+			fall.Name = "CascataDeLava"
+			fall.CanCollide = false
+			Kit.glowBillboard(fall, Vector3.new(0, 4, -len * 0.4), 70, Color3.fromRGB(255, 120, 40), 0.6)
+		end
+	end
+	Kit.place("RunePillar", cx - 30, cz - 30, { y = topY, scale = 1.5, yaw = 0.7 }, caul)
+	Kit.place("RunePillar", cx + 30, cz - 30, { y = topY, scale = 1.3, yaw = 2.1 }, caul)
+	local glow = Kit.part(caul, "BrilhoDoLago", Vector3.new(1, 1, 1), CFrame.new(cx, CAUL_LAVA + 18, cz), Color3.new(), Enum.Material.SmoothPlastic, { Transparency = 1, CanCollide = false, CanQuery = false })
+	Kit.pointLight(glow, Color3.fromRGB(255, 110, 40), 60, 2.2, false)
+end
+
+function M.buildCrater(region, parent, rampDir, spiralPath)
+	local O = region.origin
+	local crater = Kit.folder(parent, "Trono da Cratera")
+	local cx, cz = VOLC.X + O.X, VOLC.Y + O.Z
+	local entry = Vector3.new(cx + rampDir.X * -(ARENA_R - 4), ARENA_Y, cz + rampDir.Y * -(ARENA_R - 4))
+	local throneP = Vector3.new(cx + rampDir.X * (ARENA_R - 16), ARENA_Y, cz + rampDir.Y * (ARENA_R - 16))
+	local throne = Kit.place("ObsidianThrone", throneP.X, throneP.Z, { y = ARENA_Y - 0.2, scale = 1.7 }, crater)
+	if throne then
+		throne.CFrame = CFrame.lookAt(throne.Position, Vector3.new(entry.X, throne.Position.Y, entry.Z))
+		Kit.glowBillboard(throne, Vector3.new(0, 6, 0), 40, Color3.fromRGB(255, 90, 30), 0.6)
+	end
+	-- piso ritual: dois aneis de runas de magma + raios (le-se a distancia como "lugar de poder")
+	for ring, rr in ipairs({ 22, 44 }) do
+		local n = if ring == 1 then 18 else 32
+		for i = 0, n - 1 do
+			local a = (i / n) * math.pi * 2
+			Kit.part(crater, "Runa", Vector3.new(rr * 0.2, 0.3, 1), CFrame.new(cx, ARENA_Y + 0.15, cz) * CFrame.Angles(0, a, 0) * CFrame.new(0, 0, rr), Color3.fromRGB(255, 96, 28), Enum.Material.Neon, { CanCollide = false, CastShadow = false })
+		end
+	end
+	for i = 0, 7 do
+		local a = (i / 8) * math.pi * 2 + math.pi / 8
+		Kit.part(crater, "Raio", Vector3.new(0.8, 0.3, 20), CFrame.new(cx, ARENA_Y + 0.15, cz) * CFrame.Angles(0, a, 0) * CFrame.new(0, 0, 33), Color3.fromRGB(255, 140, 50), Enum.Material.Neon, { CanCollide = false, CastShadow = false })
+	end
+	Kit.part(crater, "PisoDeObsidiana", Vector3.new(1, ARENA_R * 2 - 4, ARENA_R * 2 - 4), CFrame.new(cx, ARENA_Y - 0.4, cz) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(34, 28, 34), Enum.Material.Basalt, { Shape = Enum.PartType.Cylinder })
+	-- anel de braseiros
+	for i = 0, 9 do
+		local a = (i / 10) * math.pi * 2
+		local x, z = cx + math.cos(a) * (ARENA_R - 5), cz + math.sin(a) * (ARENA_R - 5)
+		local toEntry = (Vector3.new(x, 0, z) - Vector3.new(entry.X, 0, entry.Z)).Magnitude
+		if toEntry > 24 then
+			brazier(x, z, crater, ARENA_Y, 1.8)
+		end
+	end
+	-- guardioes colossais na borda, emoldurando a rampa
+	local top = spiralPath.samples[#spiralPath.samples]
+	local tx, tz = top.x + O.X, top.z + O.Z
+	local side = Vector3.new(-rampDir.Y, 0, rampDir.X)
+	for s = -1, 1, 2 do
+		local p = Vector3.new(tx, 0, tz) + side * (s * 26)
+		local g = Kit.place("FireGuardian", p.X, p.Z, { scale = 2.6 }, crater)
+		if g then
+			g.CFrame = CFrame.lookAt(g.Position, g.Position - Vector3.new(rampDir.X, 0, rampDir.Y))
+		end
+	end
+	-- coluna de brasas subindo da cratera (sem fumaca pesada: brilho + fagulhas lentas)
+	local core = Kit.part(crater, "NucleoDaCratera", Vector3.new(1, 1, 1), CFrame.new(cx, LAKE_Y + 4, cz), Color3.new(), Enum.Material.SmoothPlastic, { Transparency = 1, CanCollide = false, CanQuery = false })
+	Kit.pointLight(core, Color3.fromRGB(255, 110, 40), 60, 2.5, false)
+	local a = Instance.new("Attachment")
+	a.Parent = core
+	local embers = Instance.new("ParticleEmitter")
+	embers.Name = "BrasasDaCratera"
+	embers.Texture = SPARK_TEX
+	embers.Color = ColorSequence.new(Color3.fromRGB(255, 220, 140), Color3.fromRGB(255, 80, 20))
+	embers.LightEmission = 1
+	embers.LightInfluence = 0
+	embers.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.9), NumberSequenceKeypoint.new(1, 0) })
+	embers.Lifetime = NumberRange.new(5, 9)
+	embers.Rate = 22
+	embers.Speed = NumberRange.new(14, 30)
+	embers.SpreadAngle = Vector2.new(30, 30)
+	embers.Acceleration = Vector3.new(2, -1.2, 0)
+	embers.Drag = 0.2
+	embers.Shape = Enum.ParticleEmitterShape.Disc
+	embers.ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume
+	embers.Parent = a
+	-- marcos ao longo da espiral: pilares com braseiro a cada ~420 studs
+	local nextMark = 300
+	for _, s in ipairs(spiralPath.samples) do
+		if s.dist >= nextMark and s.dist < spiralPath.length - 120 then
+			nextMark += 420
+			local dV = Vector2.new(s.x - VOLC.X, s.z - VOLC.Y)
+			local out = dV.Unit
+			local px, pz = s.x + out.X * 16 + O.X, s.z + out.Y * 16 + O.Z
+			Kit.place("RunePillar", px, pz, { scale = 1.25, yaw = math.atan2(out.X, out.Y) }, crater)
+			brazier(px + out.Y * 6, pz - out.X * 6, crater, nil, 1.3)
+		end
+	end
+end
+
+-- Silhueta distante do vulcao: sempre carregada (Persistent) e menor que o terreno,
+-- fica escondida dentro dele quando o terreno real esta transmitido ao jogador.
+function M.buildVolcanoProxy(region, root)
+	local O = region.origin
+	local model = Instance.new("Model")
+	model.Name = "SilhuetaDoVulcao"
+	model.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+	local mp = Kit.place("VolcanoFar", VOLC.X + O.X, VOLC.Y + O.Z, { y = -6, scale = 1 }, model)
+	if mp then
+		mp.Size = Vector3.new(V_R * 1.55, V_H * 0.93, V_R * 1.55)
+		mp.CFrame = CFrame.new(VOLC.X + O.X, mp.Size.Y * 0.5 - 8, VOLC.Y + O.Z)
+		mp.CanCollide = false
+		mp.CanQuery = false
+		mp.CastShadow = false
+	end
+	-- brilho da cratera e coluna lenta de cinzas iluminadas por baixo: farol visivel de toda a regiao
+	local beacon = Kit.part(model, "FarolDaCratera", Vector3.new(1, 1, 1), CFrame.new(VOLC.X + O.X, V_H + 50, VOLC.Y + O.Z), Color3.new(), Enum.Material.SmoothPlastic, { Transparency = 1, CanCollide = false, CanQuery = false })
+	Kit.glowBillboard(beacon, Vector3.new(0, -10, 0), 520, Color3.fromRGB(255, 110, 40), 0.45, 8000)
+	Kit.glowBillboard(beacon, Vector3.new(0, 30, 0), 260, Color3.fromRGB(255, 190, 110), 0.6, 8000)
+	local a = Instance.new("Attachment")
+	a.Parent = beacon
+	local plume = Instance.new("ParticleEmitter")
+	plume.Name = "ColunaDeCinzas"
+	plume.Texture = SMOKE_TEX
+	plume.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 120, 60)),
+		ColorSequenceKeypoint.new(0.25, Color3.fromRGB(120, 70, 60)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(58, 48, 52)),
+	})
+	plume.LightEmission = 0.12
+	plume.LightInfluence = 0.4
+	plume.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 70), NumberSequenceKeypoint.new(0.5, 180), NumberSequenceKeypoint.new(1, 300) })
+	plume.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.12, 0.62), NumberSequenceKeypoint.new(0.7, 0.8), NumberSequenceKeypoint.new(1, 1) })
+	plume.Lifetime = NumberRange.new(22, 30)
+	plume.Rate = 0.9
+	plume.Speed = NumberRange.new(12, 18)
+	plume.SpreadAngle = Vector2.new(8, 8)
+	plume.Rotation = NumberRange.new(0, 360)
+	plume.RotSpeed = NumberRange.new(-4, 4)
+	plume.Acceleration = Vector3.new(3, 0.5, 1)
+	plume.Parent = a
+	model.Parent = root
+end
+
+-- Brasas e cinzas no ar ficam no cliente (RegionAtmosphere); aqui so marcamos a regiao
+function M.atmosphere(region, root)
+	root:SetAttribute("Biome", "Lava")
+	root:SetAttribute("CraterCenter", Vector3.new(VOLC.X, LAKE_Y, VOLC.Y) + region.origin)
+end
+
+M.VOLCANO = VOLC
+return M

@@ -118,7 +118,7 @@ local function updateAurora(dt)
  -- Evento global Aurora Sakura: o servidor publica a intensidade (0..1) com transicao suave
  local evt=math.clamp(tonumber(ReplicatedStorage:GetAttribute("AuroraEventIntensity")) or 0,0,1)
  local factor=math.max(nightVisibility(),evt)
- if ReplicatedStorage:GetAttribute("ForestState")~="Ready" or not root or factor<0.02 then
+ if ReplicatedStorage:GetAttribute("ForestState")~="Ready" or not root or factor<0.02 or localPlayer:GetAttribute("ClientRegion") then
   for _,band in bands do band.beam.Enabled=false end
   skyFillLight.Enabled=false
   if wasAuroraActive then

@@ -122,6 +122,12 @@ local seeded = false
 
 local function stepPetals(dt)
 	clock += dt
+	if localPlayer:GetAttribute("ClientRegion") then
+		if folder.Parent then folder.Parent = nil end
+		return
+	elseif not folder.Parent then
+		folder.Parent = Workspace
+	end
 	if ReplicatedStorage:GetAttribute("ForestState") ~= "Ready" then
 		return
 	end
