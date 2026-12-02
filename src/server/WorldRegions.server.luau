@@ -8,9 +8,11 @@ local WorldRegions = require(ReplicatedStorage:WaitForChild("WorldRegions"))
 local regionsFolder = script.Parent:WaitForChild("Regions")
 local Kit = require(regionsFolder:WaitForChild("RegionKit"))
 local LavaRegion = require(regionsFolder:WaitForChild("LavaRegion"))
+local InfernoRegion = require(regionsFolder:WaitForChild("InfernoRegion"))
 
 local BUILDERS = {
 	Lava = LavaRegion,
+	Inferno = InfernoRegion,
 }
 
 local function setStage(s)
@@ -149,6 +151,17 @@ for _, region in ipairs(WorldRegions.LIST) do
 			print(string.format("[Regioes] %s pronta em %.1fs", region.displayName, os.clock() - t0))
 			if region.id == "Lava" then
 				sakuraPrompt.Enabled = true
+			end
+			for _, ep in ipairs(WorldRegions.EXTRA_PORTALS or {}) do
+				local host = WorldRegions.BY_ID[ep.region]
+				local targetRegion = WorldRegions.BY_ID[ep.target]
+				-- o portal nasce na regiao de origem assim que o destino termina de gerar
+				if host and targetRegion and ep.target == region.id and ReplicatedStorage:GetAttribute("RegionState_" .. ep.region) == "Ready" then
+					local p = host.origin + ep.at
+					local py = Kit.groundAt(p.X, p.Z) or 0
+					local _, veil = LavaRegion.portalRing(CFrame.new(p.X, py, p.Z) * CFrame.Angles(0, math.rad(-30), 0), folder, ep.color, "Portal para " .. targetRegion.displayName)
+					attachPrompt(veil, ep.target, ep.label)
+				end
 			end
 		else
 			ReplicatedStorage:SetAttribute("RegionState_" .. region.id, "Failed")

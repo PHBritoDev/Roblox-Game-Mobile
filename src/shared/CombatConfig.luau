@@ -314,6 +314,14 @@ CombatConfig.ENEMY_VARIANTS = {
 	LavaMini_Chains = { base = "MiniBoss_N4", name = "Carcereiro das Correntes — Mini Boss", hp = 3.6, dmg = 2.3, reward = 3.5, color = Color3.fromRGB(255, 110, 30), bodyTint = Color3.fromRGB(170, 120, 110), biome = "Lava" },
 	LavaMini_Cauldron = { base = "MiniBoss_N4", name = "Matriarca do Caldeirao — Mini Boss", hp = 3.8, dmg = 2.4, reward = 3.6, color = Color3.fromRGB(255, 70, 20), bodyTint = Color3.fromRGB(190, 110, 90), biome = "Lava" },
 	LavaBoss = { base = "FinalBoss_N5", name = "Ignivar, Imperador do Vulcao — Boss Final", hp = 4.2, dmg = 2.6, reward = 4.5, color = Color3.fromRGB(255, 80, 10), bodyTint = Color3.fromRGB(180, 110, 90), biome = "Lava" },
+	-- Abismo de Malakar
+	InfernoWeak_N2 = { base = "EnemyWeak_N2", name = "Alma Penitente", hp = 4.6, dmg = 3.0, reward = 4.6, color = Color3.fromRGB(190, 70, 255), bodyTint = Color3.fromRGB(150, 90, 110), biome = "Inferno" },
+	InfernoWeak_N2b = { base = "EnemyWeak_N2", name = "Alma Penitente Acorrentada", hp = 5.3, dmg = 3.3, reward = 5.2, color = Color3.fromRGB(170, 50, 255), bodyTint = Color3.fromRGB(130, 70, 96), biome = "Inferno" },
+	InfernoStrong_N3 = { base = "EnemyStrong_N3", name = "Carrasco de Ossos", hp = 5.0, dmg = 3.2, reward = 5.0, color = Color3.fromRGB(255, 40, 50), bodyTint = Color3.fromRGB(170, 130, 120), biome = "Inferno" },
+	InfernoStrong_N3b = { base = "EnemyStrong_N3", name = "Sentinela Carmesim", hp = 5.8, dmg = 3.6, reward = 5.8, color = Color3.fromRGB(255, 30, 40), bodyTint = Color3.fromRGB(120, 60, 66), biome = "Inferno" },
+	InfernoMini_Skulls = { base = "MiniBoss_N4", name = "Guardiao dos Cranios Gemeos — Mini Boss", hp = 6.6, dmg = 3.9, reward = 6.5, color = Color3.fromRGB(180, 60, 255), bodyTint = Color3.fromRGB(150, 120, 120), biome = "Inferno" },
+	InfernoMini_Pinnacle = { base = "MiniBoss_N4", name = "Arauto da Chama Rubra — Mini Boss", hp = 6.9, dmg = 4.0, reward = 6.8, color = Color3.fromRGB(255, 50, 40), bodyTint = Color3.fromRGB(140, 70, 70), biome = "Inferno" },
+	InfernoBoss = { base = "FinalBoss_N5", name = "Malakar, Soberano do Abismo — Boss Final", hp = 8.0, dmg = 4.4, reward = 8.5, color = Color3.fromRGB(255, 30, 40), bodyTint = Color3.fromRGB(110, 60, 70), biome = "Inferno" },
 }
 
 for key, v in pairs(CombatConfig.ENEMY_VARIANTS) do

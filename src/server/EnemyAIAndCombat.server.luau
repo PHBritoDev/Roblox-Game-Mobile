@@ -224,7 +224,7 @@ local function createEnemyModel(specKey, homePos, zoneName, arenaIdx)
 			end
 		end
 		local torso = model:FindFirstChild("Rig_Torso", true)
-		if torso and spec.biome == "Lava" then
+		if torso then
 			local a = Instance.new("Attachment")
 			a.Name = "BrasasDoCorpo"
 			a.Parent = torso

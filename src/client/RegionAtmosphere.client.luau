@@ -535,7 +535,11 @@ RunService.RenderStepped:Connect(function(dt)
 		if r ~= current then
 			if r then
 				if not current then
-					fromState = snapshot()
+					if not fromState then
+						fromState = snapshot()
+					end
+				else
+					stopRegionAudio()
 				end
 				regionState = r.lighting
 				current = r
@@ -582,9 +586,16 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 	end
 
-	local inLava = current and current.id == "Lava"
-	embersAir.Enabled = inLava == true
-	ashAir.Enabled = inLava == true
+	local fxKind = current and (current.airFx or current.id)
+	local inLava = fxKind == "Lava" or fxKind == "Inferno"
+	embersAir.Enabled = inLava
+	ashAir.Enabled = inLava
+	if inLava and embersAir:GetAttribute("Kind") ~= fxKind then
+		embersAir:SetAttribute("Kind", fxKind)
+		embersAir.Color = if fxKind == "Inferno"
+			then ColorSequence.new(Color3.fromRGB(255, 120, 120), Color3.fromRGB(170, 50, 255))
+			else ColorSequence.new(Color3.fromRGB(255, 214, 150), Color3.fromRGB(255, 90, 30))
+	end
 	if inLava then
 		local low = lowQuality()
 		embersAir.Rate = if low then 7 else 16
