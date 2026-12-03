@@ -77,7 +77,8 @@ obstacleRayParams.FilterType = Enum.RaycastFilterType.Include
 
 local function groundYAt(x, z)
 	terrainRayParams.FilterDescendantsInstances = { Workspace.Terrain }
-	local hit = Workspace:Raycast(Vector3.new(x, if math.abs(x) + math.abs(z) > 2500 then 1200 else 120, z), Vector3.new(0, if math.abs(x) + math.abs(z) > 2500 then -1400 else -220, 0), terrainRayParams)
+	local far = math.max(math.abs(x), math.abs(z)) > 800 -- fora da Floresta Sakura (regioes do mundo aberto)
+	local hit = Workspace:Raycast(Vector3.new(x, if far then 1200 else 120, z), Vector3.new(0, if far then -1400 else -220, 0), terrainRayParams)
 	return if hit then hit.Position.Y else 0
 end
 

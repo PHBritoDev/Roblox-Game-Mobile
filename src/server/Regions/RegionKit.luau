@@ -517,4 +517,55 @@ function Kit.folder(parent, name)
 	return f
 end
 
+---------------------------------------------------------------------------
+-- Mundo continuo: vales (passos) compartilhados e cordilheira de fronteira
+---------------------------------------------------------------------------
+-- pts = { {x, z, piso}, ... } ; retorna distancia ao eixo e altura do piso no ponto mais proximo
+function Kit.corridorAt(pts, x, z)
+	local bestD, bestY = math.huge, 0
+	for i = 1, #pts - 1 do
+		local a, b = pts[i], pts[i + 1]
+		local abx, abz = b[1] - a[1], b[2] - a[2]
+		local len2 = abx * abx + abz * abz
+		local t = if len2 > 0 then math.clamp(((x - a[1]) * abx + (z - a[2]) * abz) / len2, 0, 1) else 0
+		local px, pz = a[1] + abx * t, a[2] + abz * t
+		local d = math.sqrt((x - px) ^ 2 + (z - pz) ^ 2)
+		if d < bestD then
+			bestD, bestY = d, a[3] + (b[3] - a[3]) * t
+		end
+	end
+	return bestD, bestY
+end
+
+-- Esculpe o vale: piso plano no eixo e paredes suaves ate o relevo original
+function Kit.carveCorridor(h, corridor, x, z)
+	local reach = corridor.hw + corridor.wall
+	local bb = corridor.bbox
+	if not bb then
+		bb = { math.huge, math.huge, -math.huge, -math.huge }
+		for _, p in ipairs(corridor.pts) do
+			bb[1], bb[2] = math.min(bb[1], p[1] - reach), math.min(bb[2], p[2] - reach)
+			bb[3], bb[4] = math.max(bb[3], p[1] + reach), math.max(bb[4], p[2] + reach)
+		end
+		corridor.bbox = bb
+	end
+	if x < bb[1] or x > bb[3] or z < bb[2] or z > bb[4] then
+		return h, math.huge
+	end
+	local d, floorY = Kit.corridorAt(corridor.pts, x, z)
+	if d >= reach then
+		return h, d
+	end
+	local k = Kit.smoothstep(corridor.hw, reach, d)
+	-- paredes do vale com degraus naturais de rocha (nao uma calha lisa)
+	local wallH = Kit.lerp(floorY, h, k ^ 1.35)
+	return wallH, d
+end
+
+-- Cordilheira de fronteira em coordenadas de MUNDO: regioes vizinhas usam a mesma funcao junto a
+-- divisa, entao as cristas se encontram sem degrau.
+function Kit.sharedRim(wx, wz)
+	return 175 + 135 * Kit.ridge(wx / 280, wz / 280, 13.7) ^ 2 + 38 * Kit.fbm(wx / 85, wz / 85, 2, 17)
+end
+
 return Kit

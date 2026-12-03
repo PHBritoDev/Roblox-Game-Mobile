@@ -1,5 +1,6 @@
 -- V42: regioes de mundo aberto alem da Floresta Sakura (Mundo I).
--- Cada regiao e um "planeta" proprio, longe o bastante para nao ser visto das outras.
+-- UM UNICO MUNDO CONTINUO (sul -> norte): Floresta Sakura -> passo nas montanhas -> Terras de Ignivar ->
+-- Passo do Abismo -> Abismo de Malakar -> Mirante Celeste + correntes de vento -> Arquipelago de Aurelion.
 -- Coordenadas "local" sao relativas a origin; +Z = sul (chegada), -Z = norte (dominio final).
 -- Dificuldade cresce com a distancia do ponto de chegada; chefes tem dominios proprios.
 local WorldRegions = {}
@@ -12,7 +13,7 @@ WorldRegions.LIST = {
 		order = 2,
 		displayName = "Terras de Ignivar",
 		subtitle = "Mundo II — O Vulcao Desperto",
-		origin = Vector3.new(0, 0, -6500),
+		origin = Vector3.new(0, 0, -3000),
 		half = 2200,
 		spawnLocal = Vector3.new(0, 0, 1760),
 		portalLocal = Vector3.new(-46, 0, 1830),
@@ -85,7 +86,7 @@ table.insert(WorldRegions.LIST, {
 	order = 3,
 	displayName = "Abismo de Malakar",
 	subtitle = "Mundo III — O Reino Infernal",
-	origin = Vector3.new(6500, 0, -6500),
+	origin = Vector3.new(0, 0, -7200),
 	half = 2000,
 	spawnLocal = Vector3.new(0, 0, 1650),
 	portalLocal = Vector3.new(-52, 0, 1720),
@@ -155,7 +156,7 @@ table.insert(WorldRegions.LIST, {
 	order = 4,
 	displayName = "Arquipelago de Aurelion",
 	subtitle = "Mundo IV — O Ceu Partido",
-	origin = Vector3.new(-6500, 700, -6500),
+	origin = Vector3.new(0, 700, -11400),
 	half = 2200,
 	spawnLocal = Vector3.new(0, 0, 1700),
 	portalLocal = Vector3.new(-56, 0, 1770),
@@ -214,11 +215,34 @@ table.insert(WorldRegions.LIST, {
 	},
 })
 
--- Portais extras (progressao entre mundos): { region, local, target, label, color }
-WorldRegions.EXTRA_PORTALS = {
-	{ region = "Lava", at = Vector3.new(70, 0, 1850), target = "Inferno", label = "Viajar: Abismo de Malakar", color = Color3.fromRGB(190, 60, 255) },
-	-- acesso provisorio ao Ceu (a forma definitiva de subir sera decidida depois)
-	{ region = "Inferno", at = Vector3.new(64, 0, 1730), target = "Sky", label = "Viajar: Arquipelago de Aurelion", color = Color3.fromRGB(160, 200, 255) },
+-- Sem portais: o mundo e continuo (mantido vazio por compatibilidade)
+WorldRegions.EXTRA_PORTALS = {}
+
+-- Floresta Sakura: quadrado -800..800 (X/Z) centrado na origem
+WorldRegions.SAKURA_HALF = 800
+-- saida norte da floresta (trilha -> Passo das Cinzas Rosadas -> Acampamento das Cinzas)
+WorldRegions.SAKURA_EXIT = Vector3.new(200, 0, -800)
+
+-- Passos entre regioes vizinhas em coordenadas de MUNDO: as duas regioes esculpem o mesmo vale,
+-- entao a emenda na fronteira fica continua. pts = { x, z, altura do piso }
+WorldRegions.PASSES = {
+	{
+		name = "Passo do Abismo",
+		hw = 40,
+		wall = 230,
+		pts = { { -1250, -4250, 16 }, { -1080, -4750, 28 }, { -760, -5080, 36 }, { -700, -5200, 38 }, { -700, -5320, 36 }, { -520, -5450, 20 }, { -260, -5540, 13 }, { -60, -5580, 10 } },
+	},
+}
+
+-- Mirante Celeste (fim da trilha ao norte da Cidadela): de la as correntes de vento sobem ate as ilhas
+WorldRegions.SKY_LOOKOUT = Vector3.new(40, 0, -9180)
+-- correntes de vento: de -> para (Y resolvido pelo chao no servidor)
+WorldRegions.WIND_CURRENTS = {
+	{ from = Vector3.new(40, 0, -9172), to = Vector3.new(60, 0, -9312), name = "Corrente do Mirante" },
+	{ from = Vector3.new(60, 0, -9346), to = Vector3.new(-45, 0, -9392), name = "Corrente dos Degraus" },
+	{ from = Vector3.new(-50, 0, -9428), to = Vector3.new(0, 0, -9610), name = "Corrente de Aurelion" },
+	-- volta: da Ilha do Primeiro Vento ate o Mirante (descida planada)
+	{ from = Vector3.new(40, 0, -9562), to = Vector3.new(20, 0, -9150), name = "Corrente Descendente", down = true },
 }
 
 WorldRegions.BY_ID = {}
@@ -230,14 +254,27 @@ function WorldRegions.toWorld(region, localPos)
 	return region.origin + localPos
 end
 
+function WorldRegions.inSakura(pos)
+	return math.abs(pos.X) <= WorldRegions.SAKURA_HALF and math.abs(pos.Z) <= WorldRegions.SAKURA_HALF
+end
+
+-- Regiao na posicao (nil = Floresta Sakura). Fora de todas as caixas: a mais proxima (ate 600 studs).
 function WorldRegions.regionAt(pos)
+	if WorldRegions.inSakura(pos) then
+		return nil
+	end
+	local best, bestD = nil, 600
 	for _, r in ipairs(WorldRegions.LIST) do
 		local d = pos - r.origin
-		if math.abs(d.X) <= r.half + 400 and math.abs(d.Z) <= r.half + 400 then
+		local out = math.max(math.abs(d.X) - r.half, math.abs(d.Z) - r.half, 0)
+		if out <= 0 then
 			return r
 		end
+		if out < bestD then
+			best, bestD = r, out
+		end
 	end
-	return nil
+	return best
 end
 
 return WorldRegions

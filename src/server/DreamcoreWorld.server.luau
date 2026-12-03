@@ -132,6 +132,9 @@ local function generateWorld()
  local trailSegments = {
   -- Corredor Norte (Praca -> Arena Boss Norte)
   { 0, -40, 0, -560 },
+  -- Saida Norte (mundo aberto): trilha sobe pelo passo nas montanhas ate as Terras de Ignivar
+  { 0, -480, 175, -585 },
+  { 175, -585, 200, -812 },
   -- Corredor Sul (Praca -> Zona A Sul & Zona B Sul)
   { 0, 40, 15, 330 },
   -- Corredor Leste (Praca -> Zona A3 -> Zona B1 -> Arena Boss Leste)
@@ -607,7 +610,7 @@ local function generateWorld()
   local rad = 690 + (i % 3) * 28
   local x = math.cos(angle) * rad
   local z = math.sin(angle) * rad
-  if distanceToZones(x, z) > 12 then
+  if distanceToZones(x, z) > 12 and not inWalkway(x, z, 16) then
    table.insert(forestTreeSites, {
     x = x, z = z, s = 1.7 + (i % 4) * 0.28,
     archetype = "Horizon", paletteIdx = i % 3 + 1,
@@ -864,7 +867,8 @@ local function generateWorld()
 
  -- Limite fisico recuado da borda do Terrain 1600x1600
  local horizonBounds = group("Limites do mundo")
- for _, edge in {{0, -782, 1560, 2}, {0, 782, 1560, 2}, {-782, 0, 2, 1560}, {782, 0, 2, 1560}} do
+ -- borda norte com abertura (x 160..240) para a trilha do Passo das Cinzas Rosadas
+ for _, edge in {{-310, -782, 940, 2}, {510, -782, 540, 2}, {0, 782, 1560, 2}, {-782, 0, 2, 1560}, {782, 0, 2, 1560}} do
   local barrier = part("Limite seguro do bosque", Vector3.new(edge[3], 140, edge[4]),
    CFrame.new(edge[1], 56, edge[2]), P.moss, Enum.Material.Grass, horizonBounds)
   barrier.Transparency = 1

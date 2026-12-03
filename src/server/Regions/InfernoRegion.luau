@@ -3,8 +3,10 @@
 -- das Laminas / Rio de Sangue-Fogo -> dominios: Arena dos Cranios Gemeos e Pinaculo da Chama Rubra ->
 -- Cidadela de Malakar (Boss Final) num plato elevado com escadaria monumental e catedral ao fundo.
 local Workspace = game:GetService("Workspace")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Kit = require(script.Parent:WaitForChild("RegionKit"))
 local Lava = require(script.Parent:WaitForChild("LavaRegion"))
+local WorldRegions = require(ReplicatedStorage:WaitForChild("WorldRegions"))
 
 local M = {}
 
@@ -40,6 +42,10 @@ local ROADS = {
 	{ hw = 8, pts = { { 0, 620 }, { 330, 640 }, { 620, 460 }, { 800, 160 }, { 900, -160 }, { 950, -330 } }, name = "Trilha das Laminas" },
 	{ hw = 6, pts = { { 10, 40 }, { -320, 10 } }, name = "Ramal do Lamento" },
 	{ hw = 6, pts = { { 10, 40 }, { 360, -60 } }, name = "Ramal da Vigilia" },
+	-- mundo continuo: chega do Passo do Abismo (Terras de Ignivar) ao Portao dos Condenados
+	{ hw = 10, corridor = true, pts = { { -700, 1998 }, { -700, 1880 }, { -520, 1750 }, { -260, 1660 }, { -60, 1620 }, { 0, 1600 } }, name = "Descida do Abismo" },
+	-- trilha ao norte da Cidadela ate o Mirante Celeste (correntes de vento para o ceu)
+	{ hw = 9, corridor = true, pts = { { 0, -950 }, { 300, -1150 }, { 380, -1500 }, { 220, -1800 }, { 60, -1940 }, { 40, -1975 } }, name = "Trilha do Mirante Celeste" },
 }
 
 local RIVERS = {
@@ -63,6 +69,22 @@ function M.build(region, parentFolder, setStage)
 	terrain:SetMaterialColor(MAT.road, Color3.fromRGB(64, 50, 54))
 	terrain:SetMaterialColor(MAT.bone, Color3.fromRGB(88, 74, 70))
 
+	-- mundo continuo: vales compartilhados (mundo -> local) + vale do Mirante Celeste
+	local corridors = {}
+	for _, p in ipairs(WorldRegions.PASSES) do
+		local pts = {}
+		for _, q in ipairs(p.pts) do
+			table.insert(pts, { q[1] - O.X, q[2] - O.Z, q[3] })
+		end
+		table.insert(corridors, { hw = p.hw, wall = p.wall, pts = pts })
+	end
+	local look = WorldRegions.SKY_LOOKOUT - O
+	table.insert(corridors, {
+		hw = 18,
+		wall = 100,
+		pts = { { 300, -1150, 16 }, { 380, -1500, 62 }, { 220, -1800, 104 }, { 60, -1940, 120 }, { look.X, -region.half + 2, 120 } },
+	})
+
 	local function natural(x, z)
 		local h = 4 + 9 * Kit.fbm(x / 380, z / 380, 3, 101) + 3 * Kit.fbm(x / 90, z / 90, 2, 111)
 		-- floresta de agulhas: picos negros afiados (ridge noise elevado ao cubo)
@@ -75,7 +97,21 @@ function M.build(region, parentFolder, setStage)
 		local e = math.max(math.abs(x), math.abs(z))
 		if e > 1380 then
 			local rim = Kit.smoothstep(1380, 1920, e)
-			h = math.max(h, rim * (150 + 210 * Kit.ridge(x / 160, z / 160, 7.7) ^ 3 + 40 * Kit.fbm(x / 60, z / 60, 2, 9)))
+			local crest = 150 + 210 * Kit.ridge(x / 160, z / 160, 7.7) ^ 3 + 40 * Kit.fbm(x / 60, z / 60, 2, 9)
+			-- divisa sul (Terras de Ignivar): mesma cordilheira dos dois lados
+			local wS = 1 - Kit.smoothstep(20, 380, region.half - z)
+			if wS > 0 then
+				crest = Kit.lerp(crest, Kit.sharedRim(x + O.X, z + O.Z), wS)
+			end
+			h = math.max(h, rim * crest)
+		end
+		-- borda norte: penhascos que despencam no mar de nuvens do Arquipelago de Aurelion
+		local wN = Kit.smoothstep(-1850, -region.half + 4, z)
+		if wN > 0 then
+			h = Kit.lerp(h, -34 + 10 * math.noise(x / 40, 0.5, 3.3), wN)
+		end
+		for _, c in ipairs(corridors) do
+			h = Kit.carveCorridor(h, c, x, z)
 		end
 		-- plato da cidadela + encosta em degraus
 		local dC = dist(x, z, CITADEL)
@@ -117,6 +153,16 @@ function M.build(region, parentFolder, setStage)
 				w += wt
 			end
 			s.y = acc / w + 0.6
+		end
+		if r.corridor then
+			for _, s in ipairs(path.samples) do
+				for _, c in ipairs(corridors) do
+					local d, fy = Kit.corridorAt(c.pts, s.x, s.z)
+					if d < c.hw + 60 then
+						s.y = Kit.lerp(fy, s.y, Kit.smoothstep(c.hw * 0.5, c.hw + 60, d))
+					end
+				end
+			end
 		end
 	end
 	-- escadaria monumental da cidadela (rampa reta com degraus visuais)
@@ -386,11 +432,7 @@ function M.buildGate(region, parent)
 	sp:SetAttribute("RegionId", region.id)
 	sp.Parent = g
 	region.spawnPart = sp
-	local pl = region.portalLocal
-	local px, pz = pl.X + O.X, pl.Z + O.Z
-	local _, veil = Lava.portalRing(CFrame.new(px, Kit.groundAt(px, pz) or gy, pz) * CFrame.Angles(0, math.rad(-20), 0), g, Color3.fromRGB(255, 150, 214), "Portal para a Floresta Sakura")
-	veil:SetAttribute("PortalTarget", "Sakura")
-	region.returnPortal = veil
+	-- mundo continuo: sem portal (a volta e a pe pelo Passo do Abismo)
 end
 
 -- Dominio 1: dois cranios colossais guardam um arco negro sobre praca rachada (referencia: arena dos cranios)

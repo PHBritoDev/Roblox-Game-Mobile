@@ -238,6 +238,32 @@ player:GetAttributeChangedSignal("Travelling"):Connect(function()
 	TweenService:Create(fade, TweenInfo.new(if on then 0.5 else 1.1, Enum.EasingStyle.Sine), { BackgroundTransparency = if on then 0 else 1 }):Play()
 end)
 
+-- aviso discreto de ponto de renascimento (acampamentos do mundo aberto)
+local toast = Instance.new("TextLabel")
+toast.AnchorPoint = Vector2.new(0.5, 1)
+toast.Position = UDim2.fromScale(0.5, 0.86)
+toast.Size = UDim2.fromScale(0.5, 0.045)
+toast.BackgroundTransparency = 1
+toast.Font = Enum.Font.Fondamento
+toast.TextScaled = true
+toast.TextColor3 = Color3.fromRGB(255, 240, 220)
+toast.TextStrokeColor3 = Color3.fromRGB(30, 14, 10)
+toast.TextStrokeTransparency = 1
+toast.TextTransparency = 1
+toast.ZIndex = 8
+toast.Parent = gui
+player:GetAttributeChangedSignal("CheckpointAt"):Connect(function()
+	local name = player:GetAttribute("CheckpointName")
+	if not name then
+		return
+	end
+	toast.Text = "Ponto de renascimento: " .. name
+	TweenService:Create(toast, TweenInfo.new(0.8), { TextTransparency = 0.05, TextStrokeTransparency = 0.5 }):Play()
+	task.delay(3.5, function()
+		TweenService:Create(toast, TweenInfo.new(1.4), { TextTransparency = 1, TextStrokeTransparency = 1 }):Play()
+	end)
+end)
+
 player:GetAttributeChangedSignal("LavaBurnAt"):Connect(function()
 	burn.ImageTransparency = 0.35
 	TweenService:Create(burn, TweenInfo.new(0.7, Enum.EasingStyle.Quad), { ImageTransparency = 1 }):Play()
@@ -537,6 +563,8 @@ end
 local current = nil
 local blend = 0
 local fromState, regionState = nil, nil
+local sakuraState = nil
+local SAKURA_TITLE = { displayName = "Floresta Sakura", subtitle = "Mundo I — O Bosque das Memorias" }
 local leaving = false
 local checkAcc = 0
 
@@ -553,11 +581,15 @@ RunService.RenderStepped:Connect(function(dt)
 		if r ~= current then
 			if r then
 				if not current then
-					if not fromState then
-						fromState = snapshot()
+					-- saindo da floresta: guarda o estado da Floresta Sakura para a volta
+					if not sakuraState or not leaving then
+						sakuraState = snapshot()
 					end
+					fromState = if leaving then snapshot() else sakuraState
 				else
+					-- regiao -> regiao vizinha (mundo continuo): parte da luz atual, sem voltar a floresta
 					stopRegionAudio()
+					fromState = snapshot()
 				end
 				regionState = r.lighting
 				current = r
@@ -568,11 +600,16 @@ RunService.RenderStepped:Connect(function(dt)
 				setRegionSky(r)
 				startRegionAudio(r)
 			else
+				-- de volta a Floresta Sakura: mistura da luz atual para o estado da floresta
 				leaving = true
 				current = nil
+				regionState = snapshot()
+				fromState = sakuraState or fromState
+				blend = 1
 				player:SetAttribute("ClientRegion", nil)
 				setRegionSky(nil)
 				stopRegionAudio()
+				showTitle(SAKURA_TITLE)
 			end
 		end
 	end

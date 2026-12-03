@@ -3,7 +3,9 @@
 -- campo de obsidiana / canion dos rios de magma -> dominios dos mini chefes (Fortaleza da Ponte Acorrentada
 -- e Caldeirao Abissal) -> Vulcao de Ignivar, com estrada em espiral ate o Trono da Cratera (Boss Final).
 local Workspace = game:GetService("Workspace")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Kit = require(script.Parent:WaitForChild("RegionKit"))
+local WorldRegions = require(ReplicatedStorage:WaitForChild("WorldRegions"))
 
 local M = {}
 
@@ -72,6 +74,10 @@ local ROADS = {
 	{ name = "Ramal das Sentinelas Oeste", hw = 7, pts = { { 10, 300 }, { -300, -110 }, { -430, -250 } } },
 	{ name = "Ramal das Sentinelas Leste", hw = 7, pts = { { 10, 300 }, { 300, -100 }, { 440, -280 } } },
 	{ name = "Ramal da Sulfatara", hw = 6, pts = { { 30, 1500 }, { 300, 1280 }, { 380, 1300 }, { 560, 980 } } },
+	-- mundo continuo: desce da Floresta Sakura pelo passo nas montanhas ate o acampamento
+	{ name = "Passo das Cinzas Rosadas", hw = 10, corridor = true, pts = { { 200, 2198 }, { 200, 2090 }, { 150, 1930 }, { 60, 1810 }, { 0, 1690 } } },
+	-- contorna o vulcao pelo oeste e sobe ao Passo do Abismo (fronteira com o Abismo de Malakar)
+	{ name = "Estrada do Abismo", hw = 10, corridor = true, pts = { { -430, -250 }, { -760, -470 }, { -1000, -760 }, { -1250, -1250 }, { -1080, -1750 }, { -760, -2080 }, { -700, -2198 } } },
 }
 
 local RIVERS = {
@@ -132,6 +138,38 @@ function M.build(region, parentFolder, setStage)
 	terrain:SetMaterialColor(MAT.scree, Color3.fromRGB(88, 74, 70))
 
 	---------------------------------------------------------------------
+	-- 0) Mundo continuo: borda norte da Floresta Sakura (amostrada do terreno real) e passos
+	---------------------------------------------------------------------
+	local sakuraEdgeZ = O.Z + region.half + 3 -- ultima fileira de voxels da floresta
+	local sakuraEdge = {}
+	for i = 0, 200 do
+		sakuraEdge[i] = Kit.groundAt(-800 + i * 8, sakuraEdgeZ, 300) or 40
+	end
+	local function sakuraEdgeAt(x)
+		local f = math.clamp((x + 800) / 8, 0, 199.999)
+		local i = math.floor(f)
+		return Kit.lerp(sakuraEdge[i], sakuraEdge[i + 1], f - i)
+	end
+	local exitL = WorldRegions.SAKURA_EXIT - O
+	local exitY = sakuraEdgeAt(exitL.X)
+	-- vale do passo sul (coordenadas locais): da trilha da floresta ao plato do acampamento
+	local southPass = {
+		hw = 22,
+		wall = 120,
+		pts = { { exitL.X, region.half + 4, exitY }, { exitL.X, 2090, exitY + 3 }, { exitL.X - 50, 1930, exitY + 11 }, { 60, 1810, 18 } },
+	}
+	-- passos compartilhados (mundo -> local)
+	local sharedPasses = {}
+	for _, p in ipairs(WorldRegions.PASSES) do
+		local pts = {}
+		for _, q in ipairs(p.pts) do
+			table.insert(pts, { q[1] - O.X, q[2] - O.Z, q[3] })
+		end
+		table.insert(sharedPasses, { hw = p.hw, wall = p.wall, pts = pts })
+	end
+	local corridors = { southPass, table.unpack(sharedPasses) }
+
+	---------------------------------------------------------------------
 	-- 1) Campo de altura natural (sem estradas/rios)
 	---------------------------------------------------------------------
 	local function natural(x, z)
@@ -157,7 +195,22 @@ function M.build(region, parentFolder, setStage)
 		local e = math.max(math.abs(x), math.abs(z))
 		if e > 1560 then
 			local rim = Kit.smoothstep(1560, 2120, e)
-			h = math.max(h, rim * (170 + 120 * Kit.ridge(x / 300, z / 300, 9.1) + 40 * Kit.fbm(x / 90, z / 90, 2, 3)))
+			local crest = 170 + 120 * Kit.ridge(x / 300, z / 300, 9.1) + 40 * Kit.fbm(x / 90, z / 90, 2, 3)
+			-- divisa norte (Abismo de Malakar): a mesma cordilheira dos dois lados
+			local wN = 1 - Kit.smoothstep(20, 380, z + region.half)
+			if wN > 0 then
+				crest = Kit.lerp(crest, Kit.sharedRim(x + O.X, z + O.Z), wN)
+			end
+			h = math.max(h, rim * crest)
+		end
+		-- vales dos passos (mundo continuo)
+		for _, c in ipairs(corridors) do
+			h = Kit.carveCorridor(h, c, x, z)
+		end
+		-- divisa sul: o relevo termina exatamente no perfil real da Floresta Sakura (sem degrau)
+		local wS = Kit.smoothstep(1960, region.half - 4, z) * (1 - Kit.smoothstep(790, 900, math.abs(x)))
+		if wS > 0 then
+			h = Kit.lerp(h, sakuraEdgeAt(x), wS)
 		end
 		-- vulcao
 		local dV = dist(x, z, VOLC)
@@ -223,6 +276,17 @@ function M.build(region, parentFolder, setStage)
 				w += wt
 			end
 			s.y = acc / w + 0.6
+		end
+		-- dentro de um passo a estrada segue exatamente o piso do vale (emenda perfeita na divisa)
+		if r.corridor then
+			for _, s in ipairs(path.samples) do
+				for _, c in ipairs(corridors) do
+					local d, fy = Kit.corridorAt(c.pts, s.x, s.z)
+					if d < c.hw + 60 then
+						s.y = Kit.lerp(fy, s.y, Kit.smoothstep(c.hw * 0.5, c.hw + 60, d))
+					end
+				end
+			end
 		end
 	end
 
@@ -839,13 +903,7 @@ function M.buildCamp(region, parent, spawnL)
 	sp:SetAttribute("RegionId", region.id)
 	sp.Parent = camp
 	region.spawnPart = sp
-	-- portal de retorno para a Floresta Sakura
-	local pl = region.portalLocal
-	local px, pz = pl.X + O.X, pl.Z + O.Z
-	local py = Kit.groundAt(px, pz) or gy
-	local ring, veil = M.portalRing(CFrame.new(px, py, pz) * CFrame.Angles(0, math.rad(25), 0), camp, Color3.fromRGB(255, 150, 214), "Portal para a Floresta Sakura")
-	veil:SetAttribute("PortalTarget", "Sakura")
-	region.returnPortal = veil
+	-- mundo continuo: sem portal; a volta para a Floresta Sakura e a pe pelo Passo das Cinzas Rosadas
 end
 
 function M.buildFortress(region, parent, natural)

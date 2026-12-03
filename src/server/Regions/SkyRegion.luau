@@ -14,6 +14,7 @@ local MAT = {
 	plaza = Enum.Material.Concrete,
 	cloud = Enum.Material.Snow,
 	crystal = Enum.Material.Glacier,
+	under = Enum.Material.Slate, -- base das ilhas: pedra clara lavanda (le bem vista de baixo)
 }
 
 -- x, z, topo, raio, nome, tipo
@@ -37,6 +38,9 @@ local ISLANDS = {
 	{ 1050, 480, 140, 70, "Ninho das Aguias" },
 	{ -420, -520, 210, 60, "Degrau Celeste Oeste" },
 	{ 420, -560, 220, 60, "Degrau Celeste Leste" },
+	-- subida desde o Mirante Celeste (Abismo de Malakar): ilhotas ligadas por correntes de vento
+	{ 60, 2074, -420, 40, "Degrau do Vento I", "step" },
+	{ -50, 1995, -200, 40, "Degrau do Vento II", "step" },
 }
 
 -- pontes (indices das ilhas)
@@ -82,7 +86,7 @@ local function islandColumn(isl, x, z)
 	if (isl[6] == "spawn" and d < 90) or ((isl[6] == "mini" or isl[6] == "mini2") and d < 120) or (isl[6] == "boss" and d < 210) then
 		mat = MAT.plaza
 	end
-	return top, bottom, mat, MAT.rock
+	return top, bottom, mat, MAT.under
 end
 
 function M.build(region, parentFolder, setStage)
@@ -92,6 +96,7 @@ function M.build(region, parentFolder, setStage)
 	terrain:SetMaterialColor(MAT.plaza, Color3.fromRGB(226, 220, 236))
 	terrain:SetMaterialColor(MAT.cloud, Color3.fromRGB(236, 214, 240))
 	terrain:SetMaterialColor(MAT.crystal, Color3.fromRGB(176, 190, 255))
+	terrain:SetMaterialColor(MAT.under, Color3.fromRGB(150, 136, 168))
 
 	-- 1) mar de nuvens (macio, ondulado, cor de algodao rosado)
 	setStage("Ceu:Nuvens")
@@ -279,11 +284,7 @@ function M.buildSpawn(region, parent)
 	sp:SetAttribute("RegionId", region.id)
 	sp.Parent = f
 	region.spawnPart = sp
-	local pl = region.portalLocal
-	local px, pz = pl.X + O.X, pl.Z + O.Z
-	local _, veil = Lava.portalRing(CFrame.new(px, Kit.groundAt(px, pz, O.Y + 200) or gy, pz) * CFrame.Angles(0, math.rad(20), 0), f, Color3.fromRGB(255, 150, 214), "Portal para a Floresta Sakura")
-	veil:SetAttribute("PortalTarget", "Sakura")
-	region.returnPortal = veil
+	-- mundo continuo: sem portal (descida pela Corrente Descendente ate o Mirante Celeste)
 end
 
 local function ringArena(f, cx, cy, cz, r, color, statues)
