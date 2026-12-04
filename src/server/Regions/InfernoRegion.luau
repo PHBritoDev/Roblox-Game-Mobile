@@ -49,8 +49,8 @@ local ROADS = {
 }
 
 local RIVERS = {
-	{ hw = 15, bank = 12, depth = 9, name = "Rio de Sangue-Fogo", pts = { { -1900, -900 }, { -1400, -760 }, { -900, -820 }, { -420, -700 }, { 0, -760 }, { 420, -700 }, { 900, -880 }, { 1400, -820 }, { 1950, -950 } } },
-	{ hw = 9, bank = 9, depth = 6, name = "Fenda Carmesim", pts = { { -1500, 300 }, { -1100, 220 }, { -700, 260 }, { -300, 200 }, { 100, 260 }, { 500, 180 }, { 900, 250 }, { 1500, 150 } } },
+	{ hw = 15, bank = 12, depth = 14, name = "Rio de Sangue-Fogo", pts = { { -1900, -900 }, { -1400, -760 }, { -900, -820 }, { -420, -700 }, { 0, -760 }, { 420, -700 }, { 900, -880 }, { 1400, -820 }, { 1950, -950 } } },
+	{ hw = 9, bank = 9, depth = 12, name = "Fenda Carmesim", pts = { { -1500, 300 }, { -1100, 220 }, { -700, 260 }, { -300, 200 }, { 100, 260 }, { 500, 180 }, { 900, 250 }, { 1500, 150 } } },
 }
 
 local function vecs(list)
@@ -80,7 +80,7 @@ function M.build(region, parentFolder, setStage)
 	end
 	local look = WorldRegions.SKY_LOOKOUT - O
 	table.insert(corridors, {
-		hw = 18,
+		hw = 32, -- v43: largo o bastante para o Portao do Reino do Ceu e seus guardioes
 		wall = 100,
 		pts = { { 300, -1150, 16 }, { 380, -1500, 62 }, { 220, -1800, 104 }, { 60, -1940, 120 }, { look.X, -region.half + 2, 120 } },
 	})
@@ -191,7 +191,8 @@ function M.build(region, parentFolder, setStage)
 			ys[i] = acc / w
 		end
 		for i, s in ipairs(path.samples) do
-			s.y = math.min(ys[i], natural(s.x, s.z) - r.depth)
+			s.rim = natural(s.x, s.z)
+			s.y = math.min(ys[i], s.rim - r.depth)
 		end
 		table.insert(riverPaths, path)
 	end
@@ -225,7 +226,7 @@ function M.build(region, parentFolder, setStage)
 			local data = rs.path.data
 			local reach = data.hw + data.bank
 			if rd < reach then
-				h = math.min(h, Kit.lerp(rs.y, h, Kit.smoothstep(data.hw * 0.55, reach, rd)))
+				h = Kit.lavaChannelHeight(h, rs.y, rs.rim or (rs.y + data.depth), rd, data.hw, data.bank)
 				if rd < data.hw + 6 then
 					mat = MAT.crack
 				end
@@ -249,13 +250,15 @@ function M.build(region, parentFolder, setStage)
 	for _, path in ipairs(riverPaths) do
 		local samples = {}
 		for _, s in ipairs(path.samples) do
-			table.insert(samples, { x = s.x + O.X, z = s.z + O.Z, y = s.y + 2.4 })
+			table.insert(samples, { x = s.x + O.X, z = s.z + O.Z, y = s.y + Kit.LAVA_SINK })
 		end
 		local seg = Kit.folder(lavaFolder, path.data.name)
-		Kit.lavaRiver(samples, path.data.hw * 1.7, seg, 3)
-		for i, p in ipairs(seg:GetChildren()) do
-			p.Color = BLOOD
-			if i % 6 == 0 then
+		Kit.lavaChannel(samples, path.data.hw, seg, 3, { color = BLOOD, veinColor = Color3.fromRGB(255, 150, 120), reflectColor = Color3.fromRGB(255, 60, 40), lightColor = Color3.fromRGB(255, 50, 30), strataColor = Color3.fromRGB(34, 22, 28), flow = 1.8 })
+		local nLava = 0
+		for _, p in ipairs(seg:GetChildren()) do
+			if p.Name ~= "Lava" then continue end
+			nLava += 1
+			if nLava % 6 == 0 then
 				Kit.glowBillboard(p, Vector3.new(0, 4, 0), 50, Color3.fromRGB(255, 50, 30), 0.55, 3000)
 			end
 		end
@@ -526,6 +529,7 @@ function M.buildCitadel(region, parent, stairPath)
 		if st then
 			st.CFrame = CFrame.lookAt(st.Position, Vector3.new(cx + side * 34, st.Position.Y, cz + 300))
 			Kit.glowBillboard(st, Vector3.new(0, st.Size.Y * 0.32, -2), 14, Color3.fromRGB(255, 40, 30), 0.2)
+			Kit.livingStatue(st, "Inferno", f)
 		end
 	end
 	-- altar circular em degraus + runas
@@ -541,9 +545,14 @@ function M.buildCitadel(region, parent, stairPath)
 	end
 	-- pocas de sangue-fogo nas laterais (como no santuario de referencia)
 	for side = -1, 1, 2 do
-		local pool = Kit.part(f, "PocaDeSangueFogo", Vector3.new(1.4, 60, 60), CFrame.new(cx + side * 96, y + 0.2, cz + 40) * CFrame.Angles(0, 0, math.rad(90)), BLOOD, Enum.Material.Neon, { Shape = Enum.PartType.Cylinder, CastShadow = false })
-		pool:SetAttribute("LavaDamage", 40)
-		Kit.pointLight(pool, Color3.fromRGB(255, 50, 30), 50, 2, false)
+		-- bacia escavada: superficie bem abaixo da borda, paredes em camadas, brilho vindo de baixo
+		local pc = Vector3.new(cx + side * 96, 0, cz + 40)
+		local rimY = Kit.groundAt(pc.X, pc.Z, y + 60) or y
+		Kit.lavaBasin(pc, 29, rimY, f, { name = "PocaDeSangueFogo", damage = 40, color = BLOOD, veinColor = Color3.fromRGB(255, 150, 120), lightColor = Color3.fromRGB(255, 50, 30) })
+		for k = 0, 15 do
+			local a = k / 16 * math.pi * 2
+			Kit.part(f, "BordaDaPoca", Vector3.new(12.2, 1.6, 3), CFrame.new(pc.X, rimY + 0.5, pc.Z) * CFrame.Angles(0, a, 0) * CFrame.new(0, 0, 30.5), Color3.fromRGB(40, 28, 34), Enum.Material.Basalt)
+		end
 	end
 	-- braseiros de alma ao longo da escadaria e em anel
 	local nextMark = 0

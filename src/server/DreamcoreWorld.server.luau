@@ -458,6 +458,8 @@ local function generateWorld()
  local authoredTrees = 0
 
  local function buildSakuraTree(x, z, s, parent, archetype, paletteIdx, visualAsset)
+  -- v43: corredor livre ate o Portao do Vulcao (200, -800): nenhuma copa cobre a chegada
+  if math.abs(x - 200) < 85 and z < -585 then return nil end
   local gy, gNormal = terrainGroundAt(x, z)
   if gy < -4 or gNormal.Y < 0.65 then return nil end
 
@@ -887,6 +889,45 @@ local function generateWorld()
   local yaw = math.atan2(dirToCenter.X, dirToCenter.Z)
   placeProp3D("PortalZonaB_" .. idx, "ShrineArch", gatePos.X, gatePos.Z, 1.28, yaw, landmarks, 0, 0, true)
   placeProp3D("RunestoneZonaB_" .. idx, "Runestone", zB.center.X + 26, zB.center.Z - 26, 1.35, yaw, landmarks, 3.2, 8, true)
+  -- v43: luz espiritual sutil + petalas ao redor da pedra de runas (poucos marcos especiais)
+  do
+   local sx, sz = zB.center.X + 26, zB.center.Z - 26
+   local sy = terrainGroundAt(sx, sz)
+   local spirit = part("Espirito da Pedra", Vector3.new(1, 1, 1), CFrame.new(sx, sy + 9, sz), Color3.fromRGB(255, 220, 240), Enum.Material.SmoothPlastic, landmarks)
+   spirit.Transparency = 1
+   spirit.CanCollide = false
+   spirit.CanQuery = false
+   spirit.CastShadow = false
+   local light = Instance.new("PointLight")
+   light.Color = Color3.fromRGB(255, 196, 230)
+   light.Range = 16
+   light.Brightness = 0.9
+   light.Parent = spirit
+   local orb = Instance.new("ParticleEmitter")
+   orb.Texture = "rbxassetid://111525707427788"
+   orb.Color = ColorSequence.new(Color3.fromRGB(255, 236, 248), Color3.fromRGB(255, 170, 214))
+   orb.LightEmission = 1
+   orb.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.4, 0.45), NumberSequenceKeypoint.new(1, 0) })
+   orb.Lifetime = NumberRange.new(3, 6)
+   orb.Rate = 1.6
+   orb.Speed = NumberRange.new(0.3, 1)
+   orb.SpreadAngle = Vector2.new(180, 180)
+   orb.Acceleration = Vector3.new(0.2, 0.35, 0)
+   orb.Shape = Enum.ParticleEmitterShape.Sphere
+   orb.Parent = spirit
+   local petals = Instance.new("ParticleEmitter")
+   petals.Texture = "rbxassetid://104075324509448"
+   petals.Color = ColorSequence.new(Color3.fromRGB(255, 190, 220))
+   petals.Size = NumberSequence.new(0.3)
+   petals.Lifetime = NumberRange.new(4, 7)
+   petals.Rate = 1.2
+   petals.Speed = NumberRange.new(0.5, 1.2)
+   petals.SpreadAngle = Vector2.new(180, 180)
+   petals.Acceleration = Vector3.new(0.4, -0.5, 0.2)
+   petals.RotSpeed = NumberRange.new(-90, 90)
+   petals.Rotation = NumberRange.new(0, 360)
+   petals.Parent = spirit
+  end
  end
 
  -- Marcos de arena para Zona C (Mini Boss No 4 — clareira ampla com lanternas e runestones)

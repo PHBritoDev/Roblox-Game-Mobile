@@ -38,8 +38,8 @@ CombatConfig.ZONES = {
 -- Parametros do Jogador (No 1 — Tung Tung Sahur)
 CombatConfig.PLAYER = {
 	BaseMaxHealth = 180,
-	WalkSpeed = 17,
-	RunSpeed = 27,
+	WalkSpeed = 21, -- v43: mundo aberto maior, deslocamento mais agil
+	RunSpeed = 33,
 	JumpPower = 54,
 	DoubleJumpImpulse = 58,
 	DashSpeed = 74,
@@ -96,7 +96,7 @@ CombatConfig.ENEMIES = {
 		dualWeapon = false,
 		maxHealth = 110,
 		walkSpeed = 14,
-		chaseSpeed = 19,
+		chaseSpeed = 22,
 		aggroRange = 46,
 		leashRange = 64,
 		attackRange = 7.5,
@@ -125,7 +125,7 @@ CombatConfig.ENEMIES = {
 		dualWeapon = false,
 		maxHealth = 240,
 		walkSpeed = 16,
-		chaseSpeed = 23,
+		chaseSpeed = 26,
 		aggroRange = 54,
 		leashRange = 74,
 		attackRange = 10.5,
@@ -155,7 +155,7 @@ CombatConfig.ENEMIES = {
 		dualWeapon = true,
 		maxHealth = 780,
 		walkSpeed = 18,
-		chaseSpeed = 27,
+		chaseSpeed = 31,
 		aggroRange = 58,
 		leashRange = 78,
 		attackRange = 13.5,
@@ -185,7 +185,7 @@ CombatConfig.ENEMIES = {
 		dualWeapon = false,
 		maxHealth = 1950,
 		walkSpeed = 20,
-		chaseSpeed = 30,
+		chaseSpeed = 34,
 		aggroRange = 78,
 		leashRange = 94,
 		attackRange = 17.5,
@@ -214,7 +214,17 @@ CombatConfig.AURORA_EVENT = {
 	WarnLead = 600,           -- aviso antecipado de 10 min
 	WarnMarks = { 600, 300, 60, 10 }, -- avisos hierarquicos (sem spam)
 	Duration = 420,           -- 7 min de evento
-	Transition = 28,          -- dia -> noite / noite -> dia suave
+	Transition = 12,          -- dia -> noite (as cortinas surgem em 5-8 s logo depois)
+	FadeOut = 10,             -- noite -> dia ao encerrar
+	ColorPeriod = 14,         -- segundos por cor do ciclo (mesmo relogio do servidor em todos os clientes)
+	-- ciclo de cores baseado SOMENTE nas duas referencias de aurora (verde/azul/turquesa/violeta/magenta)
+	Palette = {
+		Color3.fromRGB(70, 255, 150),  -- verde boreal
+		Color3.fromRGB(60, 225, 215),  -- turquesa
+		Color3.fromRGB(70, 130, 255),  -- azul
+		Color3.fromRGB(150, 80, 255),  -- violeta
+		Color3.fromRGB(240, 80, 220),  -- magenta
+	},
 	HealthMult = 1.6,         -- +60% de vida
 	DamageMult = 1.25,
 	CooldownMult = 0.8,       -- mais agressivos

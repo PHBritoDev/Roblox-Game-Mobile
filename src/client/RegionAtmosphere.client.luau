@@ -7,6 +7,7 @@ local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
+local CollectionService = game:GetService("CollectionService")
 
 local WorldRegions = require(ReplicatedStorage:WaitForChild("WorldRegions"))
 local player = Players.LocalPlayer
@@ -353,10 +354,8 @@ local skyMotes = emitter("LuzesCelestes", {
 local spinners = {}
 
 local function lowQuality()
-	local ok, q = pcall(function()
-		return UserSettings().GameSettings.SavedQualityLevel.Value
-	end)
-	return ok and q > 0 and q <= 3
+	-- nivel do menu de Configuracoes (Auto/Max/Med/Low) publicado pelo GameMenu
+	return (player:GetAttribute("GfxLevel") or 3) <= 1
 end
 
 ---------------------------------------------------------------------------
@@ -366,6 +365,12 @@ local group = SoundService:FindFirstChild("RegionAmbientGroup") or Instance.new(
 group.Name = "RegionAmbientGroup"
 group.Volume = 0.7
 group.Parent = SoundService
+local regionMusicGroup = SoundService:FindFirstChild("RegionMusicGroup", true) or Instance.new("SoundGroup")
+regionMusicGroup.Name = "RegionMusicGroup"
+regionMusicGroup.Volume = 1
+if not regionMusicGroup.Parent then
+	regionMusicGroup.Parent = SoundService
+end
 
 local audioFolder = Instance.new("Folder")
 audioFolder.Name = "RegionAudio"
@@ -468,6 +473,7 @@ local function stepAudio(root)
 		audio.musicIdx = audio.musicIdx % #cfg.music + 1
 		local id = cfg.music[audio.musicIdx]
 		local s = audio.music[id] or newSound(id, 0, false)
+		s.SoundGroup = regionMusicGroup
 		audio.music[id] = s
 		s.TimePosition = 0
 		s:Play()
@@ -497,10 +503,9 @@ local function stepFires(root, region)
 	if now - lastFireScan > 3 then
 		lastFireScan = now
 		table.clear(fireHosts)
-		local folder = Workspace:FindFirstChild("DreamcoreRegions")
-		if folder and region then
-			for _, d in ipairs(folder:GetDescendants()) do
-				if d:IsA("BasePart") and d:GetAttribute("AmbientFire") and (d.Position - root.Position).Magnitude < 90 then
+		if region then
+			for _, d in ipairs(CollectionService:GetTagged("AmbientFire")) do
+				if d:IsA("BasePart") and (d.Position - root.Position).Magnitude < 90 then
 					table.insert(fireHosts, d)
 				end
 			end
@@ -540,21 +545,76 @@ local function stepLava(dt, root)
 	if now - lastLavaScan > 2.5 then
 		lastLavaScan = now
 		table.clear(lavaTex)
-		local folder = Workspace:FindFirstChild("DreamcoreRegions")
-		if folder then
-			for _, d in ipairs(folder:GetDescendants()) do
-				if d:IsA("Texture") and d.Name == "CrostaLava" then
-					local p = d.Parent
-					if p and p:IsA("BasePart") and (p.Position - root.Position).Magnitude < 700 then
-						table.insert(lavaTex, { tex = d, speed = p:GetAttribute("LavaFlow") or 3 })
+		for tagName, range in pairs({ Lava = 700, FlowTex = 3200 }) do
+			for _, p in ipairs(CollectionService:GetTagged(tagName)) do
+				for _, d in ipairs(if p:IsA("BasePart") and (p.Position - root.Position).Magnitude < range then p:GetChildren() else {}) do
+					if d:IsA("Texture") and d.Name == "CrostaLava" then
+						local base = p:GetAttribute("LavaFlow") or 3
+						local layer = p:GetAttribute("CloudLayer")
+						if layer then
+							-- camada alta some no grafico Baixo (a silhueta do mar continua)
+							local hide = layer >= 3 and lowQuality()
+							d.Transparency = if hide then 1 else (d:GetAttribute("BaseTransparency") or d.Transparency)
+						end
+						table.insert(lavaTex, { tex = d, speed = base * (d:GetAttribute("FlowMult") or 1), drift = d:GetAttribute("Drift") or 0, phase = if layer then 0 else (p.Position.X + p.Position.Z) * 0.01, steady = layer ~= nil })
 					end
 				end
 			end
 		end
 	end
+	local t = os.clock()
 	for _, l in ipairs(lavaTex) do
-		l.tex.OffsetStudsV = (l.tex.OffsetStudsV + l.speed * dt) % 4096
+		-- pulsacao lenta da velocidade: o fluxo acelera e desacelera como magma viscoso
+		local pulse = if l.steady then 1 else 1 + 0.35 * math.sin(t * 0.6 + l.phase)
+		l.tex.OffsetStudsV = (l.tex.OffsetStudsV + l.speed * pulse * dt) % l.tex.StudsPerTileV
+		if l.drift ~= 0 then
+			l.tex.OffsetStudsU = (l.tex.OffsetStudsU + l.drift * (if l.steady then 1 else math.sin(t * 0.23 + l.phase)) * dt) % l.tex.StudsPerTileU
+		end
 	end
+end
+
+---------------------------------------------------------------------------
+-- Aurora: preset de luz por bioma (o servidor so publica estado/intensidade; este e o unico
+-- controlador de luz do cliente nas regioes). Sem filtro roxo global: a cor entra no ceu aberto
+-- (OutdoorAmbient/ColorShift_Top) e em pouca dose no ambiente.
+---------------------------------------------------------------------------
+local AURORA_CFG = require(ReplicatedStorage:WaitForChild("CombatConfig")).AURORA_EVENT
+local function auroraTint()
+	local pal = AURORA_CFG.Palette
+	local n = #pal
+	local ph = (Workspace:GetServerTimeNow() / AURORA_CFG.ColorPeriod) % n
+	local i = math.floor(ph)
+	return pal[i + 1]:Lerp(pal[(i + 1) % n + 1], ph - i)
+end
+local AURORA_PRESETS = {
+	-- Vulcao: mantem o calor laranja embaixo, reflexos frios em cima
+	Lava = { clock = nil, brightness = 0.85, ambientCool = 0.22, outdoorTint = 0.22, topTint = 0.38, atmCool = 0.12, stars = 2600, exposure = -0.05 },
+	-- Inferno: vermelho continua dono da cena; aurora e luz secundaria
+	Inferno = { brightness = 0.9, ambientCool = 0.08, outdoorTint = 0.12, topTint = 0.22, atmCool = 0.05, stars = 1800, exposure = 0 },
+	-- Reino do Ceu: noite celestial clara, estrelas e auroras protagonistas
+	Sky = { clock = 22.6, brightness = 0.75, ambientCool = 0.35, outdoorTint = 0.3, topTint = 0.45, atmCool = 0.35, stars = 5000, exposure = 0.05 },
+}
+local COOL = Color3.fromRGB(70, 86, 140)
+local function auroraBlend(base, id, k)
+	local P = AURORA_PRESETS[id]
+	if not P then
+		return base
+	end
+	local tint = auroraTint()
+	local out = table.clone(base)
+	if P.clock and base.clock then
+		local d = (P.clock - base.clock + 12) % 24 - 12
+		out.clock = (base.clock + d * k) % 24
+	end
+	if base.brightness then out.brightness = base.brightness * (1 + (P.brightness - 1) * k) end
+	if base.ambient then out.ambient = base.ambient:Lerp(COOL, P.ambientCool * k) end
+	if base.outdoor then out.outdoor = base.outdoor:Lerp(tint, P.outdoorTint * k) end
+	if base.sunTint then out.sunTint = base.sunTint:Lerp(tint, P.topTint * k) end
+	if base.exposure then out.exposure = base.exposure + P.exposure * k end
+	if base.atmColor then out.atmColor = base.atmColor:Lerp(COOL:Lerp(tint, 0.4), P.atmCool * k) end
+	if base.stars then out.stars = base.stars + (P.stars - base.stars) * k end
+	if base.cloudColor then out.cloudColor = base.cloudColor:Lerp(tint, 0.18 * k) end
+	return out
 end
 
 ---------------------------------------------------------------------------
@@ -633,6 +693,10 @@ RunService.RenderStepped:Connect(function(dt)
 					end
 				end
 			end
+			local ai = tonumber(ReplicatedStorage:GetAttribute("AuroraEventIntensity")) or 0
+			if current and ai > 0.001 then
+				target = auroraBlend(target, current.id, ai)
+			end
 			apply(fromState, target, t)
 		end
 		if leaving and blend <= 0 then
@@ -650,9 +714,8 @@ RunService.RenderStepped:Connect(function(dt)
 		if os.clock() - (spinners.scan or 0) > 3 then
 			spinners.scan = os.clock()
 			spinners.list = {}
-			local fold = Workspace:FindFirstChild("DreamcoreRegions")
-			for _, d in ipairs(fold and fold:GetDescendants() or {}) do
-				if d:IsA("BasePart") and d:GetAttribute("Spin") then
+			for _, d in ipairs(CollectionService:GetTagged("Spin")) do
+				if d:IsA("BasePart") then
 					table.insert(spinners.list, d)
 				end
 			end

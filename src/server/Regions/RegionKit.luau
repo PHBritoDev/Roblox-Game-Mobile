@@ -355,6 +355,12 @@ end
 local LAVA_CORE = Color3.fromRGB(255, 92, 18)
 local CRUST_TEX = "rbxassetid://94072284350527" -- textura de rachaduras do projeto (VFXKit.Crack)
 
+-- Lava (v43): sem colisao (o jogador afunda ate o leito), crosta em duas camadas com velocidades
+-- diferentes, veios incandescentes e tag "Lava" para o dano no servidor e o efeito de camera no cliente.
+local CollectionService = game:GetService("CollectionService")
+Kit.LAVA_SINK = 4.5 -- profundidade da lava sobre o leito (jogador fica com o corpo dentro)
+Kit.LAVA_BELOW_RIM = 7.6 -- distancia minima entre a borda e a superficie (>= 2 m)
+
 function Kit.lavaSlab(cf, size, parent, opts)
 	opts = opts or {}
 	local p = Instance.new("Part")
@@ -366,28 +372,64 @@ function Kit.lavaSlab(cf, size, parent, opts)
 	p.Color = opts.color or LAVA_CORE
 	p.CastShadow = false
 	p.CanTouch = false
-	p.CanCollide = true
+	p.CanCollide = false
 	p:SetAttribute("LavaDamage", opts.damage or 26)
-	-- crosta escura flutuante (animada no cliente: atributo LavaFlow)
+	local face = opts.face or Enum.NormalId.Top
+	-- crosta escura (placas que derivam devagar)
 	local crust = Instance.new("Texture")
 	crust.Name = "CrostaLava"
 	crust.Texture = CRUST_TEX
-	crust.Face = Enum.NormalId.Top
+	crust.Face = face
 	crust.StudsPerTileU = opts.tile or 46
 	crust.StudsPerTileV = opts.tile or 46
-	crust.Color3 = Color3.fromRGB(46, 14, 8)
+	crust.Color3 = opts.crustColor or Color3.fromRGB(46, 14, 8)
 	crust.Transparency = 0.12
 	crust.Parent = p
+	-- segunda camada: fissuras quentes, menores e mais rapidas (parallax de fluxo)
+	local veins = Instance.new("Texture")
+	veins.Name = "CrostaLava"
+	veins.Texture = CRUST_TEX
+	veins.Face = face
+	veins.StudsPerTileU = (opts.tile or 46) * 0.47
+	veins.StudsPerTileV = (opts.tile or 46) * 0.53
+	veins.Color3 = opts.veinColor or Color3.fromRGB(255, 186, 90)
+	veins.Transparency = 0.55
+	veins:SetAttribute("FlowMult", 1.7)
+	veins:SetAttribute("Drift", 0.35)
+	veins.Parent = p
 	p:SetAttribute("LavaFlow", opts.flow or 3)
+	CollectionService:AddTag(p, "Lava")
 	p.Parent = parent
 	return p
 end
 
--- samples: lista {x,z,y} seguindo o leito; cria segmentos inclinados que acompanham o desnivel
-function Kit.lavaRiver(samples, width, parent, every)
+-- Perfil de canal de lava: leito plano, paredes ingremes, borda que volta ao relevo natural.
+-- bed = altura do leito; rd = distancia ao eixo; retorna a nova altura (nunca acima do relevo).
+function Kit.lavaChannelHeight(h, bed, rim, rd, hw, bank)
+	local WALL = 4
+	if rd >= hw + WALL + bank then
+		return h
+	end
+	local target
+	if rd < hw then
+		target = bed
+	elseif rd < hw + WALL then
+		target = Kit.lerp(bed, rim, Kit.smoothstep(hw, hw + WALL, rd) ^ 0.6)
+	else
+		target = rim
+	end
+	return math.min(h, Kit.lerp(target, h, Kit.smoothstep(hw + WALL, hw + WALL + bank, rd)))
+end
+
+-- samples: lista {x,z,y = superficie da lava}; hw = meia largura do leito.
+-- Cria placas que acompanham o desnivel + estratos de rocha nas paredes + brilho vindo de baixo.
+function Kit.lavaChannel(samples, hw, parent, every, opts)
+	opts = opts or {}
 	every = every or 3
 	local made = 0
 	local i = 1
+	local width = hw * 2 + 2.6
+	local thick = Kit.LAVA_SINK + 1
 	while i < #samples do
 		local j = math.min(#samples, i + every)
 		local a, b = samples[i], samples[j]
@@ -396,12 +438,64 @@ function Kit.lavaRiver(samples, width, parent, every)
 		if len > 0.5 then
 			local mid = (pa + pb) * 0.5
 			local cf = CFrame.lookAt(mid, pb)
-			Kit.lavaSlab(cf * CFrame.new(0, -1, 0), Vector3.new(width, 2, len + width * 0.35), parent, { flow = 4 })
+			local slope = math.abs(pa.Y - pb.Y) / len
+			local flow = math.clamp((opts.flow or 2.6) + slope * 38 + math.noise(made * 0.37, 4.2) * 0.9, 1.2, 11)
+			local slab = Kit.lavaSlab(cf * CFrame.new(0, -thick * 0.5, 0), Vector3.new(width, thick, len + width * 0.25), parent, {
+				flow = flow,
+				damage = opts.damage,
+				color = opts.color,
+				veinColor = opts.veinColor,
+			})
 			made += 1
+			if opts.strata ~= false then
+				for side = -1, 1, 2 do
+					-- estrato de basalto saliente + filete incandescente refletindo a lava
+					Kit.part(parent, "EstratoDeRocha", Vector3.new(1.6, 2.4, len + 1), cf * CFrame.new(side * (hw + 2.1), 2.4, 0), opts.strataColor or Color3.fromRGB(38, 32, 34), Enum.Material.Basalt, { CastShadow = false })
+					Kit.part(parent, "EstratoClaro", Vector3.new(1.2, 1.1, len + 1), cf * CFrame.new(side * (hw + 2.4), 4.9, 0), Color3.fromRGB(70, 58, 54), Enum.Material.Slate, { CastShadow = false })
+					Kit.part(parent, "ReflexoDaLava", Vector3.new(0.5, 0.7, len + 1), cf * CFrame.new(side * (hw + 1.1), 0.75, 0), opts.reflectColor or Color3.fromRGB(255, 120, 40), Enum.Material.Neon, { CanCollide = false, CastShadow = false, Transparency = 0.35, CanQuery = false })
+				end
+			end
+			if made % (opts.lightEvery or 7) == 0 then
+				local l = Kit.pointLight(slab, opts.lightColor or Color3.fromRGB(255, 110, 40), math.clamp(width * 1.4, 16, 34), 1.5, false)
+				l:SetAttribute("DecorLight", true)
+			end
 		end
 		i = j
 	end
 	return made
+end
+
+-- Compatibilidade: rio de lava simples (largura total), agora tambem sem colisao
+function Kit.lavaRiver(samples, width, parent, every)
+	return Kit.lavaChannel(samples, math.max(2, (width - 2.6) * 0.5), parent, every, { strata = false })
+end
+
+-- Bacia de lava escavada no terreno (pocas/lagos sobre plataformas): bordas em camadas de rocha,
+-- superficie bem abaixo da borda e leito raso para o jogador afundar sem ficar preso.
+function Kit.lavaBasin(center, radius, rimY, parent, opts)
+	opts = opts or {}
+	local terrain = Workspace.Terrain
+	local depthTop = opts.depth or Kit.LAVA_BELOW_RIM
+	local lavaTop = rimY - depthTop
+	local floorY = lavaTop - Kit.LAVA_SINK
+	local bands = { Enum.Material.Basalt, Enum.Material.Slate, Enum.Material.CrackedLava, Enum.Material.Basalt, Enum.Material.Rock }
+	local y = floorY - 2
+	local k = 1
+	while y < rimY do
+		local h = math.min(2.2, rimY - y)
+		terrain:FillCylinder(CFrame.new(center.X, y + h * 0.5, center.Z), h, radius + 2.5, bands[(k - 1) % #bands + 1])
+		y += h
+		k += 1
+	end
+	terrain:FillCylinder(CFrame.new(center.X, (floorY + rimY + 6) * 0.5, center.Z), rimY + 6 - floorY, radius, Enum.Material.Air)
+	terrain:FillCylinder(CFrame.new(center.X, floorY - 1, center.Z), 2, radius + 0.5, Enum.Material.Basalt)
+	local lava = Kit.lavaSlab(CFrame.new(center.X, lavaTop - (Kit.LAVA_SINK + 1) * 0.5, center.Z) * CFrame.Angles(0, 0, math.rad(90)),
+		Vector3.new(Kit.LAVA_SINK + 1, radius * 2 + 1, radius * 2 + 1), parent, { face = Enum.NormalId.Right, damage = opts.damage, color = opts.color, veinColor = opts.veinColor, flow = opts.flow or 1.1 })
+	lava.Shape = Enum.PartType.Cylinder
+	lava.Name = opts.name or "BaciaDeLava"
+	local l = Kit.pointLight(lava, opts.lightColor or Color3.fromRGB(255, 110, 40), radius * 1.3, 2, false)
+	l:SetAttribute("DecorLight", true)
+	return lava, lavaTop
 end
 
 ---------------------------------------------------------------------------
@@ -469,6 +563,151 @@ function Kit.fire(attachParent, offset, scale, color, lightRange)
 end
 
 -- Brilho suave sem particula (para fendas/crateras: barato e legivel a distancia)
+-- Braseiro montado em pecas (v43): base de basalto, pernas de ferro, bacia e brasas incandescentes.
+-- Substitui a malha antiga que tinha uma chama esculpida estatica: aqui so existe o fogo fluido.
+function Kit.brazier(x, z, parent, opts)
+	opts = opts or {}
+	local s = opts.scale or 1.4
+	local y = opts.y or Kit.groundAt(x, z)
+	if not y then
+		return nil
+	end
+	local color = opts.color or Color3.fromRGB(255, 132, 44)
+	local iron = Color3.fromRGB(34, 30, 32)
+	local m = Instance.new("Model")
+	m.Name = opts.name or "Braseiro"
+	local yaw = opts.yaw or ((x * 0.37 + z * 0.11) % 6.28)
+	local base = CFrame.new(x, y, z) * CFrame.Angles(0, yaw, 0)
+	Kit.part(m, "Base", Vector3.new(1.2 * s, 2.6 * s, 2.6 * s), base * CFrame.new(0, 0.5 * s, 0) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(46, 40, 44), Enum.Material.Basalt, { Shape = Enum.PartType.Cylinder })
+	Kit.part(m, "Coluna", Vector3.new(2.6 * s, 1.1 * s, 1.1 * s), base * CFrame.new(0, 2.3 * s, 0) * CFrame.Angles(0, 0, math.rad(90)), iron, Enum.Material.Metal, { Shape = Enum.PartType.Cylinder })
+	for i = 0, 2 do
+		local a = i / 3 * math.pi * 2
+		Kit.part(m, "Garra", Vector3.new(0.35 * s, 1.9 * s, 0.35 * s), base * CFrame.Angles(0, a, 0) * CFrame.new(0, 3.4 * s, 0.95 * s) * CFrame.Angles(math.rad(-28), 0, 0), iron, Enum.Material.Metal, { CanCollide = false })
+	end
+	local bowl = Kit.part(m, "Bacia", Vector3.new(0.9 * s, 3.4 * s, 3.4 * s), base * CFrame.new(0, 4.1 * s, 0) * CFrame.Angles(0, 0, math.rad(90)), iron, Enum.Material.CorrodedMetal, { Shape = Enum.PartType.Cylinder })
+	Kit.part(m, "Aro", Vector3.new(0.3 * s, 3.8 * s, 3.8 * s), base * CFrame.new(0, 4.55 * s, 0) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(60, 46, 40), Enum.Material.Metal, { Shape = Enum.PartType.Cylinder, CanCollide = false })
+	local coals = Kit.part(m, "Brasas", Vector3.new(0.4 * s, 2.9 * s, 2.9 * s), base * CFrame.new(0, 4.6 * s, 0) * CFrame.Angles(0, 0, math.rad(90)), color:Lerp(Color3.fromRGB(120, 20, 6), 0.35), Enum.Material.Neon, { Shape = Enum.PartType.Cylinder, CanCollide = false, CastShadow = false })
+	Kit.part(m, "Carvao", Vector3.new(0.5 * s, 2.2 * s, 2.2 * s), base * CFrame.new(0, 4.75 * s, 0) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(24, 20, 20), Enum.Material.Slate, { Shape = Enum.PartType.Cylinder, CanCollide = false, CastShadow = false, Transparency = 0.25 })
+	m.PrimaryPart = bowl
+	local focus = Kit.part(m, "FocoDoFogo", Vector3.new(0.4, 0.4, 0.4), base * CFrame.new(0, 4.85 * s, 0), color, Enum.Material.SmoothPlastic, { Transparency = 1, CanCollide = false, CanQuery = false, CastShadow = false })
+	Kit.fire(focus, Vector3.zero, s * 0.9, color, if opts.light == false then 0 else (opts.lightRange or 22))
+	focus:SetAttribute("AmbientFire", true)
+	m.Parent = parent
+	return focus, m
+end
+
+-- v43: estatuas vivas (poucas por area, hierarquia visual). kind: "Inferno" | "Paradise" | "Volcano"
+local VORTEX_TEX = "rbxassetid://93009150790641"
+local SMOKE_TEX = "rbxassetid://104075324509448"
+function Kit.livingStatue(mp, kind, parent)
+	if not mp then
+		return
+	end
+	local S = mp.Size
+	parent = parent or mp.Parent
+	mp:SetAttribute("LivingStatue", kind)
+	if kind == "Inferno" then
+		-- olhos em vortice vermelho girando
+		for s = -1, 1, 2 do
+			local a = Instance.new("Attachment")
+			a.Name = "OlhoVortice"
+			a.Position = Vector3.new(s * S.X * 0.09, S.Y * 0.36, -S.Z * 0.42)
+			a.Parent = mp
+			local e = Instance.new("ParticleEmitter")
+			e.Texture = VORTEX_TEX
+			e.Color = ColorSequence.new(Color3.fromRGB(255, 60, 40), Color3.fromRGB(160, 0, 10))
+			e.LightEmission = 1
+			e.LightInfluence = 0
+			e.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, S.Y * 0.05), NumberSequenceKeypoint.new(1, S.Y * 0.07) })
+			e.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.3, 0.1), NumberSequenceKeypoint.new(1, 1) })
+			e.Lifetime = NumberRange.new(1.2, 1.2)
+			e.Rate = 2.5
+			e.Speed = NumberRange.new(0, 0)
+			e.Rotation = NumberRange.new(0, 360)
+			e.RotSpeed = NumberRange.new(-260, -200)
+			e.LockedToPart = true
+			e.Orientation = Enum.ParticleOrientation.FacingCamera
+			e.Parent = a
+			Kit.pointLight(a, Color3.fromRGB(255, 40, 30), 10, 2, false)
+		end
+		-- aura escura fluida subindo do corpo
+		local au = Instance.new("Attachment")
+		au.Name = "AuraSombria"
+		au.Position = Vector3.new(0, -S.Y * 0.1, 0)
+		au.Parent = mp
+		local smoke = Instance.new("ParticleEmitter")
+		smoke.Texture = SMOKE_TEX
+		smoke.Color = ColorSequence.new(Color3.fromRGB(30, 8, 20), Color3.fromRGB(70, 10, 30))
+		smoke.LightEmission = 0
+		smoke.LightInfluence = 0.3
+		smoke.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, S.X * 0.18), NumberSequenceKeypoint.new(1, S.X * 0.42) })
+		smoke.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.3, 0.55), NumberSequenceKeypoint.new(1, 1) })
+		smoke.Lifetime = NumberRange.new(3, 5)
+		smoke.Rate = 5
+		smoke.Speed = NumberRange.new(1.5, 3)
+		smoke.SpreadAngle = Vector2.new(30, 30)
+		smoke.RotSpeed = NumberRange.new(-30, 30)
+		smoke.Shape = Enum.ParticleEmitterShape.Box
+		smoke.Parent = au
+		-- runas pulsantes no chao em volta
+		for k = 0, 5 do
+			local ang = k / 6 * math.pi * 2
+			local r = math.max(S.X, S.Z) * 0.62
+			local base = mp.Position - Vector3.new(0, S.Y * 0.5 - 0.2, 0)
+			local rune = Kit.part(parent, "RunaPulsante", Vector3.new(3.2, 0.3, 1), CFrame.new(base) * CFrame.Angles(0, ang, 0) * CFrame.new(0, 0, r), Color3.fromRGB(255, 36, 30), Enum.Material.Neon, { CanCollide = false, CastShadow = false, CanQuery = false })
+			rune:SetAttribute("Pulse", 2 + k * 0.4)
+		end
+	elseif kind == "Paradise" then
+		-- arcos de aureola branco/dourado girando devagar sobre a cabeca
+		for k = 1, 2 do
+			local ring = Kit.part(parent, "ArcoDeAureola", Vector3.new(0.5, S.X * (0.32 + k * 0.1), S.X * (0.32 + k * 0.1)), CFrame.new(mp.Position + Vector3.new(0, S.Y * 0.52 + k * 1.5, 0)) * CFrame.Angles(math.rad(k * 14), 0, math.rad(90)), if k == 1 then Color3.fromRGB(255, 224, 140) else Color3.fromRGB(255, 252, 240), Enum.Material.Neon, { Shape = Enum.PartType.Cylinder, CanCollide = false, CastShadow = false, CanQuery = false, Transparency = 0.55 })
+			ring:SetAttribute("Spin", if k == 1 then 0.35 else -0.22)
+			ring:SetAttribute("Halo", true)
+		end
+		local a = Instance.new("Attachment")
+		a.Position = Vector3.new(0, S.Y * 0.2, 0)
+		a.Parent = mp
+		local e = Instance.new("ParticleEmitter")
+		e.Texture = "rbxassetid://111525707427788"
+		e.Color = ColorSequence.new(Color3.fromRGB(255, 246, 220), Color3.fromRGB(255, 214, 140))
+		e.LightEmission = 1
+		e.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.4, 0.5), NumberSequenceKeypoint.new(1, 0) })
+		e.Lifetime = NumberRange.new(3, 5)
+		e.Rate = 1.2
+		e.Speed = NumberRange.new(0.5, 1.5)
+		e.SpreadAngle = Vector2.new(180, 180)
+		e.Acceleration = Vector3.new(0, 0.6, 0)
+		e.Shape = Enum.ParticleEmitterShape.Box
+		e.Parent = a
+		Kit.pointLight(a, Color3.fromRGB(255, 236, 200), 18, 0.8, false)
+	elseif kind == "Volcano" then
+		-- fissuras de magma pulsando no chao em volta (e brasas finas)
+		local base = mp.Position - Vector3.new(0, S.Y * 0.5 - 0.25, 0)
+		for k = 0, 7 do
+			local ang = k / 8 * math.pi * 2 + math.noise(k, 1.3) * 0.4
+			local r = math.max(S.X, S.Z) * (0.45 + 0.2 * ((k % 3) / 2))
+			local f = Kit.part(parent, "FissuraDeMagma", Vector3.new(0.7, 0.35, r * 0.7), CFrame.new(base) * CFrame.Angles(0, ang, 0) * CFrame.new(0, 0, r * 0.75) * CFrame.Angles(0, math.noise(k, 4) * 0.6, 0), Color3.fromRGB(255, 110, 30), Enum.Material.Neon, { CanCollide = false, CastShadow = false, CanQuery = false })
+			f:SetAttribute("Pulse", 1.2 + k * 0.17)
+		end
+		local a = Instance.new("Attachment")
+		a.Position = Vector3.new(0, -S.Y * 0.35, 0)
+		a.Parent = mp
+		local e = Instance.new("ParticleEmitter")
+		e.Texture = "rbxassetid://86303642909731"
+		e.Color = ColorSequence.new(Color3.fromRGB(255, 214, 140), Color3.fromRGB(255, 90, 20))
+		e.LightEmission = 1
+		e.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.35), NumberSequenceKeypoint.new(1, 0) })
+		e.Lifetime = NumberRange.new(2, 4)
+		e.Rate = 4
+		e.Speed = NumberRange.new(2, 5)
+		e.SpreadAngle = Vector2.new(40, 40)
+		e.Shape = Enum.ParticleEmitterShape.Box
+		e.Parent = a
+	end
+	local CollectionService = game:GetService("CollectionService")
+	CollectionService:AddTag(mp, "LivingStatue")
+end
+
 function Kit.glowBillboard(parent, offset, size, color, alpha, maxDistance)
 	local a = Instance.new("Attachment")
 	a.Position = offset or Vector3.zero

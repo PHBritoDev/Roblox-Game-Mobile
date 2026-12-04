@@ -144,6 +144,37 @@ local function placeStudioMesh(assetKey, basePos, scale, yaw, normal, tintColor,
 	return true
 end
 
+-- Hitboxes simples de tronco (cilindros invisiveis, so colisao) que seguem o tronco visual;
+-- a copa continua sem colisao. Locais ao cliente: a fisica do personagem e simulada aqui.
+local trunkColliderFolder = nil
+local function addTrunkColliders(baseCF, spec, k)
+	local profile = spec and spec.trunkProfile
+	if not profile or #profile == 0 then return end
+	if not trunkColliderFolder then
+		trunkColliderFolder = Instance.new("Folder")
+		trunkColliderFolder.Name = "HitboxesTronco"
+		trunkColliderFolder.Parent = renderFolder
+	end
+	local baseY = profile[1].y0
+	for _, sl in ipairs(profile) do
+		if (sl.y0 - baseY) * k > 20 then break end
+		local h = (sl.y1 - sl.y0) * k + 0.6
+		local d = math.max(1.2, sl.r * 2 * k * 0.92)
+		local p = Instance.new("Part")
+		p.Name = "TroncoHitbox"
+		p.Shape = Enum.PartType.Cylinder
+		p.Size = Vector3.new(h, d, d)
+		p.CFrame = baseCF * CFrame.new(sl.c.X * k, (sl.y0 + sl.y1) * 0.5 * k, sl.c.Y * k) * CFrame.Angles(0, 0, math.pi * 0.5)
+		p.Anchored = true
+		p.CanCollide = true
+		p.CanQuery = false
+		p.CanTouch = false
+		p.CastShadow = false
+		p.Transparency = 1
+		p.Parent = trunkColliderFolder
+	end
+end
+
 local function mountTree(treeModel)
 	if mounted[treeModel] then
 		return
@@ -183,6 +214,7 @@ local function mountTree(treeModel)
 			mp.Parent = renderFolder
 		end
 		meshPartsCreated += 2
+		addTrunkColliders(baseCF, bundle.wood, k)
 		success = true
 	-- Usa as malhas 3D texturizadas reais (HeroSakura, WideArchSakura, PurpleSakura) e mescla
 	-- com a Sakura arqueada do Blender 5.3 para moldura dramatica de primeiro plano.
@@ -198,6 +230,7 @@ local function mountTree(treeModel)
 		trunkMesh.CastShadow = true
 		trunkMesh.Color = Color3.fromRGB(255, 250, 255)
 		trunkMesh.Parent = renderFolder
+		addTrunkColliders(baseCF, bundle.trunk, scale)
 
 		local canopyMesh = bundle.canopy.template:Clone()
 		canopyMesh.Name = "BlenderCopa_Arching"

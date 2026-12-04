@@ -31,9 +31,9 @@ local OBSIDIAN = Vector2.new(-20, 400)
 local SULFUR = Vector2.new(560, 980)
 
 local V_R, V_RIM, V_H = 1000, 205, 800
-local CRATER_FLOOR, LAKE_Y, ARENA_Y, ARENA_R = 718, 723, 730, 62
+local CRATER_FLOOR, LAKE_Y, ARENA_Y, ARENA_R = 717.5, 722, 730, 62
 local FORT_Y, GORGE_BED, GORGE_LAVA = 64, -30, -24
-local CAUL_RIM, CAUL_SHELF, CAUL_LAVA = 46, -22, -27
+local CAUL_RIM, CAUL_SHELF, CAUL_LAVA = 46, -22, -30
 
 local SPIRAL_TURNS = 1.2
 local SPIRAL_START_R, SPIRAL_END_R = 900, 212
@@ -81,10 +81,10 @@ local ROADS = {
 }
 
 local RIVERS = {
-	{ name = "Rio de Magma do Poente", hw = 13, bank = 12, depth = 7, pts = { { -430, -1060 }, { -560, -820 }, { -700, -560 }, { -830, -300 }, { -930, -80 }, { -980, -20 } } },
-	{ name = "Rio de Magma do Canion", hw = 16, bank = 14, depth = 8, pts = { { 430, -950 }, { 560, -640 }, { 640, -380 }, { 760, 150 }, { 860, 560 }, { 1010, 980 }, { 1320, 1450 }, { 1720, 1900 }, { 2150, 2150 } } },
-	{ name = "Fenda Rubra", hw = 5, bank = 7, depth = 4, damage = 10, pts = { { -170, 1540 }, { -300, 1400 }, { -430, 1260 }, { -700, 1150 }, { -980, 1080 } } },
-	{ name = "Fenda da Sulfatara", hw = 4, bank = 6, depth = 3, damage = 10, pts = { { 700, 1180 }, { 600, 1060 }, { 470, 900 }, { 300, 820 } } },
+	{ name = "Rio de Magma do Poente", hw = 13, bank = 12, depth = 14, pts = { { -430, -1060 }, { -560, -820 }, { -700, -560 }, { -830, -300 }, { -930, -80 }, { -980, -20 } } },
+	{ name = "Rio de Magma do Canion", hw = 16, bank = 14, depth = 14, pts = { { 430, -950 }, { 560, -640 }, { 640, -380 }, { 760, 150 }, { 860, 560 }, { 1010, 980 }, { 1320, 1450 }, { 1720, 1900 }, { 2150, 2150 } } },
+	{ name = "Fenda Rubra", hw = 5, bank = 7, depth = 12, damage = 14, pts = { { -170, 1540 }, { -300, 1400 }, { -430, 1260 }, { -700, 1150 }, { -980, 1080 } } },
+	{ name = "Fenda da Sulfatara", hw = 4, bank = 6, depth = 12, damage = 14, pts = { { 700, 1180 }, { 600, 1060 }, { 470, 900 }, { 300, 820 } } },
 }
 
 -- Corridas de lava nas encostas: nascem na borda da cratera e descem pelas ravinas
@@ -108,7 +108,7 @@ do
 			local a = math.rad(f.deg) + wob
 			table.insert(pts, { VOLC.X + math.cos(a) * r, VOLC.Y + math.sin(a) * r })
 		end
-		table.insert(RIVERS, { name = f.name, hw = 10, bank = 10, depth = 6, pts = pts, flank = true })
+		table.insert(RIVERS, { name = f.name, hw = 10, bank = 10, depth = 12, pts = pts, flank = true })
 	end
 end
 
@@ -242,7 +242,7 @@ function M.build(region, parentFolder, setStage)
 				local rimTop = CAUL_RIM + 6 * math.noise(x / 30, z / 30, 1.3)
 				h = Kit.lerp(CAUL_SHELF, rimTop, Kit.smoothstep(226, 252, dC))
 				if dC < 204 then
-					h = CAUL_LAVA - 8
+					h = CAUL_LAVA - Kit.LAVA_SINK
 				end
 				if dC < 58 then
 					h = CAUL_SHELF + 2
@@ -348,7 +348,8 @@ function M.build(region, parentFolder, setStage)
 				acc += path.samples[j].raw
 				w += 1
 			end
-			s.y = acc / w - r.depth
+			s.rim = acc / w
+			s.y = s.rim - r.depth
 		end
 		for i = 2, n do
 			local a, b = path.samples[i - 1], path.samples[i]
@@ -420,7 +421,7 @@ function M.build(region, parentFolder, setStage)
 					k = Kit.smoothstep(data.hw - 2, reach, rd)
 					h = Kit.lerp(bed, math.max(h, bed), k ^ 0.35)
 				else
-					h = math.min(h, Kit.lerp(bed, h, k))
+					h = Kit.lavaChannelHeight(h, bed, rs.rim or (bed + data.depth), rd, data.hw, data.bank)
 				end
 				if rd < data.hw + 6 then
 					mat = MAT.crack
@@ -487,18 +488,16 @@ function M.build(region, parentFolder, setStage)
 	end
 	for _, path in ipairs(riverPaths) do
 		local seg = Kit.folder(lavaFolder, path.data.name)
-		Kit.lavaRiver(worldSamples(path, 2.2, 1), path.data.hw * 1.7, seg, 3)
+		Kit.lavaChannel(worldSamples(path, Kit.LAVA_SINK, 1), path.data.hw, seg, 3, { damage = path.data.damage, flow = if path.data.flank then 3.4 else 2.4 })
 		if path.data.flank then
 			-- halos espacados: as corridas desenham riscos incandescentes no vulcao vistos de longe
-			for i, p in ipairs(seg:GetChildren()) do
-				if i % 5 == 0 then
+			local nLava = 0
+			for _, p in ipairs(seg:GetChildren()) do
+				if p.Name ~= "Lava" then continue end
+				nLava += 1
+				if nLava % 5 == 0 then
 					Kit.glowBillboard(p, Vector3.new(0, 4, 0), 58, Color3.fromRGB(255, 110, 36), 0.5, 5000)
 				end
-			end
-		end
-		if path.data.damage then
-			for _, p in ipairs(seg:GetChildren()) do
-				p:SetAttribute("LavaDamage", path.data.damage)
 			end
 		end
 	end
@@ -507,7 +506,7 @@ function M.build(region, parentFolder, setStage)
 	-- cascata de lava onde o rio do poente despenca no desfiladeiro
 	do
 		local last = riverPaths[1].samples[#riverPaths[1].samples]
-		local topY = last.y + 2
+		local topY = last.y + Kit.LAVA_SINK
 		local fallH = topY - GORGE_LAVA
 		if fallH > 4 then
 			local fall = Kit.lavaSlab(
@@ -520,24 +519,16 @@ function M.build(region, parentFolder, setStage)
 		end
 	end
 
-	-- lago da cratera (cilindro deitado)
-	local lake = Kit.part(lavaFolder, "LagoDaCratera", Vector3.new(2, 300, 300), CFrame.new(O.X + VOLC.X, LAKE_Y - 1, O.Z + VOLC.Y) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(255, 96, 20), Enum.Material.Neon, { Shape = Enum.PartType.Cylinder, CastShadow = false })
-	lake:SetAttribute("LavaDamage", 34)
-	-- lago do caldeirao
-	local caulLake = Kit.part(lavaFolder, "LagoDoCaldeirao", Vector3.new(2, 420, 420), CFrame.new(O.X + CAUL.X, CAUL_LAVA - 1, O.Z + CAUL.Y) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(255, 84, 16), Enum.Material.Neon, { Shape = Enum.PartType.Cylinder, CastShadow = false })
-	caulLake:SetAttribute("LavaDamage", 30)
-	for _, p in ipairs({ lake, caulLake }) do
-		local crust = Instance.new("Texture")
-		crust.Name = "CrostaLava"
-		crust.Texture = "rbxassetid://94072284350527"
-		crust.Face = Enum.NormalId.Right
-		crust.StudsPerTileU = 54
-		crust.StudsPerTileV = 54
-		crust.Color3 = Color3.fromRGB(46, 14, 8)
-		crust.Transparency = 0.1
-		crust.Parent = p
-		p:SetAttribute("LavaFlow", 1.2)
+	-- lago da cratera e lago do caldeirao (cilindros deitados, sem colisao: o jogador afunda ate o leito)
+	local function lakeDisc(name, center, topY, diameter, color, damage)
+		local thick = Kit.LAVA_SINK + 1
+		local p = Kit.lavaSlab(CFrame.new(center.X, topY - thick * 0.5, center.Z) * CFrame.Angles(0, 0, math.rad(90)), Vector3.new(thick, diameter, diameter), lavaFolder, { face = Enum.NormalId.Right, tile = 54, flow = 1.2, damage = damage, color = color })
+		p.Shape = Enum.PartType.Cylinder
+		p.Name = name
+		return p
 	end
+	lakeDisc("LagoDaCratera", Vector3.new(O.X + VOLC.X, 0, O.Z + VOLC.Y), LAKE_Y, 300, Color3.fromRGB(255, 96, 20), 34)
+	lakeDisc("LagoDoCaldeirao", Vector3.new(O.X + CAUL.X, 0, O.Z + CAUL.Y), CAUL_LAVA, 420, Color3.fromRGB(255, 84, 16), 30)
 
 	---------------------------------------------------------------------
 	-- 5) Pontes onde estradas cruzam rios
@@ -786,12 +777,8 @@ local function rng01(i)
 end
 
 local function brazier(x, z, parent, y, scale)
-	local mp = Kit.place("Brazier", x, z, { y = y, scale = scale or 1.4, yaw = math.random() * 6.28 }, parent)
-	if mp then
-		Kit.fire(mp, Vector3.new(0, mp.Size.Y * 0.46, 0), (scale or 1.4) * 0.9, Color3.fromRGB(255, 132, 44), 22)
-		mp:SetAttribute("AmbientFire", true)
-	end
-	return mp
+	-- braseiro de pecas: so fogo fluido (sem chama esculpida estatica)
+	return Kit.brazier(x, z, parent, { y = y, scale = (scale or 1.4) * 1.15 })
 end
 
 function M.portalRing(cf, parent, color, label)
@@ -980,7 +967,7 @@ function M.buildFortress(region, parent, natural)
 		local a = (i / 8) * math.pi * 2
 		Kit.place("RunePillar", fx + math.cos(a) * 104, fz + math.sin(a) * 104, { scale = rng01(i) * 0.6 + 1.1, yaw = a }, fort)
 	end
-	Kit.place("FireGuardian", fx, fz - 96, { scale = 2.1, yaw = 0 }, fort)
+	Kit.livingStatue(Kit.place("FireGuardian", fx, fz - 96, { scale = 2.1, yaw = 0 }, fort), "Volcano", fort)
 	local _ = gate, natural
 end
 
@@ -1057,7 +1044,13 @@ function M.buildCrater(region, parent, rampDir, spiralPath)
 		local a = (i / 10) * math.pi * 2
 		local x, z = cx + math.cos(a) * (ARENA_R - 5), cz + math.sin(a) * (ARENA_R - 5)
 		local toEntry = (Vector3.new(x, 0, z) - Vector3.new(entry.X, 0, entry.Z)).Magnitude
-		if toEntry > 24 then
+		local sideV = Vector3.new(-rampDir.Y, 0, rampDir.X)
+		local nearGuard = false
+		for s = -1, 1, 2 do
+			local gp = Vector3.new(cx, 0, cz) + sideV * (s * 38) + Vector3.new(rampDir.X, 0, rampDir.Y) * 12
+			if (Vector3.new(x, 0, z) - gp).Magnitude < 26 then nearGuard = true end
+		end
+		if toEntry > 24 and not nearGuard then
 			brazier(x, z, crater, ARENA_Y, 1.8)
 		end
 	end
@@ -1065,11 +1058,16 @@ function M.buildCrater(region, parent, rampDir, spiralPath)
 	local top = spiralPath.samples[#spiralPath.samples]
 	local tx, tz = top.x + O.X, top.z + O.Z
 	local side = Vector3.new(-rampDir.Y, 0, rampDir.X)
+	-- v43: os guardioes saem da beira estreita da rampa e ficam no plato amplo da arena,
+	-- ladeando o trono e encarando quem chega (caminho central totalmente livre)
+	local _ = tx + tz
 	for s = -1, 1, 2 do
-		local p = Vector3.new(tx, 0, tz) + side * (s * 26)
-		local g = Kit.place("FireGuardian", p.X, p.Z, { scale = 2.6 }, crater)
+		local p = Vector3.new(cx, 0, cz) + side * (s * 38) + Vector3.new(rampDir.X, 0, rampDir.Y) * 12
+		local g = Kit.place("FireGuardian", p.X, p.Z, { y = ARENA_Y - 0.2, scale = 1.9 }, crater)
 		if g then
-			g.CFrame = CFrame.lookAt(g.Position, g.Position - Vector3.new(rampDir.X, 0, rampDir.Y))
+			g.CFrame = CFrame.lookAt(g.Position, Vector3.new(entry.X, g.Position.Y, entry.Z))
+			g:SetAttribute("CollisionRole", "Solid")
+			Kit.livingStatue(g, "Volcano", crater)
 		end
 	end
 	-- coluna de brasas subindo da cratera (sem fumaca pesada: brilho + fagulhas lentas)

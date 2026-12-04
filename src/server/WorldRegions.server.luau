@@ -13,6 +13,8 @@ local Kit = require(regionsFolder:WaitForChild("RegionKit"))
 local LavaRegion = require(regionsFolder:WaitForChild("LavaRegion"))
 local InfernoRegion = require(regionsFolder:WaitForChild("InfernoRegion"))
 local SkyRegion = require(regionsFolder:WaitForChild("SkyRegion"))
+local SakuraHorizon = require(regionsFolder:WaitForChild("SakuraHorizon"))
+local Gates = require(regionsFolder:WaitForChild("Gates"))
 
 local BUILDERS = {
 	Lava = LavaRegion,
@@ -54,12 +56,6 @@ local blockers = {
 	Sky = passBlocker("BarreiraMirante", CFrame.new(WorldRegions.SKY_LOOKOUT.X, 200, -9196), Vector3.new(400, 500, 4)),
 }
 
--- Espera a floresta (o jogador ja entra e joga enquanto as regioes sao geradas em segundo plano)
-local deadline = os.clock() + 120
-while ReplicatedStorage:GetAttribute("ForestState") ~= "Ready" and os.clock() < deadline do
-	task.wait(0.5)
-end
-
 local function sakuraSpawn()
 	local sp = Workspace:FindFirstChild("Nascimento Dreamcore", true)
 	return (sp and sp.Position or Vector3.new(0, 2, 10)) + Vector3.new(0, 4, 0)
@@ -88,33 +84,241 @@ local function rescue(player, char, hrp, dest)
 end
 
 ---------------------------------------------------------------------------
--- Dano de lava (servidor autoritativo, leve: 4 Hz por jogador)
+-- Teleporte do menu: o cliente so escolhe o NOME do destino; a posicao e sempre do servidor
 ---------------------------------------------------------------------------
-local lavaParams = RaycastParams.new()
-lavaParams.FilterType = Enum.RaycastFilterType.Include
-lavaParams.FilterDescendantsInstances = { folder }
+local gameRemotes = ReplicatedStorage:FindFirstChild("GameRemotes") or Instance.new("Folder")
+gameRemotes.Name = "GameRemotes"
+gameRemotes.Parent = ReplicatedStorage
+local teleportFn = gameRemotes:FindFirstChild("Teleport") or Instance.new("RemoteFunction")
+teleportFn.Name = "Teleport"
+teleportFn.Parent = gameRemotes
+
+local TELEPORT_IDS = { Sakura = true, Lava = true, Inferno = true, Sky = true }
+local lastTeleport = {}
+
+local function teleportDestination(id)
+	if id == "Sakura" then
+		return sakuraSpawn()
+	end
+	if ReplicatedStorage:GetAttribute("RegionState_" .. id) ~= "Ready" then
+		return nil
+	end
+	local region = WorldRegions.byId and WorldRegions.byId(id)
+	if not region then
+		for _, r in ipairs(WorldRegions.LIST) do
+			if r.id == id then
+				region = r
+			end
+		end
+	end
+	local sp = region and region.spawnPart
+	return sp and sp.Parent and (sp.Position + Vector3.new(0, 4, 0)) or nil
+end
+
+teleportFn.OnServerInvoke = function(player, id)
+	if type(id) ~= "string" or not TELEPORT_IDS[id] then
+		return false, "destino invalido"
+	end
+	local char = player.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not hrp or not hum or hum.Health <= 0 or hum:GetState() == Enum.HumanoidStateType.Dead then
+		return false, "indisponivel agora"
+	end
+	if busy[player] or player:GetAttribute("Travelling") then
+		return false, "ja em viagem"
+	end
+	if os.clock() - (lastTeleport[player] or 0) < 4 then
+		return false, "aguarde um instante"
+	end
+	local dest = teleportDestination(id)
+	if not dest then
+		return false, "regiao ainda sendo criada"
+	end
+	lastTeleport[player] = os.clock()
+	task.spawn(rescue, player, char, hrp, dest)
+	return true
+end
+Players.PlayerRemoving:Connect(function(p)
+	lastTeleport[p] = nil
+end)
+
+---------------------------------------------------------------------------
+-- Dano de lava (servidor autoritativo, 5 Hz por jogador)
+--  * contato: dano forte com debounce; queimadura continua ~5 s depois de sair
+--  * fogo visivel preso ao rig (attachments nas partes do corpo), replicado a todos
+--  * estado por personagem: morte/renascimento limpam tudo (nada fica preso)
+---------------------------------------------------------------------------
+local LAVA_CFG = { contactEvery = 0.55, contactFrac = 0.11, burnSeconds = 5, burnEvery = 0.5, burnFrac = 0.016 }
+local FLAME_TEX = "rbxassetid://77428925536590"
+local SPARK_TEX = "rbxassetid://86303642909731"
+local burnState = {} -- [character] = { untilT, nextContact, nextTick, fx = {} }
+
+local lavaOverlap = OverlapParams.new()
+lavaOverlap.FilterType = Enum.RaycastFilterType.Include
+local lavaDirty = true
+CollectionService:GetInstanceAddedSignal("Lava"):Connect(function()
+	lavaDirty = true
+end)
+CollectionService:GetInstanceRemovedSignal("Lava"):Connect(function()
+	lavaDirty = true
+end)
+
+local function clearBurn(char)
+	local st = burnState[char]
+	if not st then
+		return
+	end
+	for _, inst in ipairs(st.fx) do
+		if inst.Parent then
+			inst:Destroy()
+		end
+	end
+	burnState[char] = nil
+	local plr = Players:GetPlayerFromCharacter(char)
+	if plr then
+		plr:SetAttribute("BurningUntil", 0)
+	end
+end
+
+local BODY = { "HumanoidRootPart", "UpperTorso", "Torso", "LeftUpperLeg", "RightUpperLeg", "Left Leg", "Right Leg", "LeftUpperArm", "RightUpperArm" }
+local function igniteFx(char)
+	local fx = {}
+	local n = 0
+	for _, name in ipairs(BODY) do
+		local p = char:FindFirstChild(name)
+		if p and p:IsA("BasePart") and n < 5 then
+			n += 1
+			local a = Instance.new("Attachment")
+			a.Name = "QueimaduraLava"
+			a.Parent = p
+			local f = Instance.new("ParticleEmitter")
+			f.Name = "Chamas"
+			f.Texture = FLAME_TEX
+			f.Color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 240, 190)),
+				ColorSequenceKeypoint.new(0.35, Color3.fromRGB(255, 130, 40)),
+				ColorSequenceKeypoint.new(1, Color3.fromRGB(110, 20, 8)),
+			})
+			f.LightEmission = 1
+			f.LightInfluence = 0
+			f.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1.3), NumberSequenceKeypoint.new(0.6, 0.9), NumberSequenceKeypoint.new(1, 0.1) })
+			f.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.3), NumberSequenceKeypoint.new(0.7, 0.5), NumberSequenceKeypoint.new(1, 1) })
+			f.Lifetime = NumberRange.new(0.35, 0.65)
+			f.Rate = if name == "HumanoidRootPart" then 22 else 12
+			f.Speed = NumberRange.new(2, 4)
+			f.SpreadAngle = Vector2.new(25, 25)
+			f.Rotation = NumberRange.new(-30, 30)
+			f.RotSpeed = NumberRange.new(-60, 60)
+			f.Acceleration = Vector3.new(0, 7, 0)
+			f.LockedToPart = false
+			f.EmissionDirection = Enum.NormalId.Top
+			f.Shape = Enum.ParticleEmitterShape.Box
+			f.Parent = a
+			if name == "HumanoidRootPart" then
+				local s = Instance.new("ParticleEmitter")
+				s.Name = "Fumaca"
+				s.Texture = SPARK_TEX
+				s.Color = ColorSequence.new(Color3.fromRGB(255, 190, 110), Color3.fromRGB(255, 90, 30))
+				s.LightEmission = 1
+				s.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(1, 0) })
+				s.Lifetime = NumberRange.new(0.8, 1.6)
+				s.Rate = 8
+				s.Speed = NumberRange.new(4, 8)
+				s.SpreadAngle = Vector2.new(40, 40)
+				s.Acceleration = Vector3.new(0, 3, 0)
+				s.Parent = a
+				local l = Instance.new("PointLight")
+				l.Color = Color3.fromRGB(255, 120, 40)
+				l.Range = 12
+				l.Brightness = 1.6
+				l.Parent = a
+			end
+			table.insert(fx, a)
+		end
+	end
+	return fx
+end
+
+local function inLava(hrp)
+	if lavaDirty then
+		lavaDirty = false
+		lavaOverlap.FilterDescendantsInstances = CollectionService:GetTagged("Lava")
+	end
+	-- caixa do quadril aos pes: detecta a lava mesmo com o jogador afundado nela
+	local parts = Workspace:GetPartBoundsInBox(hrp.CFrame * CFrame.new(0, -2.4, 0), Vector3.new(2.2, 3, 2.2), lavaOverlap)
+	local best = nil
+	for _, p in ipairs(parts) do
+		local d = p:GetAttribute("LavaDamage")
+		if d and (not best or d > best) then
+			best = d
+		end
+	end
+	return best
+end
 
 task.spawn(function()
 	while true do
-		task.wait(0.25)
+		task.wait(0.2)
+		local now = os.clock()
 		for _, player in ipairs(Players:GetPlayers()) do
 			local char = player.Character
 			local hrp = char and char:FindFirstChild("HumanoidRootPart")
 			local hum = char and char:FindFirstChildOfClass("Humanoid")
-			if hrp and hum and hum.Health > 0 and not WorldRegions.inSakura(hrp.Position) then
-				local hit = Workspace:Raycast(hrp.Position, Vector3.new(0, -7, 0), lavaParams)
-				local dmg = hit and hit.Instance:GetAttribute("LavaDamage")
+			if hrp and hum and hum.Health > 0 then
+				local dmg = (not WorldRegions.inSakura(hrp.Position)) and inLava(hrp)
+				local st = burnState[char]
 				if dmg then
-					hum:TakeDamage(dmg * 0.25)
-					player:SetAttribute("LavaBurnAt", os.clock())
-					-- empurrao para cima e para fora: da tempo de reagir, nao prende o jogador
+					if not st then
+						st = { untilT = 0, nextContact = 0, nextTick = 0, fx = igniteFx(char) }
+						burnState[char] = st
+					end
+					st.untilT = now + LAVA_CFG.burnSeconds
+					player:SetAttribute("BurningUntil", Workspace:GetServerTimeNow() + LAVA_CFG.burnSeconds)
+					if now >= st.nextContact then
+						st.nextContact = now + LAVA_CFG.contactEvery
+						hum:TakeDamage(math.max(dmg * 0.6, hum.MaxHealth * LAVA_CFG.contactFrac))
+						player:SetAttribute("LavaBurnAt", now)
+					end
+					-- empurrao para cima: da tempo de reagir e sair, nao prende o jogador
 					local v = hrp.AssemblyLinearVelocity
-					hrp.AssemblyLinearVelocity = Vector3.new(v.X, math.max(v.Y, 38), v.Z)
+					hrp.AssemblyLinearVelocity = Vector3.new(v.X, math.max(v.Y, 30), v.Z)
+				elseif st then
+					if now >= st.untilT then
+						clearBurn(char)
+					elseif now >= st.nextTick then
+						st.nextTick = now + LAVA_CFG.burnEvery
+						hum:TakeDamage(hum.MaxHealth * LAVA_CFG.burnFrac)
+					end
 				end
+			elseif char and burnState[char] then
+				clearBurn(char)
+			end
+		end
+		-- personagens que sumiram (renascimento/saida) nunca deixam estado preso
+		for char in pairs(burnState) do
+			if not char.Parent then
+				clearBurn(char)
 			end
 		end
 	end
 end)
+
+local function hookCharacter(player)
+	player.CharacterAdded:Connect(function(char)
+		player:SetAttribute("BurningUntil", 0)
+		local hum = char:WaitForChild("Humanoid", 10)
+		if hum then
+			hum.Died:Connect(function()
+				clearBurn(char)
+			end)
+		end
+	end)
+end
+Players.PlayerAdded:Connect(hookCharacter)
+for _, p in ipairs(Players:GetPlayers()) do
+	hookCharacter(p)
+end
 
 ---------------------------------------------------------------------------
 -- Pontos de renascimento (acampamentos) + resgate de quedas
@@ -295,7 +499,13 @@ local function lineDecor(parent, pts, every, key, fireColor, scale)
 		local nrm = Vector2.new(-dir.Y, dir.X)
 		while nextAt <= acc + len do
 			local p = Vector2.new(a[1], a[2]) + dir * (nextAt - acc) + nrm * (15 * side)
-			local mp = Kit.place(key, p.X, p.Y, { scale = scale }, parent)
+			local mp
+			if key == "Brazier" then
+				-- braseiro de pecas com fogo fluido (a malha antiga tinha chama esculpida estatica)
+				Kit.brazier(p.X, p.Y, parent, { scale = scale * 1.15, color = fireColor })
+			else
+				mp = Kit.place(key, p.X, p.Y, { scale = scale }, parent)
+			end
 			if mp then
 				Kit.fire(mp, Vector3.new(0, mp.Size.Y * 0.5, 0), 1.1 * scale, fireColor, 22)
 				mp:SetAttribute("AmbientFire", true)
@@ -311,10 +521,11 @@ local function decoratePasses(regionId)
 	local f = folder:FindFirstChild("Passos") or Kit.folder(folder, "Passos")
 	if regionId == "Lava" then
 		local ex = WorldRegions.SAKURA_EXIT
-		local sakuraPass = { { ex.X, ex.Z - 6 }, { ex.X, ex.Z - 110 }, { ex.X - 50, ex.Z - 270 }, { 60, -1190 } }
+		-- v43: a trilha logo atras do portao fica livre (primeiro braseiro so a ~80 studs)
+		local sakuraPass = { { ex.X, ex.Z - 50 }, { ex.X, ex.Z - 110 }, { ex.X - 50, ex.Z - 270 }, { 60, -1190 } }
 		lineDecor(f, sakuraPass, 64, "Brazier", Color3.fromRGB(255, 140, 60), 1.3)
 		for side = -1, 1, 2 do
-			Kit.place("RunePillar", ex.X + side * 20, ex.Z - 40, { scale = 1.2, yaw = math.rad(90 * side) }, f)
+			Kit.place("RunePillar", ex.X + side * 64, ex.Z - 70, { scale = 1.2, yaw = math.rad(90 * side) }, f)
 		end
 		local abyss = { { -430, -3250 }, { -760, -3470 }, { -1000, -3760 }, { -1250, -4250 }, { -1080, -4750 }, { -760, -5080 }, { -700, -5180 } }
 		lineDecor(f, abyss, 90, "Brazier", Color3.fromRGB(255, 120, 40), 1.3)
@@ -323,6 +534,7 @@ local function decoratePasses(regionId)
 			local st = Kit.place("DemonStatue", -700 + side * 34, -5270, { scale = 1.1 }, f)
 			if st then
 				st.CFrame = CFrame.lookAt(st.Position, st.Position + Vector3.new(0, 0, 50))
+				Kit.livingStatue(st, "Inferno", f)
 			end
 		end
 		lineDecor(f, { { -700, -5300 }, { -520, -5450 }, { -260, -5540 }, { -60, -5580 } }, 80, "SoulBrazier", Color3.fromRGB(176, 90, 255), 1.3)
@@ -331,8 +543,35 @@ local function decoratePasses(regionId)
 end
 
 ---------------------------------------------------------------------------
+-- Portoes colossais (Vulcao, Inferno, Reino do Ceu)
+---------------------------------------------------------------------------
+local function borderWall(x0, x1, z)
+	return { cf = CFrame.new((x0 + x1) * 0.5, 500, z), size = Vector3.new(math.abs(x1 - x0), 1400, 6) }
+end
+local function buildGates(regionId)
+	local gf = folder:FindFirstChild("Portoes") or Kit.folder(folder, "Portoes")
+	if regionId == "Lava" then
+		local ex = WorldRegions.SAKURA_EXIT
+		Gates.build({ id = "Vulcao", label = "Portao do Vulcao", style = "Volcano", center = Vector3.new(ex.X, 0, ex.Z + 3), facing = Vector3.new(0, 0, -1), width = 80, height = 64, accent = Color3.fromRGB(255, 120, 40), dust = Color3.fromRGB(120, 100, 96) }, gf)
+	elseif regionId == "Inferno" then
+		local gx, W = -700, 88
+		Gates.build({ id = "Inferno", label = "Portao do Inferno", style = "Inferno", center = Vector3.new(gx, 0, -5200), facing = Vector3.new(0, 0, -1), width = W, height = 72, accent = Color3.fromRGB(255, 40, 30), dust = Color3.fromRGB(110, 70, 70),
+			border = { borderWall(-2200, gx - W * 0.5 - 22, -5200), borderWall(gx + W * 0.5 + 22, 2200, -5200) } }, gf)
+		local px, PWd = 90, 60
+		Gates.build({ id = "Paraiso", label = "Portao do Reino do Ceu", style = "Paradise", center = Vector3.new(px, 0, -9114), facing = Vector3.new(0, 0, -1), width = PWd, height = 58, accent = Color3.fromRGB(255, 236, 190), dust = Color3.fromRGB(230, 226, 220),
+			border = { borderWall(-2000, px - PWd * 0.5 - 12, -9114), borderWall(px + PWd * 0.5 + 12, 2000, -9114) } }, gf)
+	end
+end
+
+---------------------------------------------------------------------------
 -- Construcao das regioes (sequencial, em segundo plano)
 ---------------------------------------------------------------------------
+-- Espera a floresta (o jogador ja entra e joga enquanto as regioes sao geradas em segundo plano)
+local deadline = os.clock() + 120
+while ReplicatedStorage:GetAttribute("ForestState") ~= "Ready" and os.clock() < deadline do
+	task.wait(0.5)
+end
+
 for _, region in ipairs(WorldRegions.LIST) do
 	local builder = BUILDERS[region.id]
 	if builder then
@@ -346,11 +585,26 @@ for _, region in ipairs(WorldRegions.LIST) do
 			if not okD then
 				warn("[Regioes] marcos dos passos", errD)
 			end
+			if region.id == "Lava" then
+				-- horizonte da floresta (leste/oeste/sul) costurado ao vulcao recem-criado
+				local tH = os.clock()
+				local okH, errH = pcall(SakuraHorizon.build)
+				if okH then
+					print(string.format("[Regioes] horizonte Sakura em %.1fs", os.clock() - tH))
+				else
+					warn("[Regioes] horizonte Sakura", errH)
+				end
+			end
 			if region.id == "Sky" then
 				local okW, errW = pcall(buildWindCurrents)
 				if not okW then
 					warn("[Regioes] correntes de vento", errW)
 				end
+			end
+			-- portoes colossais: passam a ser o UNICO caminho fisico entre as areas
+			local okG, errG = pcall(buildGates, region.id)
+			if not okG then
+				warn("[Regioes] portoes", errG)
 			end
 			-- abre o passo que leva a esta regiao
 			if blockers[region.id] then
@@ -361,6 +615,23 @@ for _, region in ipairs(WorldRegions.LIST) do
 			ReplicatedStorage:SetAttribute("RegionState_" .. region.id, "Failed")
 			warn("[Regioes] falha ao gerar", region.id, err)
 		end
+	end
+end
+-- tags para o cliente achar fogueiras/giratorios sem varrer a arvore inteira
+for i, d in ipairs(folder:GetDescendants()) do
+	if d:IsA("BasePart") then
+		if d:GetAttribute("AmbientFire") then
+			CollectionService:AddTag(d, "AmbientFire")
+		end
+		if d:GetAttribute("Spin") then
+			CollectionService:AddTag(d, "Spin")
+		end
+		if type(d:GetAttribute("Pulse")) == "number" then
+			CollectionService:AddTag(d, "PulseFX")
+		end
+	end
+	if i % 4000 == 0 then
+		task.wait()
 	end
 end
 setStage("Ready")

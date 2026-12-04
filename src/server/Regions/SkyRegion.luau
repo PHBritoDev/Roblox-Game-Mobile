@@ -3,6 +3,7 @@
 -- pedras-degrau e correntes colossais. Progressao sul -> norte ate o Palacio de Aurelion (Boss Final).
 local Workspace = game:GetService("Workspace")
 local Kit = require(script.Parent:WaitForChild("RegionKit"))
+local Gates = require(script.Parent:WaitForChild("Gates"))
 local Lava = require(script.Parent:WaitForChild("LavaRegion"))
 
 local M = {}
@@ -19,18 +20,18 @@ local MAT = {
 
 -- x, z, topo, raio, nome, tipo
 local ISLANDS = {
-	{ 0, 1700, 0, 190, "Ilha do Primeiro Vento", "spawn" },
-	{ -430, 1330, 30, 165, "Jardim das Glicinias" },
-	{ 400, 1290, -10, 170, "Prado dos Ventos" },
+	{ 0, 1700, 0, 228, "Ilha do Primeiro Vento", "spawn" },
+	{ -430, 1330, 30, 190, "Jardim das Glicinias" },
+	{ 400, 1290, -10, 192, "Prado dos Ventos" },
 	{ 0, 1000, 40, 150, "Ilha das Ruinas Brancas" },
 	{ -720, 880, 70, 185, "Bosque Lilas" },
 	{ 660, 840, 50, 175, "Cascata Celeste", "pond" },
 	{ -300, 520, 90, 200, "Santuario dos Cristais", "crystal" },
 	{ 460, 440, 110, 190, "Terracos de Marmore" },
-	{ 0, 120, 140, 165, "Praca dos Anjos" },
+	{ 0, 120, 140, 205, "Praca dos Anjos" },
 	{ -900, -180, 170, 230, "Jardim Suspenso de Seraphel", "mini" },
 	{ 920, -220, 180, 225, "Observatorio Estelar", "mini2" },
-	{ 0, -1150, 260, 320, "Palacio de Aurelion", "boss" },
+	{ 0, -1150, 260, 350, "Palacio de Aurelion", "boss" },
 	-- pedras-degrau (exploracao opcional e atalhos)
 	{ -250, 1520, 10, 46, "Pedra do Vento" },
 	{ 220, 1060, 30, 42, "Pedra Alta" },
@@ -102,10 +103,54 @@ function M.build(region, parentFolder, setStage)
 	setStage("Ceu:Nuvens")
 	Kit.writeTerrain(O.X - region.half, O.Z - region.half, O.X + region.half, O.Z + region.half, O.Y + SEA_Y - 24, function(wx, wz)
 		local x, z = wx - O.X, wz - O.Z
-		-- cumulos grandes e arredondados (le como nuvem, nao como neve)
-		local puff = math.max(0, Kit.fbm(x / 320, z / 320, 3, 501) + 0.15) * 110 + math.max(0, Kit.fbm(x / 90, z / 90, 2, 511)) * 30
+		-- v43: mar profundo em camadas: ondas largas e lentas + cristas suaves (nada de bolas repetidas)
+		local wx2, wz2 = x + 220 * Kit.fbm(x / 900, z / 900, 2, 521), z + 220 * Kit.fbm(x / 900 + 5, z / 900, 2, 523)
+		local swell = (Kit.fbm(wx2 / 700, wz2 / 700, 3, 501) + 0.25) * 150
+		local crest = Kit.ridge(wx2 / 260, wz2 / 260, 531) ^ 3 * 55
+		local fine = math.max(0, Kit.fbm(x / 110, z / 110, 2, 511)) * 18
+		local puff = math.max(0, swell + crest + fine)
 		return O.Y + SEA_Y + puff, MAT.cloud
 	end, 256)
+
+	-- 1b) v43: camadas de nuvens em movimento lento acima do mar (parallax e profundidade)
+	do
+		local clouds = Kit.folder(root, "CamadasDeNuvens")
+		local CLOUD_TEX = "rbxassetid://96115217608267"
+		local LAYERS = {
+			{ y = SEA_Y + 165, tile = 900, speed = 1.2, drift = 0.5, color = Color3.fromRGB(255, 222, 238), tr = 0.2 },
+			{ y = SEA_Y + 250, tile = 1300, speed = 2, drift = -0.8, color = Color3.fromRGB(246, 238, 255), tr = 0.38 },
+			{ y = SEA_Y + 340, tile = 1750, speed = 3, drift = 1.1, color = Color3.fromRGB(255, 255, 255), tr = 0.6 },
+		}
+		local SIZE = 2048
+		local n = math.ceil(region.half * 2 / SIZE)
+		for li, L in ipairs(LAYERS) do
+			for ix = 0, n - 1 do
+				for iz = 0, n - 1 do
+					local cx = O.X - region.half + (ix + 0.5) * SIZE
+					local cz = O.Z - region.half + (iz + 0.5) * SIZE
+					local p = Kit.part(clouds, "Nuvens" .. li, Vector3.new(SIZE, 1, SIZE), CFrame.new(cx, O.Y + L.y, cz), Color3.new(1, 1, 1), Enum.Material.SmoothPlastic, { Transparency = 1, CanCollide = false, CanQuery = false, CastShadow = false })
+					p:SetAttribute("LavaFlow", L.speed)
+					p:SetAttribute("CloudLayer", li)
+					for _, face in ipairs({ Enum.NormalId.Top, Enum.NormalId.Bottom }) do
+						local t = Instance.new("Texture")
+						t.Name = "CrostaLava"
+						t.Texture = CLOUD_TEX
+						t.Face = face
+						t.StudsPerTileU = L.tile
+						t.StudsPerTileV = L.tile
+						t.OffsetStudsU = (ix * SIZE) % L.tile
+						t.OffsetStudsV = (iz * SIZE) % L.tile
+						t.Color3 = L.color
+						t.Transparency = if face == Enum.NormalId.Top then L.tr else math.min(0.9, L.tr + 0.3)
+						t:SetAttribute("Drift", L.drift)
+						t:SetAttribute("BaseTransparency", t.Transparency)
+						t.Parent = p
+					end
+					game:GetService("CollectionService"):AddTag(p, "FlowTex")
+				end
+			end
+		end
+	end
 
 	-- 2) ilhas (uniao de todas as ilhas que tocam cada bloco de 256)
 	setStage("Ceu:Ilhas")
@@ -284,6 +329,14 @@ function M.buildSpawn(region, parent)
 	sp:SetAttribute("RegionId", region.id)
 	sp.Parent = f
 	region.spawnPart = sp
+	-- v43: entrada majestosa do Reino do Ceu (marmore, ouro, prata, asas e aureola), logo apos a
+	-- ultima corrente de vento: quem chega atravessa o arco e entra na ilha
+	local okA, errA = pcall(function()
+		Gates.decorArch({ name = "Portal do Reino do Ceu", style = "Paradise", center = Vector3.new(cx, 0, cz + 62), facing = Vector3.new(0, 0, -1), width = 64, height = 62, rayFrom = O.Y + 260 }, f)
+	end)
+	if not okA then
+		warn("[Ceu] arco de entrada", errA)
+	end
 	-- mundo continuo: sem portal (descida pela Corrente Descendente ate o Mirante Celeste)
 end
 
@@ -297,6 +350,9 @@ local function ringArena(f, cx, cy, cz, r, color, statues)
 			local st = Kit.place("AngelStatue", cx + math.sin(a) * (r + 10), cz + math.cos(a) * (r + 10), { y = cy, scale = 1.3 }, f)
 			if st then
 				st.CFrame = CFrame.lookAt(st.Position, Vector3.new(cx, st.Position.Y, cz))
+				if i % 8 == 0 then
+					Kit.livingStatue(st, "Paradise", f)
+				end
 			end
 		elseif i % 2 == 0 then
 			lantern(cx + math.sin(a) * (r - 6), cz + math.cos(a) * (r - 6), f, cy, color)
@@ -372,6 +428,7 @@ function M.buildWaterfalls(region, parent)
 		tex.Transparency = 0.3
 		tex.Parent = sheet
 		sheet:SetAttribute("LavaFlow", -30)
+		game:GetService("CollectionService"):AddTag(sheet, "FlowTex")
 		local a0 = Instance.new("Attachment")
 		a0.Position = Vector3.new(0, -h / 2 + 6, 0)
 		a0.Parent = sheet

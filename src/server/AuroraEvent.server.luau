@@ -17,6 +17,13 @@ if not announce then
 	announce.Parent = remotes
 end
 
+-- Controle manual (somente servidor): o botao de admin chega aqui via GameServices apos validar a allowlist.
+local control = script:FindFirstChild("AuroraControl") or Instance.new("BindableEvent")
+control.Name = "AuroraControl"
+control.Parent = script
+local stopRequested = false
+local running = false
+
 local function setState(state, startsAt, endsAt)
 	ReplicatedStorage:SetAttribute("AuroraEventState", state)
 	if startsAt then ReplicatedStorage:SetAttribute("AuroraEventStartsAt", startsAt) end
@@ -58,24 +65,31 @@ local function snapshotLighting()
 	}
 end
 
+local PALETTE = CFG.Palette
+local function paletteAt(phase)
+	local n = #PALETTE
+	local t = phase % n
+	local i = math.floor(t)
+	return PALETTE[i + 1]:Lerp(PALETTE[(i + 1) % n + 1], t - i)
+end
+
 local function nightTarget(colorPhase)
-	local a, b, c = CFG.AuroraColorA, CFG.AuroraColorB, CFG.AuroraColorC
-	local t = colorPhase % 3
-	local tint = if t < 1 then a:Lerp(b, t) elseif t < 2 then b:Lerp(c, t - 1) else c:Lerp(a, t - 2)
+	local tint = paletteAt(colorPhase)
 	return {
 		ClockTime = 0.4,
 		Brightness = 1.25,
-		Ambient = Color3.fromRGB(78, 64, 132):Lerp(tint, 0.18),
-		OutdoorAmbient = Color3.fromRGB(104, 84, 170):Lerp(tint, 0.3),
-		ColorShift_Top = tint:Lerp(Color3.new(0, 0, 0), 0.45),
-		ColorShift_Bottom = Color3.fromRGB(20, 14, 52),
+		-- Sakura nostalgica: noite azul profunda; a aurora tinge so o ceu aberto e o topo das superficies
+		Ambient = Color3.fromRGB(62, 66, 104):Lerp(tint, 0.14),
+		OutdoorAmbient = Color3.fromRGB(84, 92, 146):Lerp(tint, 0.24),
+		ColorShift_Top = tint:Lerp(Color3.new(0, 0, 0), 0.4),
+		ColorShift_Bottom = Color3.fromRGB(16, 18, 44),
 		ExposureCompensation = 0.12,
-		FogColor = Color3.fromRGB(70, 46, 120):Lerp(tint, 0.2),
-		atmColor = Color3.fromRGB(118, 82, 196):Lerp(tint, 0.25), atmDecay = Color3.fromRGB(70, 44, 150), atmDensity = 0.2, atmHaze = 0.6,
+		FogColor = Color3.fromRGB(46, 54, 96):Lerp(tint, 0.18),
+		atmColor = Color3.fromRGB(92, 104, 168):Lerp(tint, 0.22), atmDecay = Color3.fromRGB(48, 52, 120), atmDensity = 0.2, atmHaze = 0.6,
 		bloom = 0.24,
-		tint = Color3.fromRGB(236, 222, 255), sat = 0.16,
+		tint = Color3.fromRGB(246, 246, 255), sat = 0.12,
 		stars = 4200,
-		cloudColor = Color3.fromRGB(122, 96, 190), cloudCover = 0.3,
+		cloudColor = Color3.fromRGB(96, 104, 168):Lerp(tint, 0.2), cloudCover = 0.3,
 	}
 end
 
@@ -116,7 +130,22 @@ local function applyBlend(from, to, t, refs)
 	end
 end
 
-local function transition(from, toFn, seconds, intensityFrom, intensityTo, refs)
+local function colorPhase()
+	return serverNow() / CFG.ColorPeriod
+end
+
+-- espera interrompivel (o admin pode encerrar o evento a qualquer momento)
+local function waitUntil(clockTarget)
+	while os.clock() < clockTarget do
+		if stopRequested then
+			return false
+		end
+		task.wait(0.25)
+	end
+	return true
+end
+
+local function transition(from, toFn, seconds, intensityFrom, intensityTo, refs, interruptible)
 	local t0 = os.clock()
 	while true do
 		local t = math.clamp((os.clock() - t0) / seconds, 0, 1)
@@ -124,11 +153,14 @@ local function transition(from, toFn, seconds, intensityFrom, intensityTo, refs)
 		applyBlend(from, toFn(), smooth, refs)
 		ReplicatedStorage:SetAttribute("AuroraEventIntensity", intensityFrom + (intensityTo - intensityFrom) * smooth)
 		if t >= 1 then break end
-		task.wait(0.25)
+		if interruptible and stopRequested then return false end
+		task.wait(0.2)
 	end
+	return true
 end
 
 local function runEvent(warnLead)
+	running = true
 	-- 1) Avisos antecipados (no maximo 4, cada um com peso visual diferente no cliente)
 	local startAt = serverNow() + warnLead
 	setState("Warning", startAt, startAt + CFG.Duration)
@@ -138,52 +170,74 @@ local function runEvent(warnLead)
 	end
 	table.sort(marks, function(a, b) return a > b end)
 	for _, mark in ipairs(marks) do
-		local waitFor = (startAt - mark) - serverNow()
-		if waitFor > 0 then task.wait(waitFor) end
+		if not waitUntil(os.clock() + math.max(0, (startAt - mark) - serverNow())) then
+			setState("Idle", 0, 0)
+			running = false
+			return
+		end
 		announce:FireAllClients("Warning", mark)
 	end
-	local remaining = startAt - serverNow()
-	if remaining > 0 then task.wait(remaining) end
+	if not waitUntil(os.clock() + math.max(0, startAt - serverNow())) then
+		setState("Idle", 0, 0)
+		running = false
+		return
+	end
 
-	-- 2) Noite chega suavemente; servidor assume a iluminacao
+	-- 2) Noite chega suavemente; servidor assume a iluminacao da Floresta (regioes: controlador local do cliente)
 	ReplicatedStorage:SetAttribute("AuroraLightingOwned", true)
 	task.wait(0.6) -- deixa o loop de humor terminar o passo atual
 	local snap = snapshotLighting()
 	local refs = snap.refs
 	setState("Rising", startAt, startAt + CFG.Duration)
+	ReplicatedStorage:SetAttribute("AuroraEventStartedAt", serverNow())
 	announce:FireAllClients("Begin", CFG.Duration)
 	ReplicatedStorage:SetAttribute("AuroraEventActive", true) -- buffs/recompensas comecam junto com a mudanca visual
-	local phase = 0
-	transition(snap, function() return nightTarget(phase) end, CFG.Transition, 0, 1, refs)
+	local survived = transition(snap, function() return nightTarget(colorPhase()) end, CFG.Transition, 0, 1, refs, true)
 
-	-- 3) Evento ativo: a cor da aurora gira lentamente e tinge ambiente/sombras do cenario
-	setState("Active", startAt, startAt + CFG.Duration)
-	local activeEnd = os.clock() + math.max(30, CFG.Duration - CFG.Transition * 2)
-	local lastCue = 0
-	while os.clock() < activeEnd do
-		phase += 0.25 / 40
-		applyBlend(snap, nightTarget(phase), 1, refs)
-		if activeEnd - os.clock() <= 60 and lastCue == 0 then
-			lastCue = 1
-			announce:FireAllClients("EndingSoon", 60)
+	-- 3) Evento ativo: a cor da aurora gira lentamente (mesmo relogio do servidor que os clientes usam)
+	if survived then
+		setState("Active", startAt, startAt + CFG.Duration)
+		local activeEnd = os.clock() + math.max(30, CFG.Duration - CFG.Transition * 2)
+		local lastCue = 0
+		while os.clock() < activeEnd and not stopRequested do
+			applyBlend(snap, nightTarget(colorPhase()), 1, refs)
+			if activeEnd - os.clock() <= 60 and lastCue == 0 then
+				lastCue = 1
+				announce:FireAllClients("EndingSoon", 60)
+			end
+			task.wait(0.25)
 		end
-		task.wait(0.25)
 	end
 
 	-- 4) Encerramento: atributos e multiplicadores voltam primeiro; luz volta ao snapshot exato
 	ReplicatedStorage:SetAttribute("AuroraEventActive", false)
 	setState("Fading", startAt, startAt + CFG.Duration)
 	announce:FireAllClients("End", 0)
-	local fromNight = nightTarget(phase)
-	transition(fromNight, function() return snap end, CFG.Transition, 1, 0, refs)
+	local fromNight = nightTarget(colorPhase())
+	local fromIntensity = tonumber(ReplicatedStorage:GetAttribute("AuroraEventIntensity")) or 1
+	stopRequested = false
+	transition(fromNight, function() return snap end, CFG.FadeOut, fromIntensity, 0, refs, false)
 	applyBlend(snap, snap, 1, refs)
 	ReplicatedStorage:SetAttribute("AuroraEventIntensity", 0)
 	ReplicatedStorage:SetAttribute("AuroraLightingOwned", false)
 	setState("Idle", 0, 0)
+	running = false
 end
 
 -- Agenda configuravel; ForceStartIn (atributo deste script) permite testar sem esperar
 script:SetAttribute("ForceStartIn", script:GetAttribute("ForceStartIn") or -1)
+control.Event:Connect(function(action)
+	if action == "Start" then
+		if not running then
+			stopRequested = false
+			script:SetAttribute("ForceStartIn", 3)
+		end
+	elseif action == "Stop" then
+		if running then
+			stopRequested = true
+		end
+	end
+end)
 task.spawn(function()
 	while ReplicatedStorage:GetAttribute("ForestState") ~= "Ready" do
 		task.wait(1)
@@ -206,10 +260,12 @@ task.spawn(function()
 				ReplicatedStorage:SetAttribute("AuroraEventIntensity", 0)
 				ReplicatedStorage:SetAttribute("AuroraLightingOwned", false)
 				setState("Idle", 0, 0)
+				running = false
 			end
+			stopRequested = false
 			nextStart = serverNow() + CFG.Interval - CFG.Duration
 			ReplicatedStorage:SetAttribute("AuroraNextEventAt", nextStart)
 		end
-		task.wait(1)
+		task.wait(0.5)
 	end
 end)

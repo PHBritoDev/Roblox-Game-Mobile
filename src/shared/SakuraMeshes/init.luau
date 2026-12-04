@@ -75,6 +75,39 @@ function SakuraMeshes.getSpec(name)
 	return MESH_CATALOG[name]
 end
 
+-- Perfil do tronco (fatias horizontais na base da malha) para gerar hitboxes simples que
+-- seguem o tronco visual real (inclusive troncos inclinados), parando onde os galhos abrem.
+function SakuraMeshes.buildTrunkProfile(points, minY, sy)
+	local SLICES = 10
+	local band = sy * 0.5 / SLICES
+	local bins = {}
+	for _, p in ipairs(points) do
+		local i = math.clamp(math.floor((p.Y - minY) / band) + 1, 1, SLICES)
+		bins[i] = bins[i] or {}
+		table.insert(bins[i], p)
+	end
+	local profile = {}
+	local r0 = nil
+	for i = 1, SLICES do
+		local pts = bins[i]
+		if not pts or #pts < 4 then
+			if #profile > 0 then break end
+			continue
+		end
+		local sx, sz = 0, 0
+		for _, p in ipairs(pts) do sx += p.X; sz += p.Z end
+		local c = Vector2.new(sx / #pts, sz / #pts)
+		local d = table.create(#pts)
+		for k, p in ipairs(pts) do d[k] = (Vector2.new(p.X, p.Z) - c).Magnitude end
+		table.sort(d)
+		local r = d[math.max(1, math.floor(#d * 0.7))]
+		r0 = r0 or r
+		if #profile > 0 and r > r0 * 1.9 then break end
+		table.insert(profile, { y0 = minY + (i - 1) * band, y1 = minY + i * band, c = c, r = r })
+	end
+	return profile
+end
+
 function SakuraMeshes.createTemplate(name, material, doubleSided, textureKind)
 	local cacheKey = name .. "|" .. tostring(material) .. "|" .. tostring(doubleSided == true) .. "|" .. tostring(textureKind or "none")
 	if templateCache[cacheKey] then
@@ -109,6 +142,7 @@ function SakuraMeshes.createTemplate(name, material, doubleSided, textureKind)
 	local normalCache = {}
 	local uvCache = {}
 
+	local trunkPts = if string.find(name, "Wood") or string.find(name, "Trunk") then {} else nil
 	local offset = 28
 	for i = 1, vCount do
 		local qx = buffer.readu16(buf, offset)
@@ -128,6 +162,9 @@ function SakuraMeshes.createTemplate(name, material, doubleSided, textureKind)
 		local vy = minY + (qy / 65535) * sy - cy
 		local vz = minZ + (qz / 65535) * sz - cz
 		vIds[i] = em:AddVertex(Vector3.new(vx, vy, vz))
+		if trunkPts and (vy + cy - minY) < sy * 0.5 then
+			table.insert(trunkPts, Vector3.new(vx + cx, vy + cy, vz + cz))
+		end
 
 		local nKey = bit32.bor(bit32.lshift(qnx + 128, 16), bit32.lshift(qny + 128, 8), qnz + 128)
 		local nId = normalCache[nKey]
@@ -202,6 +239,7 @@ function SakuraMeshes.createTemplate(name, material, doubleSided, textureKind)
 		editableMesh = meshObj,
 		center = Vector3.new(cx, cy, cz),
 		size = Vector3.new(sx, sy, sz),
+		trunkProfile = if trunkPts then SakuraMeshes.buildTrunkProfile(trunkPts, minY, sy) else nil,
 	}
 	return templateCache[cacheKey]
 end
