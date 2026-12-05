@@ -523,12 +523,12 @@ local function decoratePasses(regionId)
 		local ex = WorldRegions.SAKURA_EXIT
 		-- v43: a trilha logo atras do portao fica livre (primeiro braseiro so a ~80 studs)
 		local sakuraPass = { { ex.X, ex.Z - 50 }, { ex.X, ex.Z - 110 }, { ex.X - 50, ex.Z - 270 }, { 60, -1190 } }
-		lineDecor(f, sakuraPass, 64, "Brazier", Color3.fromRGB(255, 140, 60), 1.3)
+		lineDecor(f, sakuraPass, 170, "Brazier", Color3.fromRGB(255, 140, 60), 1.3)
 		for side = -1, 1, 2 do
 			Kit.place("RunePillar", ex.X + side * 64, ex.Z - 70, { scale = 1.2, yaw = math.rad(90 * side) }, f)
 		end
 		local abyss = { { -430, -3250 }, { -760, -3470 }, { -1000, -3760 }, { -1250, -4250 }, { -1080, -4750 }, { -760, -5080 }, { -700, -5180 } }
-		lineDecor(f, abyss, 90, "Brazier", Color3.fromRGB(255, 120, 40), 1.3)
+		lineDecor(f, abyss, 260, "Brazier", Color3.fromRGB(255, 120, 40), 1.3)
 	elseif regionId == "Inferno" then
 		for side = -1, 1, 2 do
 			local st = Kit.place("DemonStatue", -700 + side * 34, -5270, { scale = 1.1 }, f)
@@ -537,8 +537,8 @@ local function decoratePasses(regionId)
 				Kit.livingStatue(st, "Inferno", f)
 			end
 		end
-		lineDecor(f, { { -700, -5300 }, { -520, -5450 }, { -260, -5540 }, { -60, -5580 } }, 80, "SoulBrazier", Color3.fromRGB(176, 90, 255), 1.3)
-		lineDecor(f, { { 300, -8350 }, { 380, -8700 }, { 220, -9000 }, { 60, -9140 } }, 80, "SoulBrazier", Color3.fromRGB(176, 90, 255), 1.3)
+		lineDecor(f, { { -700, -5300 }, { -520, -5450 }, { -260, -5540 }, { -60, -5580 } }, 190, "SoulBrazier", Color3.fromRGB(176, 90, 255), 1.3)
+		lineDecor(f, { { 300, -8350 }, { 380, -8700 }, { 220, -9000 }, { 60, -9140 } }, 190, "SoulBrazier", Color3.fromRGB(176, 90, 255), 1.3)
 	end
 end
 

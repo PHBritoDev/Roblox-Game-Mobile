@@ -326,67 +326,42 @@ function M.build(region, parentFolder, setStage)
 		local _, rd = Kit.nearest(rivers, x, z)
 		return rd < 32 + (margin or 0)
 	end
-	local CELL = 44
-	local batch = 0
+	-- v44: composicao curada (antes: grade de centenas de pecas). Agulhas, cemiterio e campo de ossos
+	-- contam a historia do lugar; o resto do abismo fica limpo para leitura das trilhas.
 	local placed = 0
-	for gx = -region.half + CELL, region.half - CELL, CELL do
-		for gz = -region.half + CELL, region.half - CELL, CELL do
-			local x = gx + rng:NextNumber(-CELL * 0.42, CELL * 0.42)
-			local z = gz + rng:NextNumber(-CELL * 0.42, CELL * 0.42)
-			local roll = rng:NextNumber()
-			local e = math.max(math.abs(x), math.abs(z))
-			local key, scale, tilt = nil, 1, 0
-			if e > 1700 then
-				if roll < 0.06 then
-					key, scale = "HellSpire", rng:NextNumber(2.4, 4.2)
-				end
-			elseif dist(x, z, NEEDLES) < 520 then
-				if roll < 0.3 then
-					key, scale, tilt = "HellSpire", rng:NextNumber(0.6, 1.6), 0.15
-				elseif roll < 0.4 then
-					key, scale, tilt = "ObsidianMonolith", rng:NextNumber(1, 2.2), 0.2
-				end
-			elseif dist(x, z, GRAVES) < 400 then
-				if roll < 0.38 then
-					key, scale, tilt = "SwordDebris", rng:NextNumber(1, 2), 0.7
-				elseif roll < 0.48 then
-					key, scale = "SkullPile", rng:NextNumber(1, 2)
-				elseif roll < 0.53 then
-					key, scale = "RunePillar", rng:NextNumber(0.8, 1.3)
-				end
-			elseif dist(x, z, BONEFIELD) < 480 then
-				if roll < 0.32 then
-					key, scale, tilt = "SkullPile", rng:NextNumber(0.9, 2.4), 0.8
-				elseif roll < 0.36 then
-					key, scale = "DemonSkull", rng:NextNumber(0.25, 0.5)
-				elseif roll < 0.42 then
-					key, scale = "CharredTree", rng:NextNumber(0.7, 1.2)
-				end
-			else
-				if roll < 0.07 then
-					key, scale = "CharredTree", rng:NextNumber(0.7, 1.4)
-				elseif roll < 0.12 then
-					key, scale, tilt = "SkullPile", rng:NextNumber(0.8, 1.8), 0.8
-				elseif roll < 0.15 then
-					key, scale, tilt = "HellSpire", rng:NextNumber(0.5, 1.2), 0.1
-				elseif roll < 0.17 then
-					key, scale, tilt = "SwordDebris", rng:NextNumber(0.9, 1.5), 0.7
-				elseif roll < 0.185 then
-					key, scale = "ObsidianMonolith", rng:NextNumber(0.8, 1.6)
-				end
-			end
-			if key and not blocked(x, z, if scale > 2 then 24 else 0) then
-				if Kit.place(key, x + O.X, z + O.Z, { scale = scale, yaw = rng:NextNumber(0, 6.28), tilt = tilt }, props) then
-					placed += 1
-				end
-				batch += 1
-				if batch >= 60 then
-					batch = 0
-					task.wait()
-				end
+	local function ok(x, z)
+		return not blocked(x, z, 8)
+	end
+	local function add(n)
+		placed += n
+		task.wait()
+	end
+	-- Agulhas do Abismo: uma floresta de pinaculos de tamanho decrescente
+	add(Kit.cluster("HellSpire", NEEDLES.X, NEEDLES.Y, 7, 170, { off = O, scaleMax = 1.9, scaleMin = 0.8, tilt = 0.12 }, props, ok))
+	add(Kit.cluster("ObsidianMonolith", NEEDLES.X + 40, NEEDLES.Y + 60, 3, 230, { off = O, hero = false, scaleMax = 1.8, scaleMin = 1.1, tilt = 0.2 }, props, ok))
+	-- Cemiterio das Espadas: tumulos em fileiras, todos voltados para a citadela
+	local gy0 = math.rad(180)
+	for row = 0, 3 do
+		for col = -3, 3 do
+			local x = GRAVES.X + col * 26 + (row % 2) * 9
+			local z = GRAVES.Y - 60 + row * 30
+			if ok(x, z) and Kit.place("SwordDebris", x + O.X, z + O.Z, { scale = 1.5 + ((col + row) % 3) * 0.2, yaw = gy0 + (col * 0.07), tilt = 0.6 }, props) then
+				placed += 1
 			end
 		end
 	end
+	for side = -1, 1, 2 do
+		if Kit.place("RunePillar", GRAVES.X + side * 110 + O.X, GRAVES.Y + 70 + O.Z, { scale = 1.3, yaw = 0 }, props) then
+			placed += 1
+		end
+	end
+	add(Kit.cluster("SkullPile", GRAVES.X, GRAVES.Y + 120, 3, 40, { off = O, hero = false, scaleMax = 1.8, scaleMin = 1.1, tilt = 0.8 }, props, ok))
+	-- Campo de Ossos: cranio colossal meio enterrado, pilhas de ossos e arvores mortas em volta
+	if ok(BONEFIELD.X - 160, BONEFIELD.Y) and Kit.place("DemonSkull", BONEFIELD.X - 160 + O.X, BONEFIELD.Y + O.Z, { scale = 0.75, yaw = math.rad(35), sink = 0.35, tilt = 0.5 }, props) then
+		placed += 1
+	end
+	add(Kit.cluster("SkullPile", BONEFIELD.X - 160, BONEFIELD.Y, 6, 110, { off = O, hero = false, scaleMax = 2.2, scaleMin = 1, tilt = 0.8 }, props, ok))
+	add(Kit.cluster("CharredTree", BONEFIELD.X + 170, BONEFIELD.Y - 40, 4, 80, { off = O, scaleMax = 1.4, scaleMin = 0.8 }, props, ok))
 	root:SetAttribute("PropCount", placed)
 
 	setStage("Inferno:Dominios")

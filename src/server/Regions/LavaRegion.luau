@@ -375,7 +375,11 @@ function M.build(region, parentFolder, setStage)
 
 		-- variacao de material base
 		local crackN = Kit.fbm(x / 70, z / 70, 2, 51)
-		if crackN > 0.22 and dV > V_RIM then
+		-- fissuras em veios ramificados (nada de manchas repetidas espalhadas pelo chao)
+		local wx3, wz3 = x + 90 * Kit.fbm(x / 300, z / 300, 2, 57), z + 90 * Kit.fbm(x / 300 + 9, z / 300, 2, 58)
+		local vein = math.max(Kit.ridge(wx3 / 260, wz3 / 260, 51), Kit.ridge(wx3 / 120 + 3, wz3 / 120, 52) - 0.02)
+		local veinOn = vein > 0.975 and Kit.fbm(x / 520, z / 520, 2, 59) > -0.15
+		if veinOn and dV > V_RIM then
 			mat = MAT.crack
 		elseif Kit.fbm(x / 160, z / 160, 2, 61) > 0.3 then
 			mat = MAT.scree
@@ -626,102 +630,56 @@ function M.build(region, parentFolder, setStage)
 		return false
 	end
 
-	local CELL = 46
+	-- v44: composicao curada (antes: centenas de pecas em grade pelo mapa todo). Cada grupo existe
+	-- por um motivo do lugar: bosque calcinado, campo de obsidiana, sulfatara na fenda, colunas de
+	-- basalto nas margens dos rios. Fora desses lugares o terreno respira.
 	local placed = 0
-	local batch = 0
-	for gx = -region.half + CELL, region.half - CELL, CELL do
-		for gz = -region.half + CELL, region.half - CELL, CELL do
-			local x = gx + rng:NextNumber(-CELL * 0.42, CELL * 0.42)
-			local z = gz + rng:NextNumber(-CELL * 0.42, CELL * 0.42)
-			local roll = rng:NextNumber()
-			local yaw = rng:NextNumber(0, math.pi * 2)
-			local e = math.max(math.abs(x), math.abs(z))
-			local dV = dist(x, z, VOLC)
-			local key, scale, tilt = nil, 1, 0
-			if e > 1900 then
-				if roll < 0.05 then
-					key, scale = "ObsidianMonolith", rng:NextNumber(3.2, 5.5)
-				end
-			elseif dist(x, z, FOREST) < 430 then
-				if roll < 0.5 then
-					key, scale = "CharredTree", rng:NextNumber(0.8, 1.55)
-				elseif roll < 0.56 then
-					key, scale, tilt = "BasaltColumns", rng:NextNumber(0.7, 1.4), 0.5
-				end
-			elseif dist(x, z, OBSIDIAN) < 340 then
-				if roll < 0.24 then
-					key, scale, tilt = "ObsidianMonolith", rng:NextNumber(0.9, 2.2), 0.15
-				elseif roll < 0.34 then
-					key, scale = "ObsidianCluster", rng:NextNumber(0.6, 1.3)
-				end
-			elseif dist(x, z, SULFUR) < 240 then
-				if roll < 0.32 then
-					key, scale, tilt = "Fumarole", rng:NextNumber(1.2, 2.6), 0.6
-				elseif roll < 0.38 then
-					key, scale = "BasaltColumns", rng:NextNumber(0.6, 1.1)
-				end
-			elseif dist(x, z, CANYON) < 560 then
-				if roll < 0.12 then
-					key, scale, tilt = "BasaltColumns", rng:NextNumber(0.9, 1.9), 0.4
-				elseif roll < 0.17 then
-					key, scale = "CharredTree", rng:NextNumber(0.7, 1.2)
-				end
-			elseif dV < V_R - 40 then
-				if roll < 0.05 then
-					key, scale, tilt = "ObsidianCluster", rng:NextNumber(0.6, 1.4), 0.6
-				elseif roll < 0.11 then
-					key, scale, tilt = "BasaltColumns", rng:NextNumber(0.8, 1.6), 0.7
-				elseif roll < 0.14 then
-					key, scale, tilt = "ObsidianMonolith", rng:NextNumber(1, 1.8), 0.3
-				end
-			else
-				if roll < 0.08 then
-					key, scale = "CharredTree", rng:NextNumber(0.7, 1.35)
-				elseif roll < 0.14 then
-					key, scale, tilt = "BasaltColumns", rng:NextNumber(0.6, 1.3), 0.5
-				elseif roll < 0.165 then
-					key, scale, tilt = "ObsidianMonolith", rng:NextNumber(0.8, 1.6), 0.2
-				elseif roll < 0.18 then
-					key, scale = "RunePillar", rng:NextNumber(0.8, 1.2)
-				elseif roll < 0.2 then
-					key, scale, tilt = "Fumarole", rng:NextNumber(1, 2), 0.6
-				elseif roll < 0.215 then
-					key, scale = "ObsidianCluster", rng:NextNumber(0.5, 0.9)
-				end
-			end
-			if key and not blocked(x, z, if scale > 2 then 30 else 0) then
-				local mp = Kit.place(key, x + O.X, z + O.Z, { scale = scale, yaw = yaw, tilt = tilt }, props)
-				if mp then
-					placed += 1
-					if key == "Fumarole" and rng:NextNumber() < 0.35 then
-						M.heatVent(mp)
-					end
-				end
-				batch += 1
-				if batch >= 60 then
-					batch = 0
-					task.wait()
-				end
-			end
+	local function ok(x, z)
+		return not blocked(x, z, 8)
+	end
+	local function add(n)
+		placed += n
+		task.wait()
+	end
+	-- Floresta Calcinada: tres bosques com clareiras entre eles
+	for _, g in ipairs({ { -990, 560, 6, 95 }, { -760, 780, 5, 80 }, { -1060, 840, 4, 70 } }) do
+		add(Kit.cluster("CharredTree", g[1], g[2], g[3], g[4], { off = O, scaleMax = 1.6, scaleMin = 0.85 }, props, ok))
+	end
+	add(Kit.cluster("BasaltColumns", -880, 660, 2, 40, { off = O, scaleMax = 1.2, scaleMin = 0.8, tilt = 0.5 }, props, ok))
+	-- Campo de Obsidiana (a oeste da estrada): cristal central e coroa de monolitos voltados para fora
+	add(Kit.cluster("ObsidianCluster", -230, 430, 1, 0, { off = O, scaleMax = 1.7 }, props, ok))
+	add(Kit.cluster("ObsidianMonolith", -230, 430, 7, 120, { off = O, hero = false, faceOut = true, scaleMax = 2.1, scaleMin = 1.1, tilt = 0.15 }, props, ok))
+	-- Sulfatara: fumarolas ao longo da fenda (o vapor sai de onde a terra rachou)
+	local sulf
+	for _, r in ipairs(RIVERS) do
+		if r.name == "Fenda da Sulfatara" then
+			sulf = r.pts
+		end
+	end
+	if sulf then
+		add(Kit.alongPath("Fumarole", sulf, 70, 18, { off = O, scaleMin = 1.3, scaleMax = 2.4, tilt = 0.6 }, props, ok))
+	end
+	-- Colunas de basalto nas margens dos grandes rios (lava resfriada)
+	for _, r in ipairs(RIVERS) do
+		if r.name == "Rio de Magma do Canion" then
+			add(Kit.alongPath("BasaltColumns", { r.pts[3], r.pts[4], r.pts[5], r.pts[6] }, 170, r.hw + r.bank + 10, { off = O, scaleMin = 1.1, scaleMax = 1.9, tilt = 0.4 }, props, ok))
+		elseif r.name == "Rio de Magma do Poente" then
+			add(Kit.alongPath("BasaltColumns", r.pts, 190, r.hw + r.bank + 10, { off = O, scaleMin = 1, scaleMax = 1.6, tilt = 0.4 }, props, ok))
+		end
+	end
+	for _, mp in ipairs(props:GetChildren()) do
+		if mp.Name == "Fumarole" and rng:NextNumber() < 0.5 then
+			M.heatVent(mp)
 		end
 	end
 
-	-- Flores de brasa: vida rasteira nas planicies proximas (sem colisao)
+	-- Flores de brasa: poucos canteiros onde ha vida (beira da estrada, clareiras do bosque)
 	local flowers = Kit.folder(root, "FloresDeBrasa")
 	local fcount = 0
-	for i = 1, 900 do
-		local x = rng:NextNumber(-1100, 1100)
-		local z = rng:NextNumber(500, 1700)
-		local n = Kit.fbm(x / 160, z / 160, 2, 91)
-		if n > 0.05 and not blocked(x, z, -12) then
-			local mp = Kit.place("EmberFlowers", x + O.X, z + O.Z, { scale = rng:NextNumber(0.9, 2.1), yaw = rng:NextNumber(0, 6.28), tilt = 0.8 }, flowers)
-			if mp then
-				fcount += 1
-			end
-		end
-		if i % 120 == 0 then
-			task.wait()
-		end
+	for _, p in ipairs({ { 50, 1420 }, { -40, 1180 }, { 60, 880 }, { -900, 700 }, { -840, 520 }, { -150, 470 }, { 470, 1060 } }) do
+		fcount += Kit.cluster("EmberFlowers", p[1], p[2], 7, 24, { off = O, hero = false, scaleMax = 2, scaleMin = 1, tilt = 0.8 }, flowers, function(x, z)
+			return not blocked(x, z, -12)
+		end)
 	end
 	root:SetAttribute("PropCount", placed)
 	root:SetAttribute("FlowerCount", fcount)

@@ -7,6 +7,7 @@ local GroveHorizonData = require(script:WaitForChild("GroveHorizonData"))
 local PropsData = require(script:WaitForChild("PropsData"))
 local RpgData = require(script:WaitForChild("RpgData"))
 local V40AssetsData = require(script:WaitForChild("V40AssetsData"))
+local CraneData = require(script:WaitForChild("CraneData"))
 -- Peles V40: um ModuleScript por personagem (SkinsV40_<Rig>), cada um abaixo do limite de 200k caracteres
 local SkinsV40Data = {}
 for _, child in ipairs(script:GetChildren()) do
@@ -20,7 +21,7 @@ end
 local Textures = require(script:WaitForChild("Textures"))
 
 local MESH_CATALOG = {}
-for _, group in ipairs({ HeroData, ArchingWeepingData, GroveHorizonData, PropsData, RpgData, V40AssetsData, SkinsV40Data }) do
+for _, group in ipairs({ HeroData, ArchingWeepingData, GroveHorizonData, PropsData, RpgData, V40AssetsData, CraneData, SkinsV40Data }) do
 	for name, spec in pairs(group) do
 		MESH_CATALOG[name] = spec
 	end
@@ -108,8 +109,8 @@ function SakuraMeshes.buildTrunkProfile(points, minY, sy)
 	return profile
 end
 
-function SakuraMeshes.createTemplate(name, material, doubleSided, textureKind)
-	local cacheKey = name .. "|" .. tostring(material) .. "|" .. tostring(doubleSided == true) .. "|" .. tostring(textureKind or "none")
+function SakuraMeshes.createTemplate(name, material, doubleSided, textureKind, solid)
+	local cacheKey = name .. "|" .. tostring(material) .. "|" .. tostring(doubleSided == true) .. "|" .. tostring(textureKind or "none") .. "|" .. tostring(solid == true)
 	if templateCache[cacheKey] then
 		return templateCache[cacheKey]
 	end
@@ -214,6 +215,9 @@ function SakuraMeshes.createTemplate(name, material, doubleSided, textureKind)
 	end
 
 	local okPart, meshPart = pcall(function()
+		if solid then
+			return AssetService:CreateMeshPartAsync(Content.fromObject(meshObj), { CollisionFidelity = Enum.CollisionFidelity.PreciseConvexDecomposition })
+		end
 		return AssetService:CreateMeshPartAsync(Content.fromObject(meshObj))
 	end)
 	if not okPart or not meshPart then
@@ -222,7 +226,7 @@ function SakuraMeshes.createTemplate(name, material, doubleSided, textureKind)
 	end
 	meshPart.Name = name
 	meshPart.Anchored = true
-	meshPart.CanCollide = false
+	meshPart.CanCollide = solid == true
 	meshPart.CanTouch = false
 	meshPart.CanQuery = false
 	meshPart.DoubleSided = doubleSided == true

@@ -37,6 +37,54 @@ public static class TexGen {
     }
     bmp.Save(path,ImageFormat.Png); bmp.Dispose();
   }
+  // v44: cortina de aurora com cor embutida (mode 0 = verde->turquesa->violeta, 1 = rosa->magenta->violeta).
+  // U = ao longo da cortina (repete sem emenda), V = altura (0 topo, 1 base). Base nitida e brilhante,
+  // raios verticais finos de comprimentos variados que se dissolvem para cima, veu difuso por tras.
+  static double Ramp(double q,double[] stops,int ch,int[,] cols){ int n=stops.Length; if(q<=stops[0]) return cols[0,ch]; for(int i=1;i<n;i++){ if(q<=stops[i]){ double t=(q-stops[i-1])/(stops[i]-stops[i-1]); t=Sm(t); return cols[i-1,ch]+(cols[i,ch]-cols[i-1,ch])*t; } } return cols[n-1,ch]; }
+  public static void AuroraCurtain(string path,int w,int h,int seed,int mode,bool glowOnly){
+    var bmp=new Bitmap(w,h,PixelFormat.Format32bppArgb);
+    double[] st={0,0.06,0.3,0.6,1};
+    int[,] c0={{215,255,235},{70,255,150},{40,215,190},{95,95,255},{185,70,235}};
+    int[,] c1={{255,200,245},{250,90,215},{200,70,240},{120,70,255},{60,50,190}};
+    int[,] cc=mode==0?c0:c1;
+    int W1=24, W2=96, W3=220;
+    for(int px=0;px<w;px++){
+      double u=(double)px/w;
+      double edgeV=0.88+0.035*(Fbm(u*W1/4.0,1.7,seed+5,2,W1/4)-0.5)*2;
+      double r1=Math.Pow(Fbm(u*W2,0.3,seed,2,W2),2.2)*1.7;
+      double r2=Math.Pow(Fbm(u*W3,4.3,seed+9,1,W3),3.0)*1.4;
+      double big=0.45+0.55*Fbm(u*W1,8.2,seed+2,2,W1);
+      double len=0.25+0.75*Fbm(u*W2*0.5,2.2,seed+13,2,W2/2);
+      for(int py=0;py<h;py++){
+        double v=(double)py/h;
+        double q=Math.Max(0,(edgeV-v)/edgeV);
+        double a;
+        if(v>edgeV){ double d=(v-edgeV)/0.035; a=Math.Exp(-d*d)*0.9*big; q=0; }
+        else{
+          double veil=(0.18*Math.Exp(-q/0.35)+0.34*Math.Exp(-Math.Pow((q-0.55)/0.3,2))*Fbm(u*W1*0.5+q*1.5,5.5,seed+21,2,W1/2))*big;
+          double edge=Math.Exp(-Math.Pow(q/0.035,2))*0.85*big;
+          double rays=glowOnly?0:(r1*0.75+r2*0.6)*big*Math.Exp(-q/(0.16+0.5*len))*(1-Sm(Math.Min(1,q/(len*0.95+0.05))));
+          a=glowOnly?(0.55*Math.Exp(-q/0.5)*big+edge*0.5):(veil+edge+rays);
+        }
+        a=Math.Max(0,Math.Min(1,a));
+        bmp.SetPixel(px,py,Color.FromArgb(B(a),(int)Ramp(q,st,0,cc),(int)Ramp(q,st,1,cc),(int)Ramp(q,st,2,cc)));
+      }
+    }
+    bmp.Save(path,ImageFormat.Png); bmp.Dispose();
+  }
+  // v44: tufo de nuvem macio (particula da bruma do mar de nuvens)
+  public static void CloudPuff(string path,int n,int seed){
+    var bmp=new Bitmap(n,n,PixelFormat.Format32bppArgb);
+    for(int py=0;py<n;py++) for(int px=0;px<n;px++){
+      double x=(px+0.5)/n*2-1, y=(py+0.5)/n*2-1; double r=Math.Sqrt(x*x+y*y*1.25);
+      double f=Fbm(x*2.6+7,y*2.6+3,seed,5,0);
+      double edge=1-Sm(Math.Max(0,Math.Min(1,(r-0.25)/(0.75-0.25*f))));
+      double a=Math.Max(0,Math.Min(1,edge*(0.55+0.7*f)-0.08));
+      double lum=0.86+0.14*(1-y)*0.5+0.06*f;
+      bmp.SetPixel(px,py,Color.FromArgb(B(a),B(lum),B(lum),B(Math.Min(1,lum*1.02))));
+    }
+    bmp.Save(path,ImageFormat.Png); bmp.Dispose();
+  }
   // Disco de nuvens em espiral (vortice), olho escuro no centro, borda difusa.
   public static void Vortex(string path,int n,int seed,double twist,double arms){
     var bmp=new Bitmap(n,n,PixelFormat.Format32bppArgb);
@@ -58,6 +106,22 @@ public static class TexGen {
     bmp.Save(path,ImageFormat.Png); bmp.Dispose();
   }
   // Camada de nuvens repetivel (wrap nas bordas): algodao macio com sombreado por baixo
+  public static void CloudTop(string path,int n,int seed){
+    var bmp=new Bitmap(n,n,PixelFormat.Format32bppArgb);
+    int W=4; double e=0.05;
+    for(int py=0;py<n;py++) for(int px=0;px<n;px++){
+      double u=(double)px/n*W, v=(double)py/n*W;
+      double f=Fbm(u,v,seed,4,W); double b=1-Math.Abs(2*Fbm(u*2,v*2,seed+7,3,W*2)-1);
+      double hgt=f*0.75+b*0.25;
+      double hx=Fbm(u+e,v,seed,4,W)*0.75+(1-Math.Abs(2*Fbm((u+e)*2,v*2,seed+7,3,W*2)-1))*0.25;
+      double hy=Fbm(u,v+e,seed,4,W)*0.75+(1-Math.Abs(2*Fbm(u*2,(v+e)*2,seed+7,3,W*2)-1))*0.25;
+      double sl=((hgt-hx)+(hgt-hy))*5;
+      double lit=Math.Max(0,Math.Min(1,0.62+sl+(hgt-0.5)*1.4)); lit=lit*lit*(3-2*lit);
+      double r=196+(255-196)*lit, g=176+(246-176)*lit, bl=222+(252-222)*lit;
+      bmp.SetPixel(px,py,Color.FromArgb(255,(int)r,(int)g,(int)bl));
+    }
+    bmp.Save(path,ImageFormat.Png); bmp.Dispose();
+  }
   public static void CloudSea(string path,int n,int seed){
     var bmp=new Bitmap(n,n,PixelFormat.Format32bppArgb);
     int W=8;
@@ -80,3 +144,10 @@ public static class TexGen {
 [TexGen]::Vortex((Join-Path $outDir "vortex_a.png"), 512, 3, 3.2, 3)
 [TexGen]::Vortex((Join-Path $outDir "vortex_b.png"), 512, 9, 2.4, 2)
 "ok"
+if ($env:TEX_AURORA2) {
+  [TexGen]::AuroraCurtain((Join-Path $outDir "aurora_green.png"), 1024, 512, 41, 0, $false)
+  [TexGen]::AuroraCurtain((Join-Path $outDir "aurora_magenta.png"), 1024, 512, 57, 1, $false)
+  [TexGen]::AuroraCurtain((Join-Path $outDir "aurora_glow.png"), 512, 256, 63, 0, $true)
+}
+if ($env:TEX_PUFF) { [TexGen]::CloudPuff((Join-Path $outDir "cloud_puff.png"), 256, 77) }
+if ($env:TEX_CLOUDTOP) { [TexGen]::CloudTop((Join-Path $outDir "cloud_top.png"), 512, 91) }

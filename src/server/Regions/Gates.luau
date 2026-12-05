@@ -151,10 +151,10 @@ function STYLE.Inferno(g, cf, W, H)
 	end
 	for s = -1, 1, 2 do
 		-- olhos: nucleo vermelho com halo (o cliente pulsa esses olhos)
-		local eyeCF = if skull then skull.CFrame * CFrame.new(s * skull.Size.X * 0.17, skull.Size.Y * 0.06, -skull.Size.Z * 0.36) else cf * CFrame.new(s * 15, H + 44, 17)
-		local eye = Kit.part(g, "OlhoVermelho", Vector3.new(8, 8, 8), eyeCF, RED, Enum.Material.Neon, { Shape = Enum.PartType.Ball, CanCollide = false, CastShadow = false })
+		local eyeCF = if skull then skull.CFrame * CFrame.new(s * skull.Size.X * 0.122, -skull.Size.Y * 0.068, -skull.Size.Z * 0.285) else cf * CFrame.new(s * 15, H + 44, 17)
+		local eye = Kit.part(g, "OlhoVermelho", Vector3.one * (if skull then skull.Size.X * 0.095 else 6), eyeCF, RED, Enum.Material.Neon, { Shape = Enum.PartType.Ball, CanCollide = false, CastShadow = false })
 		eye:SetAttribute("Pulse", true)
-		Kit.glowBillboard(eye, Vector3.zero, 30, Color3.fromRGB(255, 40, 30), 0.35, 4000)
+		Kit.glowBillboard(eye, Vector3.zero, 12, Color3.fromRGB(255, 40, 30), 0.45, 4000)
 		Kit.pointLight(eye, RED, 40, 2.5, false)
 	end
 	-- dentes superiores fixos

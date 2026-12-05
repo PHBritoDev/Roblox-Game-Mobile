@@ -47,7 +47,7 @@ local ISLANDS = {
 -- pontes (indices das ilhas)
 local BRIDGES = { { 1, 2 }, { 1, 3 }, { 1, 4 }, { 2, 5 }, { 3, 6 }, { 4, 7 }, { 4, 8 }, { 5, 7 }, { 6, 8 }, { 7, 9 }, { 8, 9 }, { 9, 10 }, { 9, 11 }, { 9, 12 }, { 1, 13 }, { 4, 14 }, { 5, 15 }, { 6, 16 } }
 
-local SEA_Y = -720
+local SEA_Y = -1000
 local function dist(ax, az, bx, bz)
 	return math.sqrt((ax - bx) ^ 2 + (az - bz) ^ 2)
 end
@@ -99,55 +99,81 @@ function M.build(region, parentFolder, setStage)
 	terrain:SetMaterialColor(MAT.crystal, Color3.fromRGB(176, 190, 255))
 	terrain:SetMaterialColor(MAT.under, Color3.fromRGB(150, 136, 168))
 
-	-- 1) mar de nuvens (macio, ondulado, cor de algodao rosado)
+	-- 1) mar de nuvens (v44: bem mais abaixo das ilhas, com volume de cumulos: ondas largas,
+	-- torres de nuvem esparsas e cristas suaves, nada de lamina lisa)
 	setStage("Ceu:Nuvens")
 	Kit.writeTerrain(O.X - region.half, O.Z - region.half, O.X + region.half, O.Z + region.half, O.Y + SEA_Y - 24, function(wx, wz)
 		local x, z = wx - O.X, wz - O.Z
-		-- v43: mar profundo em camadas: ondas largas e lentas + cristas suaves (nada de bolas repetidas)
-		local wx2, wz2 = x + 220 * Kit.fbm(x / 900, z / 900, 2, 521), z + 220 * Kit.fbm(x / 900 + 5, z / 900, 2, 523)
-		local swell = (Kit.fbm(wx2 / 700, wz2 / 700, 3, 501) + 0.25) * 150
-		local crest = Kit.ridge(wx2 / 260, wz2 / 260, 531) ^ 3 * 55
-		local fine = math.max(0, Kit.fbm(x / 110, z / 110, 2, 511)) * 18
-		local puff = math.max(0, swell + crest + fine)
+		local wx2, wz2 = x + 260 * Kit.fbm(x / 900, z / 900, 2, 521), z + 260 * Kit.fbm(x / 900 + 5, z / 900, 2, 523)
+		local swell = (Kit.fbm(wx2 / 760, wz2 / 760, 3, 501) + 0.25) * 140
+		local tower = math.max(0, Kit.fbm(wx2 / 340, wz2 / 340, 3, 541) - 0.12) ^ 1.5 * 520
+		local crest = Kit.ridge(wx2 / 230, wz2 / 230, 531) ^ 3 * 45
+		local fine = math.max(0, Kit.fbm(x / 90, z / 90, 2, 511)) * 26
+		local puff = math.max(0, swell + math.min(tower, 300) + crest + fine)
 		return O.Y + SEA_Y + puff, MAT.cloud
 	end, 256)
 
-	-- 1b) v43: camadas de nuvens em movimento lento acima do mar (parallax e profundidade)
+	-- 1a) mar de nuvens distante: piso macio ate o horizonte (sem borda visivel quando se olha
+	-- de cima das ilhas); a atmosfera dissolve o resto
 	do
-		local clouds = Kit.folder(root, "CamadasDeNuvens")
-		local CLOUD_TEX = "rbxassetid://96115217608267"
-		local LAYERS = {
-			{ y = SEA_Y + 165, tile = 900, speed = 1.2, drift = 0.5, color = Color3.fromRGB(255, 222, 238), tr = 0.2 },
-			{ y = SEA_Y + 250, tile = 1300, speed = 2, drift = -0.8, color = Color3.fromRGB(246, 238, 255), tr = 0.38 },
-			{ y = SEA_Y + 340, tile = 1750, speed = 3, drift = 1.1, color = Color3.fromRGB(255, 255, 255), tr = 0.6 },
-		}
-		local SIZE = 2048
-		local n = math.ceil(region.half * 2 / SIZE)
-		for li, L in ipairs(LAYERS) do
-			for ix = 0, n - 1 do
-				for iz = 0, n - 1 do
-					local cx = O.X - region.half + (ix + 0.5) * SIZE
-					local cz = O.Z - region.half + (iz + 0.5) * SIZE
-					local p = Kit.part(clouds, "Nuvens" .. li, Vector3.new(SIZE, 1, SIZE), CFrame.new(cx, O.Y + L.y, cz), Color3.new(1, 1, 1), Enum.Material.SmoothPlastic, { Transparency = 1, CanCollide = false, CanQuery = false, CastShadow = false })
-					p:SetAttribute("LavaFlow", L.speed)
-					p:SetAttribute("CloudLayer", li)
-					for _, face in ipairs({ Enum.NormalId.Top, Enum.NormalId.Bottom }) do
-						local t = Instance.new("Texture")
-						t.Name = "CrostaLava"
-						t.Texture = CLOUD_TEX
-						t.Face = face
-						t.StudsPerTileU = L.tile
-						t.StudsPerTileV = L.tile
-						t.OffsetStudsU = (ix * SIZE) % L.tile
-						t.OffsetStudsV = (iz * SIZE) % L.tile
-						t.Color3 = L.color
-						t.Transparency = if face == Enum.NormalId.Top then L.tr else math.min(0.9, L.tr + 0.3)
-						t:SetAttribute("Drift", L.drift)
-						t:SetAttribute("BaseTransparency", t.Transparency)
-						t.Parent = p
-					end
-					game:GetService("CollectionService"):AddTag(p, "FlowTex")
+		local far = Instance.new("Model")
+		far.Name = "MarDeNuvensDistante"
+		far.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+		local T = 2048
+		local NEAR, HORIZON = Color3.fromRGB(240, 228, 246), Color3.fromRGB(204, 146, 214)
+		for gx = -9, 8 do
+			for gz = -9, 8 do
+				if not (gx >= -1 and gx <= 0 and gz >= -1 and gz <= 0) then
+					local col = NEAR:Lerp(HORIZON, 0.3)
+					local p = Kit.part(far, "NuvemDistante", Vector3.new(T, 8, T), CFrame.new(O.X + (gx + 0.5) * T, O.Y + SEA_Y + 20, O.Z + (gz + 0.5) * T), col, Enum.Material.SmoothPlastic, { CanCollide = false, CanQuery = false, CastShadow = false })
+					local tx = Instance.new("Texture")
+					tx.Face = Enum.NormalId.Top
+					tx.Texture = "rbxassetid://121357653672826"
+					tx.StudsPerTileU = 1700
+					tx.StudsPerTileV = 1700
+					tx.Color3 = col
+					tx.Parent = p
 				end
+			end
+		end
+		far.Parent = root
+	end
+
+	-- 1b) v44: bruma viva sobre o mar de nuvens (tufos macios lentos que borram o contorno das
+	-- nuvens e dao profundidade quando se olha para baixo das ilhas). Sem camadas planas.
+	do
+		local mist = Kit.folder(root, "BrumaDoMar")
+		local PUFF = "rbxassetid://84412215909414"
+		local STEP = 880
+		local rng = Random.new(8181)
+		for x = -region.half + STEP * 0.5, region.half, STEP do
+			for z = -region.half + STEP * 0.5, region.half, STEP do
+				local px, pz = x + rng:NextNumber(-200, 200), z + rng:NextNumber(-200, 200)
+				local p = Kit.part(mist, "Bruma", Vector3.new(STEP, 30, STEP), CFrame.new(px + O.X, O.Y + SEA_Y + 170 + rng:NextNumber(-30, 40), pz + O.Z), Color3.new(1, 1, 1), Enum.Material.SmoothPlastic, { Transparency = 1, CanCollide = false, CanQuery = false, CastShadow = false })
+				local att = Instance.new("Attachment")
+				att.Parent = p
+				local e = Instance.new("ParticleEmitter")
+				e.Name = "TufosDeBruma"
+				e.Texture = PUFF
+				e.Shape = Enum.ParticleEmitterShape.Box
+				e.Color = ColorSequence.new(Color3.fromRGB(255, 236, 246), Color3.fromRGB(236, 226, 255))
+				e.LightInfluence = 0.85
+				e.LightEmission = 0.05
+				e.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 230), NumberSequenceKeypoint.new(1, 380) })
+				e.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.25, 0.62), NumberSequenceKeypoint.new(0.75, 0.66), NumberSequenceKeypoint.new(1, 1) })
+				e.Lifetime = NumberRange.new(45, 65)
+				e.Rate = 0.16
+				e:SetAttribute("BaseRate", 0.16)
+				e.Speed = NumberRange.new(2, 5)
+				e.SpreadAngle = Vector2.new(180, 8)
+				e.Rotation = NumberRange.new(0, 360)
+				e.RotSpeed = NumberRange.new(-2, 2)
+				e.Orientation = Enum.ParticleOrientation.FacingCamera
+				e.ZOffset = -2
+				e.Parent = p
+				task.defer(function()
+					e:Emit(5)
+				end)
 			end
 		end
 	end
@@ -231,39 +257,44 @@ function M.build(region, parentFolder, setStage)
 	-- 4) vegetacao e ruinas por ilha
 	setStage("Ceu:Jardins")
 	local props = Kit.folder(root, "Props")
-	local rng = Random.new(77007)
+	-- v44: jardins compostos por ilha (antes: ~1 peca a cada 900 studs2, centenas repetidas).
+	-- Cada ilha ganha 1-2 bosques de glicinias na borda, canteiros perto deles e um detalhe proprio
+	-- (cristais no santuario, ruinas nas ilhas de marmore). O centro das ilhas fica livre.
 	local placed = 0
-	for _, isl in ipairs(ISLANDS) do
-		local area = math.pi * isl[4] ^ 2
-		local n = math.floor(area / 900)
+	for idx, isl in ipairs(ISLANDS) do
 		local kind = isl[6]
-		for i = 1, n do
-			local a = rng:NextNumber(0, math.pi * 2)
-			local r = math.sqrt(rng:NextNumber()) * isl[4] * 0.86
-			local x, z = isl[1] + math.cos(a) * r, isl[2] + math.sin(a) * r
-			local reservedR = if kind == "boss" then 230 elseif kind == "mini" or kind == "mini2" then 130 elseif kind == "spawn" then 100 else 34
-			if r > reservedR then
-				local roll = rng:NextNumber()
-				local key, scale, tilt = nil, 1, 0
-				if roll < 0.22 then
-					key, scale = "LilacTree", rng:NextNumber(0.8, 1.6)
-				elseif roll < 0.6 then
-					key, scale, tilt = "FlowerBush", rng:NextNumber(0.9, 2.2), 0.8
-				elseif roll < 0.68 then
-					key, scale, tilt = "SkyCrystal", rng:NextNumber(0.6, 1.6), 0.4
-				elseif roll < 0.72 then
-					key, scale = "MarbleArch", rng:NextNumber(0.7, 1.1)
-				end
-				if kind == "crystal" and roll > 0.4 and roll < 0.75 then
-					key, scale, tilt = "SkyCrystal", rng:NextNumber(1, 2.8), 0.3
-				end
-				if key and Kit.place(key, x + O.X, z + O.Z, { scale = scale, yaw = rng:NextNumber(0, 6.28), tilt = tilt, rayFrom = isl[3] + O.Y + 80 }, props) then
-					placed += 1
-				end
+		local R = isl[4]
+		local reservedR = if kind == "boss" then 230 elseif kind == "mini" or kind == "mini2" then 130 elseif kind == "spawn" then 110 else 40
+		if R >= 120 then
+			local rng = Random.new(idx * 977)
+			local ray = isl[3] + O.Y + 80
+			local function ok(x, z)
+				local d = math.sqrt((x - isl[1]) ^ 2 + (z - isl[2]) ^ 2)
+				return d > reservedR and d < R * 0.88
 			end
-			if i % 40 == 0 then
-				task.wait()
+			local groves = if R > 200 then 2 else 1
+			local a0 = rng:NextNumber(0, math.pi * 2)
+			for g = 1, groves do
+				local a = a0 + (g - 1) * math.pi * rng:NextNumber(0.7, 1.1)
+				local rr = math.max(reservedR + 30, R * 0.66)
+				local gx, gz = isl[1] + math.cos(a) * rr, isl[2] + math.sin(a) * rr
+				placed += Kit.cluster("LilacTree", gx, gz, 3, 34, { off = O, scaleMax = 1.6, scaleMin = 0.95, rayFrom = ray }, props, ok)
+				-- canteiro aos pes do bosque, puxado para dentro da ilha
+				local fx, fz = gx + (isl[1] - gx) * 0.25, gz + (isl[2] - gz) * 0.25
+				placed += Kit.cluster("FlowerBush", fx, fz, 8, 26, { off = O, hero = false, scaleMax = 2.1, scaleMin = 1.1, tilt = 0.8, rayFrom = ray }, props, ok)
 			end
+			if kind == "crystal" then
+				placed += Kit.cluster("SkyCrystal", isl[1] + 60, isl[2] - 40, 7, 70, { off = O, scaleMax = 2.8, scaleMin = 1, tilt = 0.3, rayFrom = ray }, props, ok)
+			elseif isl[5] == "Ilha das Ruinas Brancas" or isl[5] == "Terracos de Marmore" then
+				local a = a0 + math.pi * 0.5
+				local rx, rz = isl[1] + math.cos(a) * R * 0.5, isl[2] + math.sin(a) * R * 0.5
+				placed += Kit.cluster("MarbleArch", rx, rz, 3, 30, { off = O, scaleMax = 1.1, scaleMin = 0.75, rayFrom = ray }, props, ok)
+			else
+				-- um afloramento de cristal pequeno na borda (brilho no por do sol)
+				local a = a0 - math.pi * 0.6
+				placed += Kit.cluster("SkyCrystal", isl[1] + math.cos(a) * R * 0.75, isl[2] + math.sin(a) * R * 0.75, 2, 14, { off = O, scaleMax = 1.3, scaleMin = 0.7, tilt = 0.4, rayFrom = ray }, props, ok)
+			end
+			task.wait()
 		end
 	end
 	root:SetAttribute("PropCount", placed)
@@ -271,6 +302,7 @@ function M.build(region, parentFolder, setStage)
 	-- 5) correntes colossais ancorando ilhas ao abismo (referencia: ilha acorrentada)
 	setStage("Ceu:Correntes")
 	local chains = Kit.folder(root, "Correntes")
+	local rng = Random.new(5151)
 	for _, idx in ipairs({ 10, 11, 12, 12, 12 }) do
 		local isl = ISLANDS[idx]
 		local a = rng:NextNumber(0, math.pi * 2)

@@ -37,7 +37,7 @@ local function ensureTemplates()
 	local loaded = 0
 	-- V40: sakuras autorais (3 variantes + colossal do lobby) modeladas no Blender, tronco e copa separados
 	for _, key in ipairs({ "Colossal", "A", "B" }) do
-		local wood = SakuraMeshes.getSpec("SakuraV40_" .. key .. "_Wood") and SakuraMeshes.createTemplate("SakuraV40_" .. key .. "_Wood", Enum.Material.Wood, false, nil)
+		local wood = SakuraMeshes.getSpec("SakuraV40_" .. key .. "_Wood") and SakuraMeshes.createTemplate("SakuraV40_" .. key .. "_Wood", Enum.Material.Wood, false, nil, true)
 		local canopy = SakuraMeshes.getSpec("SakuraV40_" .. key .. "_Canopy") and SakuraMeshes.createTemplate("SakuraV40_" .. key .. "_Canopy", Enum.Material.SmoothPlastic, true, nil)
 		if wood and canopy then
 			local top = math.max(canopy.center.Y + canopy.size.Y * 0.5, wood.center.Y + wood.size.Y * 0.5)

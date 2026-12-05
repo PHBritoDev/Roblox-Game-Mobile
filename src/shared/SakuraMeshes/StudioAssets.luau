@@ -506,6 +506,12 @@ StudioAssets.RIG_CATALOG = {
 
 local templateCache = {}
 local rigPartCache = {}
+-- Estruturas e rochas: colisao precisa (o jogador nao atravessa nem pela metade)
+local SOLID = {
+	ShrineArch = true, SanctuarySpire = true, MultiOrbLamp = true, CrystalLamp = true,
+	NaturalBoulder = true, Runestone = true, JapaneseUpgradeHouse = true, BossPalaceTemple = true,
+	BossToriiGate = true, JapaneseStoneLantern = true,
+}
 
 function StudioAssets.createTemplate(key)
 	if templateCache[key] ~= nil then
@@ -517,6 +523,9 @@ function StudioAssets.createTemplate(key)
 		return nil
 	end
 	local ok, meshPart = pcall(function()
+		if SOLID[key] then
+			return AssetService:CreateMeshPartAsync(Content.fromUri(spec.meshId), { CollisionFidelity = Enum.CollisionFidelity.PreciseConvexDecomposition })
+		end
 		return AssetService:CreateMeshPartAsync(Content.fromUri(spec.meshId))
 	end)
 	if not ok or not meshPart then
@@ -525,7 +534,7 @@ function StudioAssets.createTemplate(key)
 	end
 	meshPart.Name = key
 	meshPart.Anchored = true
-	meshPart.CanCollide = false
+	meshPart.CanCollide = SOLID[key] == true
 	meshPart.CanTouch = false
 	meshPart.CanQuery = false
 	meshPart.DoubleSided = spec.doubleSided == true

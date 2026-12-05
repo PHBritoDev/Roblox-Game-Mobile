@@ -349,6 +349,68 @@ function Kit.place(key, x, z, opts, parent)
 	return mp
 end
 
+-- v44: composicao curada (substitui o espalhamento em grade). Um grupo = peca principal no centro
+-- + pecas menores em espiral aurea ao redor, escala decrescente, cada uma com proposito no lugar.
+-- off: deslocamento local->mundo; accept(xLocal, zLocal) -> false descarta (estrada, rio, reserva).
+function Kit.cluster(key, cx, cz, n, radius, opts, parent, accept)
+	opts = opts or {}
+	local off = opts.off or Vector3.zero
+	local rng = Random.new(math.floor(cx * 7.3 + cz * 13.1 + n))
+	local s0, s1 = opts.scaleMax or 1.5, opts.scaleMin or 0.8
+	local placed = 0
+	for i = 0, n - 1 do
+		local t = if n > 1 then i / (n - 1) else 0
+		local a = (opts.a0 or 0) + i * 2.39996 + rng:NextNumber(-0.35, 0.35)
+		local r = if i == 0 and opts.hero ~= false then 0 else radius * math.sqrt((i + 0.3) / n) * rng:NextNumber(0.85, 1.12)
+		local x, z = cx + math.cos(a) * r, cz + math.sin(a) * r
+		if not accept or accept(x, z) then
+			local o = {
+				scale = (s0 + (s1 - s0) * t) * rng:NextNumber(0.9, 1.1),
+				yaw = if opts.faceOut then math.atan2(x - cx, z - cz) else rng:NextNumber(0, 6.283),
+				tilt = opts.tilt or 0,
+				rayFrom = opts.rayFrom,
+				tint = opts.tint,
+			}
+			if Kit.place(key, x + off.X, z + off.Z, o, parent) then
+				placed += 1
+			end
+		end
+	end
+	return placed
+end
+
+-- pecas alinhadas ao longo de um caminho (margem de rio, borda de canion), alternando os lados
+function Kit.alongPath(key, pts, every, sideOff, opts, parent, accept)
+	opts = opts or {}
+	local off = opts.off or Vector3.zero
+	local placed, acc, nextAt, side = 0, 0, every * 0.5, 1
+	local rng = Random.new(#pts * 31 + every)
+	for i = 1, #pts - 1 do
+		local a, b = Vector2.new(pts[i][1], pts[i][2]), Vector2.new(pts[i + 1][1], pts[i + 1][2])
+		local seg = b - a
+		local len = seg.Magnitude
+		if len > 0 then
+			local dir = seg.Unit
+			local nrm = Vector2.new(-dir.Y, dir.X)
+			while nextAt <= acc + len do
+				local p = a + dir * (nextAt - acc) + nrm * (sideOff * side + rng:NextNumber(-6, 6))
+				if not accept or accept(p.X, p.Y) then
+					local o = { scale = rng:NextNumber(opts.scaleMin or 0.9, opts.scaleMax or 1.4), yaw = rng:NextNumber(0, 6.283), tilt = opts.tilt or 0, rayFrom = opts.rayFrom }
+					if Kit.place(key, p.X + off.X, p.Y + off.Z, o, parent) then
+						placed += 1
+					end
+				end
+				if opts.alternate ~= false then
+					side = -side
+				end
+				nextAt += every * rng:NextNumber(0.8, 1.25)
+			end
+			acc += len
+		end
+	end
+	return placed
+end
+
 ---------------------------------------------------------------------------
 -- Superficie de lava em faixa (segue um caminho com perfil de altura)
 ---------------------------------------------------------------------------
@@ -611,14 +673,16 @@ function Kit.livingStatue(mp, kind, parent)
 		for s = -1, 1, 2 do
 			local a = Instance.new("Attachment")
 			a.Name = "OlhoVortice"
-			a.Position = Vector3.new(s * S.X * 0.09, S.Y * 0.36, -S.Z * 0.42)
+			-- v44: posicao medida na malha (raycast na textura dos olhos): rente a superficie do olho
+			a.Position = Vector3.new(s * S.X * 0.0385, S.Y * 0.387, -S.Z * 0.272)
 			a.Parent = mp
 			local e = Instance.new("ParticleEmitter")
 			e.Texture = VORTEX_TEX
 			e.Color = ColorSequence.new(Color3.fromRGB(255, 60, 40), Color3.fromRGB(160, 0, 10))
 			e.LightEmission = 1
 			e.LightInfluence = 0
-			e.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, S.Y * 0.05), NumberSequenceKeypoint.new(1, S.Y * 0.07) })
+			e.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, S.X * 0.04), NumberSequenceKeypoint.new(1, S.X * 0.046) })
+			e.ZOffset = S.Z * 0.02
 			e.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.3, 0.1), NumberSequenceKeypoint.new(1, 1) })
 			e.Lifetime = NumberRange.new(1.2, 1.2)
 			e.Rate = 2.5
@@ -628,7 +692,7 @@ function Kit.livingStatue(mp, kind, parent)
 			e.LockedToPart = true
 			e.Orientation = Enum.ParticleOrientation.FacingCamera
 			e.Parent = a
-			Kit.pointLight(a, Color3.fromRGB(255, 40, 30), 10, 2, false)
+			Kit.pointLight(a, Color3.fromRGB(255, 40, 30), 6, 1.2, false)
 		end
 		-- aura escura fluida subindo do corpo
 		local au = Instance.new("Attachment")
