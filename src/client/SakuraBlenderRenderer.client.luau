@@ -45,12 +45,23 @@ local function ensureTemplates()
 			loaded += 2
 		end
 	end
+	-- em paralelo: as malhas com colisao precisa levam varios segundos cada; em serie a floresta
+	-- ficava mais de um minuto sem aparecer
+	local pending = 0
 	for key in pairs(StudioAssets.CATALOG) do
-		local entry = StudioAssets.createTemplate(key)
-		if entry then
-			studioTemplates[key] = entry
-			loaded += 1
-		end
+		pending += 1
+		task.spawn(function()
+			local ok, entry = pcall(StudioAssets.createTemplate, key)
+			if ok and entry then
+				studioTemplates[key] = entry
+				loaded += 1
+			end
+			pending -= 1
+		end)
+	end
+	local waitUntil = os.clock() + 25
+	while pending > 0 and os.clock() < waitUntil do
+		task.wait(0.1)
 	end
 
 	blenderPropTemplates.SakuraFern = SakuraMeshes.createTemplate("SakuraFern", Enum.Material.Grass, true, nil)
