@@ -8,6 +8,8 @@ local Workspace = game:GetService("Workspace")
 
 local CombatConfig = require(ReplicatedStorage:WaitForChild("CombatConfig"))
 local CharacterRigBuilder = require(ReplicatedStorage:WaitForChild("CharacterRigBuilder"))
+local EnemyStyles = require(ReplicatedStorage:WaitForChild("EnemyStyles"))
+local SkinnedAI = require(script.Parent:WaitForChild("SkinnedEnemyAI"))
 
 local remotes = ReplicatedStorage:WaitForChild("RPGRemotes", 20)
 local CombatAction = remotes:WaitForChild("CombatAction")
@@ -158,8 +160,14 @@ local function createEnemyModel(specKey, homePos, zoneName, arenaIdx)
 	npcCounter += 1
 	local seedIdx = npcCounter
 	local spec = CombatConfig.ENEMIES[specKey]
+	-- Inimigos rigados (MeshPart + Bones) substituem o rig antigo quando a skin existe em ReplicatedStorage.EnemySkins
+	local skin = EnemyStyles.VARIANT_SKIN[specKey]
+	if skin and not EnemyStyles.available(skin) then
+		skin = nil
+	end
+	local style = skin and EnemyStyles[skin]
 	local model = Instance.new("Model")
-	model.Name = spec.displayName
+	model.Name = if style then style.name else spec.displayName
 	model:SetAttribute("EnemyKey", spec.assetKey or specKey)
 	model:SetAttribute("VariantKey", specKey)
 	if spec.biome then
@@ -184,7 +192,8 @@ local function createEnemyModel(specKey, homePos, zoneName, arenaIdx)
 	local gy = groundYAt(homePos.X, homePos.Z)
 
 	-- Root fisico invisivel (ancorado e movido suavemente no Heartbeat, com membros articulados via Motor6D!)
-	local rootSize = if spec.tier == 5 then Vector3.new(6.2, 13.5, 5.2)
+	local rootSize = if style then Vector3.new(math.max(2.6, style.height * 0.34), style.height, math.max(2.4, style.height * 0.3))
+		elseif spec.tier == 5 then Vector3.new(6.2, 13.5, 5.2)
 		elseif spec.tier == 4 then Vector3.new(5.2, 9.6, 4.4)
 		elseif spec.tier == 3 then Vector3.new(4.0, 7.2, 3.2)
 		else Vector3.new(2.8, 5.2, 2.4)
@@ -214,11 +223,16 @@ local function createEnemyModel(specKey, homePos, zoneName, arenaIdx)
 	animator.Parent = hum
 
 	-- Constroi o Rig Articulado real de 6 membros (Head, Torso, Left/Right Arm, Left/Right Leg) com Motor6D!
-	local rigData = CharacterRigBuilder.buildArticulatedRig(spec.assetKey, root, model, 1.0)
+	local rigData = if style then nil else CharacterRigBuilder.buildArticulatedRig(spec.assetKey, root, model, 1.0)
 	local hipOffset = if rigData then rigData.hipHeight else (rootSize.Y * 0.5)
+	if style then
+		model:SetAttribute("Skin", skin)
+		model:SetAttribute("SkinH", style.height)
+		model:SetAttribute("Act", "")
+	end
 
 	-- V42: variantes regionais — corpo tingido (casca queimada/basalto) + brasas que sobem do torso
-	if spec.bodyTint then
+	if spec.bodyTint and not style then
 		for _, d in ipairs(model:GetDescendants()) do
 			if d:IsA("BasePart") and d ~= root then
 				d.Color = spec.bodyTint
@@ -273,7 +287,7 @@ local function createEnemyModel(specKey, homePos, zoneName, arenaIdx)
 		local title = Instance.new("TextLabel")
 		title.Size = UDim2.fromScale(1, 0.55)
 		title.BackgroundTransparency = 1
-		title.Text = spec.displayName
+		title.Text = if style then style.name else spec.displayName
 		title.Font = Enum.Font.GothamBold
 		title.TextSize = 12
 		title.TextColor3 = Color3.fromRGB(255, 224, 240)
@@ -346,7 +360,14 @@ local function createEnemyModel(specKey, homePos, zoneName, arenaIdx)
 		furyDone = false,
 		eventBuffed = false,
 		hitThisAction = {},
+		skin = skin,
+		style = style,
+		H = if style then style.height else rootSize.Y,
 	}
+	if style then
+		entry.sk = SkinnedAI.newState()
+		entry.iframeUntil = 0
+	end
 	table.insert(activeEnemies, entry)
 	return entry
 end
@@ -447,6 +468,11 @@ local function applyHitToEnemy(player, e, rawDmg, isCrit, heavyHit, pushDir)
 	if not e.alive then
 		return 0
 	end
+	if e.skin and (e.iframeUntil or 0) > os.clock() then
+		-- esquivou com o dash (i-frames curtos e legiveis)
+		CombatVFXEvent:FireAllClients("PerfectDodge", e.root.Position, e.style.fx.a, 0.8)
+		return 0
+	end
 	local dmg = rawDmg
 	-- Interromper a cauda em preparacao: dano reduzido + atordoamento curto (contra-ataque legivel)
 	if e.state == "TailWindup" and e.spec.tails then
@@ -476,14 +502,17 @@ local function applyHitToEnemy(player, e, rawDmg, isCrit, heavyHit, pushDir)
 		if isCrit then Color3.fromRGB(255, 224, 102) else Color3.fromRGB(255, 255, 255), dmg, isCrit)
 
 	local maxH = enemyMaxHealth(e)
-	if e.spec.tier == 5 and e.phase == 1 and e.health > 0 and e.health <= maxH * 0.5 then
+	if e.skin then
+		SkinnedAI.onHit(e, dmg, heavyHit)
+	end
+	if e.spec.tier == 5 and not e.skin and e.phase == 1 and e.health > 0 and e.health <= maxH * 0.5 then
 		e.phase = 2
 		e.model:SetAttribute("BossPhase", 2)
 		e.targetAirHeight = 14
 		CombatVFXEvent:FireAllClients("BossPhase2", e.root.Position, Color3.fromRGB(255, 92, 206), 2.3)
 	end
 	-- Fase de Furia: ativa uma unica vez por vida do chefe
-	if e.spec.fury and not e.furyDone and e.health > 0 and e.health <= maxH * e.spec.fury.threshold then
+	if e.spec.fury and not e.skin and not e.furyDone and e.health > 0 and e.health <= maxH * e.spec.fury.threshold then
 		e.furyDone = true
 		releaseGrab(e)
 		e.targetAirHeight = 0
@@ -493,7 +522,7 @@ local function applyHitToEnemy(player, e, rawDmg, isCrit, heavyHit, pushDir)
 		CombatVFXEvent:FireAllClients("BossFury", e.root.Position, Color3.fromRGB(200, 20, 60), e.spec.fury.transformTime)
 	end
 
-	if pushDir and e.spec.tier <= 3 and pushDir.Magnitude > 0.1 then
+	if pushDir and e.spec.tier <= 3 and not e.skin and pushDir.Magnitude > 0.1 then
 		local push = pushDir.Unit * 6.0
 		e.pos = Vector3.new(e.pos.X + push.X, e.pos.Y, e.pos.Z + push.Z)
 		e.airVelY = math.max(e.airVelY, 16)
@@ -943,6 +972,9 @@ local function stepEnemy(e, dt, now, clock)
 			e.model:SetAttribute("BossFury", false)
 			e.model:SetAttribute("ActionState", "Idle")
 			setModelVisible(e.model, true)
+			if e.skin then
+				SkinnedAI.reset(e)
+			end
 			local bb = e.root:FindFirstChildOfClass("BillboardGui")
 			if bb then
 				bb.Enabled = true
@@ -968,6 +1000,10 @@ local function stepEnemy(e, dt, now, clock)
 		e.dormant = not near
 	end
 	if e.dormant then
+		return
+	end
+	if e.skin then
+		SkinnedAI.step(e, dt, now)
 		return
 	end
 
@@ -1327,6 +1363,24 @@ local function stepEnemy(e, dt, now, clock)
 	updateEnemyTransform(e, dt)
 end
 
+SkinnedAI.init({
+	checkObstacleAhead = checkObstacleAhead,
+	groundYAt = groundYAt,
+	playersNear = playersNear,
+	damagePlayer = damagePlayer,
+	enemyDamageMult = enemyDamageMult,
+	enemySpeedMult = enemySpeedMult,
+	enemyCooldownMult = enemyCooldownMult,
+	enemyMaxHealth = enemyMaxHealth,
+	findNearestPlayer = findNearestPlayer,
+	getPlayerCombat = getPlayerCombat,
+	moveWithObstacleAvoidance = moveWithObstacleAvoidance,
+	refreshEnemyBar = refreshEnemyBar,
+	vfx = function(...)
+		CombatVFXEvent:FireAllClients(...)
+	end,
+})
+
 -- Aplica/remove o reforco do evento Aurora preservando a proporcao de vida atual (sem estados presos)
 local function syncEventBuffs()
 	local active = auroraActive()
@@ -1392,7 +1446,7 @@ local function updateDynamicAudioStates()
 			AudioStateEvent:FireClient(player, bestState)
 		end
 		if nearestBoss then
-			player:SetAttribute("ActiveBossName", nearestBoss.spec.displayName)
+			player:SetAttribute("ActiveBossName", if nearestBoss.style then nearestBoss.style.name else nearestBoss.spec.displayName)
 			player:SetAttribute("ActiveBossHealth", nearestBoss.health)
 			player:SetAttribute("ActiveBossMaxHealth", enemyMaxHealth(nearestBoss))
 			player:SetAttribute("ActiveBossPhase", nearestBoss.phase)

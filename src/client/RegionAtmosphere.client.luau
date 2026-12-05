@@ -597,9 +597,10 @@ local AURORA_PRESETS = {
 	Inferno = { warm = Color3.fromRGB(80, 18, 22), warmK = 0.45, stars = 3200 },
 	Sky = { warm = Color3.fromRGB(40, 44, 96), warmK = 0, stars = 7000 },
 }
-local NIGHT_AMB = Color3.fromRGB(28, 28, 60)
-local NIGHT_OUT = Color3.fromRGB(48, 50, 104)
-local NIGHT_ATM = Color3.fromRGB(40, 42, 96)
+-- v45: noite de aurora mais clara (luar lavanda) e banhada pela cor animada da aurora
+local NIGHT_AMB = Color3.fromRGB(64, 62, 104)
+local NIGHT_OUT = Color3.fromRGB(96, 94, 150)
+local NIGHT_ATM = Color3.fromRGB(70, 70, 132)
 local function auroraBlend(base, id, k)
 	local P = AURORA_PRESETS[id]
 	if not P then
@@ -611,20 +612,20 @@ local function auroraBlend(base, id, k)
 		local d = (0.4 - base.clock + 12) % 24 - 12
 		out.clock = (base.clock + d * k) % 24
 	end
-	if base.brightness then out.brightness = auroraLerp(base.brightness, 0.85, k) end
-	if base.ambient then out.ambient = base.ambient:Lerp(NIGHT_AMB:Lerp(P.warm, P.warmK):Lerp(tint, 0.18), k) end
-	if base.outdoor then out.outdoor = base.outdoor:Lerp(NIGHT_OUT:Lerp(tint, 0.4), k) end
+	if base.brightness then out.brightness = auroraLerp(base.brightness, 1.7, k) end
+	if base.ambient then out.ambient = base.ambient:Lerp(NIGHT_AMB:Lerp(P.warm, P.warmK):Lerp(tint, 0.34), k) end
+	if base.outdoor then out.outdoor = base.outdoor:Lerp(NIGHT_OUT:Lerp(tint, 0.5), k) end
 	if base.sunTint then out.sunTint = base.sunTint:Lerp(tint, k) end
-	if base.shadeTint then out.shadeTint = base.shadeTint:Lerp(Color3.fromRGB(14, 14, 40), k) end
-	if base.exposure then out.exposure = auroraLerp(base.exposure, -0.08, k) end
-	if base.atmColor then out.atmColor = base.atmColor:Lerp(NIGHT_ATM:Lerp(tint, 0.3), k) end
+	if base.shadeTint then out.shadeTint = base.shadeTint:Lerp(Color3.fromRGB(40, 34, 72):Lerp(tint, 0.25), k) end
+	if base.exposure then out.exposure = auroraLerp(base.exposure, 0.32, k) end
+	if base.atmColor then out.atmColor = base.atmColor:Lerp(NIGHT_ATM:Lerp(tint, 0.42), k) end
 	if base.atmDecay then out.atmDecay = base.atmDecay:Lerp(Color3.fromRGB(26, 26, 70), k) end
 	if base.atmGlare then out.atmGlare = auroraLerp(base.atmGlare, 0, k) end
 	if base.rays then out.rays = auroraLerp(base.rays, 0, k) end
 	if base.tint then out.tint = base.tint:Lerp(Color3.fromRGB(245, 245, 255), k) end
 	if base.stars then out.stars = base.stars + (P.stars - base.stars) * k end
 	if base.cloudColor then out.cloudColor = base.cloudColor:Lerp(Color3.fromRGB(36, 40, 86):Lerp(tint, 0.25), k) end
-	if base.envDiffuse then out.envDiffuse = auroraLerp(base.envDiffuse, 0.25, k) end
+	if base.envDiffuse then out.envDiffuse = auroraLerp(base.envDiffuse, 0.45, k) end
 	return out
 end
 

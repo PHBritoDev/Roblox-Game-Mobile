@@ -135,7 +135,7 @@ end
 local fillAnchor = anchorPart("AuroraPreenchimento")
 local fill = Instance.new("PointLight")
 fill.Name = "LuzDaAurora"
-fill.Range = 60
+fill.Range = 90
 fill.Brightness = 0
 fill.Shadows = false
 fill.Enabled = false
@@ -299,7 +299,7 @@ RunService.Heartbeat:Connect(function(dt)
 		end
 		fillAnchor.CFrame = CFrame.new(root.Position + Vector3.new(0, 18, 0))
 		fill.Color = paletteAt(phaseBase + 0.5)
-		fill.Brightness = 1.1 * vis * openSky * (REGION_FILL[region or "Sakura"] or 0.8)
+		fill.Brightness = 2.1 * vis * openSky * (REGION_FILL[region or "Sakura"] or 0.8)
 		fill.Enabled = fill.Brightness > 0.02
 	end
 	local eventVis = if target >= 1 or state == "Fading" then vis else 0

@@ -261,6 +261,11 @@ function M.build(region, parentFolder, setStage)
 			if nLava % 6 == 0 then
 				Kit.glowBillboard(p, Vector3.new(0, 4, 0), 50, Color3.fromRGB(255, 50, 30), 0.55, 3000)
 			end
+			-- v45: "o fogo que nunca se apaga" — labaredas vivas danca sobre o rio (espacadas, nao um tapete)
+			if path.data.name == "Rio de Sangue-Fogo" and nLava % 4 == 2 then
+				local lat = (((nLava * 37) % 11) / 11 - 0.5) * path.data.hw
+				Kit.fire(p, Vector3.new(lat, p.Size.Y * 0.5 + 0.6, 0), 2.3, Color3.fromRGB(255, 84, 30), if nLava % 12 == 2 then 26 else nil)
+			end
 		end
 	end
 
@@ -364,6 +369,9 @@ function M.build(region, parentFolder, setStage)
 	add(Kit.cluster("CharredTree", BONEFIELD.X + 170, BONEFIELD.Y - 40, 4, 80, { off = O, scaleMax = 1.4, scaleMin = 0.8 }, props, ok))
 	root:SetAttribute("PropCount", placed)
 
+	setStage("Inferno:FogoEterno")
+	M.eternalFire(region, structures)
+
 	setStage("Inferno:Dominios")
 	M.buildGate(region, structures)
 	M.buildSkullArena(region, structures)
@@ -371,6 +379,67 @@ function M.build(region, parentFolder, setStage)
 	M.buildCitadel(region, structures, stairPath)
 	root:SetAttribute("Biome", "Inferno")
 	return root
+end
+
+-- v45: Avenida do Fogo Eterno — fendas incandescentes com chamas que nunca se apagam ladeando a Via dos
+-- Condenados ate a Cidadela, e dois pocos de fogo eterno guardando o pe da escadaria. Ritmo regular
+-- (procissao), interrompido na ponte do rio de sangue-fogo.
+function M.eternalFire(region, parent)
+	local O = region.origin
+	local f = Kit.folder(parent, "FogoEterno")
+	local FIRE = Color3.fromRGB(255, 92, 28)
+	local n = 0
+	for z = -340, -1000, -46 do
+		if z < -690 and z > -830 then
+			continue -- vao da ponte sobre o rio
+		end
+		for side = -1, 1, 2 do
+			local x = side * 27 + (if (z // 46) % 2 == 0 then 1.5 else -1.5) * side
+			local wx, wz = x + O.X, z + O.Z
+			local gy = Kit.groundAt(wx, wz, 700)
+			if gy then
+				n += 1
+				-- fenda aflorando: o voxel do terreno (4 studs) nao escava um sulco estreito com precisao,
+				-- entao a lava fica rente ao solo entre labios de basalto elevados (le-se como fissura)
+				local gyL = Kit.groundAt(wx - 3, wz, 700) or gy
+				local gyR = Kit.groundAt(wx + 3, wz, 700) or gy
+				local top = math.max(gy, gyL, gyR)
+				local slab = Kit.lavaSlab(CFrame.new(wx, top + 0.25, wz), Vector3.new(3.6, 0.6, 19.5), f, { flow = 1.4, damage = 18, color = Color3.fromRGB(255, 70, 24) })
+				slab.Name = "FendaDoFogoEterno"
+				for k = -1, 1, 2 do
+					local lip = Kit.part(f, "BordaDaFenda", Vector3.new(1.6, 2.2, 20.5), CFrame.new(wx + k * 2.5, top - 0.1, wz) * CFrame.Angles(0, 0, k * math.rad(-10)), Color3.fromRGB(36, 26, 30), Enum.Material.Basalt, { CastShadow = false })
+					local _ = lip
+				end
+				-- duas labaredas por fenda, defasadas (a chama nunca some, apenas respira)
+				Kit.fire(slab, Vector3.new(0, 0.5, -5), 2.5, FIRE, if n % 3 == 0 then 22 else nil)
+				Kit.fire(slab, Vector3.new(0, 0.5, 5), 2.1, FIRE, nil)
+			end
+		end
+		task.wait()
+	end
+	-- pocos de fogo eterno no pe da escadaria: coluna alta de chamas com nucleo branco
+	for side = -1, 1, 2 do
+		local wx, wz = side * 95 + O.X, -992 + O.Z -- afastado do degrau do terraco (z -1022)
+		local rimY = Kit.groundAt(wx, wz, 700)
+		if rimY then
+			local lava = Kit.lavaBasin(Vector3.new(wx, 0, wz), 13, rimY, f, { name = "PocoDoFogoEterno", damage = 40, color = BLOOD, veinColor = Color3.fromRGB(255, 170, 120), lightColor = Color3.fromRGB(255, 70, 30) })
+			for k = 0, 11 do
+				local a = k / 12 * math.pi * 2
+				Kit.part(f, "BordaDoPoco", Vector3.new(7.4, 1.8, 2.6), CFrame.new(wx, rimY + 0.6, wz) * CFrame.Angles(0, a, 0) * CFrame.new(0, 0, 14.2), Color3.fromRGB(40, 28, 34), Enum.Material.Basalt)
+			end
+			local col = Kit.part(f, "ColunaDeFogo", Vector3.new(1, 1, 1), CFrame.new(wx, rimY - 1, wz), Color3.new(), Enum.Material.SmoothPlastic, { Transparency = 1, CanCollide = false, CanQuery = false })
+			local a = Kit.fire(col, Vector3.zero, 4.2, Color3.fromRGB(255, 70, 24), 46)
+			local fl = a:FindFirstChild("Labareda")
+			if fl then
+				fl.Rate = 26
+				fl.Speed = NumberRange.new(16, 24)
+				fl.Lifetime = NumberRange.new(0.8, 1.3)
+			end
+			Kit.glowBillboard(col, Vector3.new(0, 10, 0), 70, Color3.fromRGB(255, 80, 30), 0.5, 4000)
+			local _ = lava
+		end
+	end
+	return n
 end
 
 local function rng01(i)

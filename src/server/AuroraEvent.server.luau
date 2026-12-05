@@ -77,16 +77,17 @@ local function nightTarget(colorPhase)
 	local tint = paletteAt(colorPhase)
 	return {
 		ClockTime = 0.4,
-		Brightness = 0.85,
-		-- Sakura nostalgica: noite azul profunda; a aurora tinge so o ceu aberto e o topo das superficies
-		Ambient = Color3.fromRGB(30, 30, 62):Lerp(tint, 0.2),
-		OutdoorAmbient = Color3.fromRGB(52, 54, 108):Lerp(tint, 0.42),
+		Brightness = 1.7,
+		-- v45: noite de aurora LEGIVEL e nostalgica: luar lavanda + a cor viva da aurora banhando o mapa
+		-- (o ambiente acompanha o ciclo de cores; nada de breu)
+		Ambient = Color3.fromRGB(64, 62, 104):Lerp(tint, 0.34),
+		OutdoorAmbient = Color3.fromRGB(96, 94, 150):Lerp(tint, 0.5),
 		ColorShift_Top = tint,
-		ColorShift_Bottom = Color3.fromRGB(16, 18, 44),
-		ExposureCompensation = -0.08,
-		FogColor = Color3.fromRGB(46, 54, 96):Lerp(tint, 0.18),
-		atmColor = Color3.fromRGB(46, 48, 104):Lerp(tint, 0.32), atmDecay = Color3.fromRGB(30, 30, 80), atmDensity = 0.26, atmHaze = 1.1,
-		bloom = 0.24,
+		ColorShift_Bottom = Color3.fromRGB(40, 34, 72):Lerp(tint, 0.25),
+		ExposureCompensation = 0.32,
+		FogColor = Color3.fromRGB(70, 74, 128):Lerp(tint, 0.3),
+		atmColor = Color3.fromRGB(70, 70, 132):Lerp(tint, 0.42), atmDecay = Color3.fromRGB(52, 46, 104):Lerp(tint, 0.2), atmDensity = 0.24, atmHaze = 1.4,
+		bloom = 0.42,
 		tint = Color3.fromRGB(246, 246, 255), sat = 0.12,
 		stars = 6000,
 		cloudColor = Color3.fromRGB(40, 44, 92):Lerp(tint, 0.25), cloudCover = 0.22,

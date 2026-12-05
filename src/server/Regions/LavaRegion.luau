@@ -85,6 +85,16 @@ local RIVERS = {
 	{ name = "Rio de Magma do Canion", hw = 16, bank = 14, depth = 14, pts = { { 430, -950 }, { 560, -640 }, { 640, -380 }, { 760, 150 }, { 860, 560 }, { 1010, 980 }, { 1320, 1450 }, { 1720, 1900 }, { 2150, 2150 } } },
 	{ name = "Fenda Rubra", hw = 5, bank = 7, depth = 12, damage = 14, pts = { { -170, 1540 }, { -300, 1400 }, { -430, 1260 }, { -700, 1150 }, { -980, 1080 } } },
 	{ name = "Fenda da Sulfatara", hw = 4, bank = 6, depth = 12, damage = 14, pts = { { 700, 1180 }, { 600, 1060 }, { 470, 900 }, { 300, 820 } } },
+	-- v45: veio estreito que corta a borda oeste do Bosque Carbonizado e morre no Poco do Veio (le-se de longe a noite)
+	{ name = "Veio das Brasas", hw = 5, bank = 8, depth = 11, damage = 14, pts = { { -1200, 920 }, { -1110, 820 }, { -1020, 730 }, { -1000, 640 }, { -1040, 560 }, { -1180, 500 }, { -1300, 470 } } },
+	-- v45: afluente que desce da escarpa leste e alimenta o Rio do Canion (cria a cascata vista do Mirante)
+	{ name = "Afluente da Escarpa", hw = 7, bank = 9, depth = 12, damage = 16, pts = { { 1520, 430 }, { 1400, 470 }, { 1270, 500 }, { 1150, 540 }, { 1030, 580 }, { 905, 610 } } },
+}
+
+-- v45: pocos de magma em pontos com motivo (fim do veio; borda do campo de obsidiana) — nada espalhado ao acaso
+local BASINS = {
+	{ name = "PocoDoVeio", at = Vector2.new(-1320, 465), r = 22 },
+	{ name = "OlhoDeObsidiana", at = Vector2.new(-190, 470), r = 17 },
 }
 
 -- Corridas de lava nas encostas: nascem na borda da cratera e descem pelas ravinas
@@ -533,6 +543,12 @@ function M.build(region, parentFolder, setStage)
 	end
 	lakeDisc("LagoDaCratera", Vector3.new(O.X + VOLC.X, 0, O.Z + VOLC.Y), LAKE_Y, 300, Color3.fromRGB(255, 96, 20), 34)
 	lakeDisc("LagoDoCaldeirao", Vector3.new(O.X + CAUL.X, 0, O.Z + CAUL.Y), CAUL_LAVA, 420, Color3.fromRGB(255, 84, 16), 30)
+	for _, b in ipairs(BASINS) do
+		local rimY = natural(b.at.X, b.at.Y) + O.Y
+		local lava = Kit.lavaBasin(Vector3.new(O.X + b.at.X, 0, O.Z + b.at.Y), b.r, rimY, lavaFolder, { name = b.name, damage = 22 })
+		-- nucleo incandescente que pulsa (le-se como fonte viva, nao poca parada)
+		Kit.glowBillboard(lava, Vector3.new(3, 0, 0), b.r * 2.6, Color3.fromRGB(255, 120, 40), 0.55, 3000)
+	end
 
 	---------------------------------------------------------------------
 	-- 5) Pontes onde estradas cruzam rios
@@ -610,6 +626,9 @@ function M.build(region, parentFolder, setStage)
 	local reservedPts = {
 		{ SPAWN, 130 }, { VOLC, V_RIM + 30 }, { FORT, 210 }, { FORT_APPROACH, 110 }, { CAUL, 345 },
 	}
+	for _, b in ipairs(BASINS) do
+		table.insert(reservedPts, { b.at, b.r + 14 })
+	end
 	for _, z in ipairs(region.enemyZones) do
 		table.insert(reservedPts, { Vector2.new(z.at.X, z.at.Z), z.radius + 10 })
 	end
