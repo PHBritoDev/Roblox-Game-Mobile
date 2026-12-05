@@ -339,18 +339,11 @@ end
 
 local descendantConn
 local function startRenderer()
-	local deadline = time() + 60
-	while ReplicatedStorage:GetAttribute("ForestState") ~= "Ready" and time() < deadline do
-		task.wait(0.15)
+	-- sem prazo: em servidores lentos a floresta pode levar mais de um minuto para ficar pronta
+	while ReplicatedStorage:GetAttribute("ForestState") ~= "Ready" do
+		task.wait(0.25)
 	end
-	if ReplicatedStorage:GetAttribute("ForestState") ~= "Ready" then
-		return
-	end
-
-	local generated = Workspace:FindFirstChild("DreamcoreGenerated")
-	if not generated then
-		return
-	end
+	local generated = Workspace:WaitForChild("DreamcoreGenerated")
 
 	ensureTemplates()
 
