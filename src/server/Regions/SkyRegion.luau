@@ -427,11 +427,14 @@ function M.buildPalace(region, parent)
 	local cx, cz = isl[1] + O.X, isl[2] + O.Z
 	local cy = Kit.groundAt(cx, cz, O.Y + 600) or (O.Y + isl[3])
 	-- palacio colossal ao fundo da praca
-	Kit.place("SkyCastle", cx, cz - 170, { scale = 3.2, rayFrom = O.Y + 600 }, f)
+	-- (recuado: antes as torres frontais invadiam a borda da arena e engoliam lanternas e a estatua norte)
+	Kit.place("SkyCastle", cx, cz - 235, { scale = 3.2, rayFrom = O.Y + 600 }, f)
 	ringArena(f, cx, cy, cz, 110, Color3.fromRGB(255, 220, 140), true)
-	-- escadaria de honra desde a ponte (sul)
-	for i = 0, 11 do
-		Kit.part(f, "Degrau", Vector3.new(40 - i, 1.2, 4), CFrame.new(cx, cy + 0.6 + i * 0.45, cz + 160 - i * 4), Color3.fromRGB(236, 232, 240), Enum.Material.Marble)
+	-- tapete de honra da ponte (sul) ate o centro, colado ao chao (antes: escada subindo para lugar nenhum)
+	for i = 0, 13 do
+		local z = cz + 200 - i * 14
+		local gy = Kit.groundAt(cx, z, O.Y + 600) or cy
+		Kit.part(f, "TapeteDeHonra", Vector3.new(14, 0.2, 14.4), CFrame.new(cx, gy + 0.1, z), Color3.fromRGB(236, 200, 120), Enum.Material.Fabric, { CanCollide = false, CastShadow = false })
 	end
 	local glow = Kit.part(f, "LuzDoTrono", Vector3.new(1, 1, 1), CFrame.new(cx, cy + 40, cz), Color3.new(), Enum.Material.SmoothPlastic, { Transparency = 1, CanCollide = false, CanQuery = false })
 	Kit.glowBillboard(glow, Vector3.zero, 200, Color3.fromRGB(255, 230, 170), 0.6, 8000)

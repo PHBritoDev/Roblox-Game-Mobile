@@ -92,7 +92,7 @@ S.E09 = {
 		aura = "abyss", sig = "claw" },
 }
 S.E10 = {
-	name = "Malakar, o Rei Infernal", title = "BOSS", height = 18, biome = "Inferno",
+	name = "Emperathor Demon King", title = "BOSS", height = 18, biome = "Inferno",
 	weapon = { R = "W_E10a", L = "W_E10b", len = 13, roll = 14, rollL = -29 }, hands = "B",
 	fly = true, -- alado: decola, persegue pelo ar e mergulha
 	gait = { weight = 1.3, bounce = 0.8, swing = 0.6 }, stance = { crouch = 12, lean = 12, guard = 0.9 },
@@ -161,6 +161,19 @@ S.E14 = {
 	fx = { core = Color3.fromRGB(255, 255, 255), a = Color3.fromRGB(255, 226, 150), b = Color3.fromRGB(200, 150, 60),
 		aura = "holy", sig = "judgment" },
 }
+S.E15 = {
+	name = "Aurelion, a Divindade Suprema", title = "BOSS", height = 26, biome = "Sky",
+	weapon = { R = "W_E14", len = 10 }, hands = "R",
+	fly = true, -- seis asas: decola com frequencia, recua pelo ar e mergulha
+	gait = { weight = 1.0, bounce = 0.3, swing = 0.5, hover = 1.0 }, stance = { crouch = 6, lean = 6, guard = 0.9 },
+	-- esgrima solar: estocadas em rajada, cortes ascendentes, giros e mergulho com salto
+	combos = { { "Fencer", "Thrust", "Cleave", "Backhand", "Spin" }, { "Rising", "Overhead", "Spin" }, { "Thrust", "Thrust", "Fencer", "Rising" },
+		{ "JumpSlash", "Cleave", "Backhand", "Overhead" }, { "Feint", "Fencer", "Rising", "Overhead" } },
+	ai = { tempo = 1.15, cancel = 0.05, reach = 17, pref = 13, aggr = 0.85, think = 0.24, evade = 0.35, feint = 0.25, punish = 0.7, dashIn = 0.55,
+		dashOut = 0.45, gapCloser = "Fencer", gap = 0.6, comboGap = 0.06, armor = 3, speed = 1.05, roar = true },
+	fx = { core = Color3.fromRGB(255, 255, 255), a = Color3.fromRGB(255, 214, 110), a2 = Color3.fromRGB(150, 210, 255),
+		b = Color3.fromRGB(200, 140, 40), aura = "radiant", sig = "judgment" },
+}
 
 -- Qual inimigo rigado substitui cada variante regional (as variantes mantem vida/dano/recompensa balanceados)
 S.VARIANT_SKIN = {
@@ -170,31 +183,35 @@ S.VARIANT_SKIN = {
 	InfernoWeak_N2b = "E06", InfernoStrong_N3 = "E07", InfernoStrong_N3b = "E08",
 	InfernoMini_Skulls = "E09", InfernoMini_Pinnacle = "E09", InfernoBoss = "E10",
 	SkyWeak_N2 = "E11", SkyWeak_N2b = "E12", SkyStrong_N3 = "E13", SkyStrong_N3b = "E13",
-	SkyMini_Seraphel = "E14", SkyMini_Observatory = "E14",
+	SkyMini_Seraphel = "E14", SkyMini_Observatory = "E14", SkyBoss = "E15",
 }
 -- mesma especie em territorios diferentes: nome proprio por dominio
 S.NAME_BY_VARIANT = {
 	SkyMini_Observatory = "Oráculo Estelar",
-	-- SkyBoss = "E15" (modelo 15 pendente: saldo Tripo insuficiente; mantem o rig antigo com asas celestes)
 }
 
--- Olhos medidos no Blender (raio na superficie do rosto, levemente para dentro): offset a partir do osso Head
--- no quadro do modelo (X direita, Y cima, Z costas), em fracoes da altura. O brilho fica DENTRO do olho.
+-- Olhos remedidos (06/12) por raycast no Blender sobre o render frontal de cada rosto: offset a partir do osso Head
+-- no quadro do modelo (X direita, Y cima, Z costas), em fracoes da altura. O brilho fica DENTRO do globo ocular.
+-- style segue as referencias do criador: ring (aneis redondos), slit (fenda fina), slitflare (fenda + risco vertical
+-- de luz), star (brilho em cruz), orb (globo branco intenso). cols = cor de cada olho (heterocromia quando diferentes).
+local RED, ORANGE, WHITE = Color3.fromRGB(255, 40, 30), Color3.fromRGB(255, 120, 30), Color3.fromRGB(255, 255, 255)
+local GOLD, ICE, AMBER = Color3.fromRGB(255, 214, 110), Color3.fromRGB(170, 230, 255), Color3.fromRGB(255, 200, 40)
 S.EYES = {
-	E01 = { { 0.0504, 0.1541, -0.103 }, { -0.0733, 0.1541, -0.1022 }, size = 0.045 },
-	E02 = { { 0.0483, 0.0977, 0.0149 }, { -0.0596, 0.0977, 0.0183 }, size = 0.03 },
-	E03 = { { 0.033, 0.0109, -0.1265 }, { -0.033, 0.0109, -0.1265 }, size = 0.022 },
-	E04 = { { 0.0266, -0.0949, -0.04 }, { -0.0258, -0.0949, -0.0353 }, size = 0.018 },
-	E06 = { { 0.0388, -0.0046, -0.04 }, { -0.0098, -0.0046, -0.0411 }, size = 0.02 },
-	E07 = { { 0.0082, -0.0067, -0.0484 }, { -0.0411, -0.0067, -0.055 }, size = 0.022 },
-	E08 = { { 0.0302, 0.0092, -0.0302 }, { -0.0199, 0.0092, -0.0382 }, size = 0.018 },
-	E09 = { { 0.0089, -0.0111, -0.0558 }, { -0.0411, -0.0111, -0.0418 }, size = 0.02 },
-	E10 = { { 0.0247, -0.0158, -0.1346 }, { -0.0247, -0.0158, -0.1344 }, size = 0.016 },
-	E11 = { { 0.0524, 0.0813, -0.1268 }, { -0.0468, 0.0813, -0.1258 }, size = 0.035 },
-	E12 = { { 0.0368, 0.038, -0.1057 }, { -0.0199, 0.038, -0.1108 }, size = 0.022 },
-	E13 = { { 0.0118, 0.0046, -0.0302 }, { -0.0317, 0.0046, -0.0301 }, size = 0.016 },
-	E05 = { { 0.024, 0.049, -0.045 }, { -0.024, 0.049, -0.045 }, size = 0.018 },
-	E14 = { { 0.017, 0.064, -0.035 }, { -0.017, 0.064, -0.035 }, size = 0.014 },
+	E01 = { { 0.0509, 0.1456, -0.0877 }, { -0.0591, 0.1456, -0.088 }, size = 0.05, style = "ring", cols = { ORANGE, ORANGE } },
+	E02 = { { 0.0234, 0.0934, 0.0094 }, { -0.0523, 0.0934, 0.0157 }, size = 0.03, style = "slit", cols = { ORANGE, ORANGE } },
+	E03 = { { 0.0302, 0.0081, -0.1171 }, { -0.0344, 0.0081, -0.1149 }, size = 0.022, style = "slitflare", cols = { RED, RED } },
+	E04 = { { 0.0206, -0.0785, -0.0399 }, { -0.0261, -0.0785, -0.038 }, size = 0.017, style = "star", cols = { RED, RED } },
+	E05 = { { 0.0275, 0.0645, -0.1432 }, { -0.0261, 0.0645, -0.144 }, size = 0.014, style = "ring", cols = { RED, RED } },
+	E06 = { { 0.0151, -0.0166, -0.0385 }, { -0.0179, -0.0166, -0.0186 }, size = 0.017, style = "slit", cols = { RED, RED } },
+	E07 = { { -0.0083, -0.007, -0.0549 }, { -0.0426, -0.007, -0.0378 }, size = 0.014, style = "ring", cols = { RED, AMBER } },
+	E08 = { { 0.0179, 0.015, -0.0416 }, { -0.0151, 0.015, -0.036 }, size = 0.014, style = "slitflare", cols = { RED, RED } },
+	E09 = { { 0.0165, -0.0125, -0.0463 }, { -0.0385, -0.0125, -0.0385 }, size = 0.019, style = "star", cols = { WHITE, RED } },
+	E10 = { { 0.0234, -0.0469, -0.1191 }, { -0.0275, -0.0469, -0.1189 }, size = 0.022, style = "orb", cols = { WHITE, WHITE } },
+	E11 = { { 0.0481, 0.0521, -0.1083 }, { -0.0385, 0.0521, -0.1109 }, size = 0.03, style = "ring", cols = { ICE, ICE } },
+	E12 = { { 0.0275, 0.0384, -0.0978 }, { -0.0275, 0.0384, -0.0989 }, size = 0.025, style = "slit", cols = { GOLD, GOLD } },
+	E13 = { { 0.0165, 0.0081, -0.0259 }, { -0.022, 0.0081, -0.0251 }, size = 0.019, style = "slitflare", cols = { WHITE, GOLD } },
+	E14 = { { 0.0096, 0.0562, -0.0486 }, { -0.0137, 0.0562, -0.0484 }, size = 0.014, style = "star", cols = { WHITE, WHITE } },
+	E15 = { { 0.0099, -0.0184, -0.0168 }, { -0.003, -0.0184, -0.0168 }, size = 0.006, style = "star", cols = { GOLD, WHITE } },
 }
 
 -- Aura de furia dos chefes (metade da vida): Ignivar = chama carmesim; Malakar = trevas com veios vermelhos e olhos brancos
@@ -202,6 +219,8 @@ S.FURY = {
 	E04 = { kind = "crimson", core = Color3.fromRGB(255, 236, 210), a = Color3.fromRGB(255, 36, 18), b = Color3.fromRGB(110, 0, 0),
 		eye = Color3.fromRGB(255, 40, 30) },
 	E10 = { kind = "abyss", core = Color3.fromRGB(255, 255, 255), a = Color3.fromRGB(200, 0, 24), b = Color3.fromRGB(8, 0, 4),
+		eye = Color3.fromRGB(255, 255, 255) },
+	E15 = { kind = "radiant", core = Color3.fromRGB(255, 255, 255), a = Color3.fromRGB(255, 230, 140), b = Color3.fromRGB(120, 180, 255),
 		eye = Color3.fromRGB(255, 255, 255) },
 }
 
@@ -217,6 +236,25 @@ for k, st in pairs(S) do
 		st.ai.pref *= S.BODY_SCALE
 	end
 end
+
+-- Centro do punho medido na malha (Blender, hands2.py): deslocamento do osso da mao em fracoes de H,
+-- {direita, cima, tras}. Usado para colar o cabo da arma dentro do punho (sem flutuar nem atravessar).
+-- Medicoes nao confiaveis (E11) ficam de fora e usam o padrao.
+S.HANDS = {
+	E01 = { R = { -0.0091, 0.0694, -0.0035 }, L = { -0.0024, 0.058, -0.043 } },
+	E02 = { R = { 0.0226, 0.0702, 0.0122 }, L = { -0.0214, 0.0701, 0.0129 } },
+	E03 = { R = { 0.0366, 0.0024, 0.0255 }, L = { 0.0156, -0.003, 0.0055 } },
+	E04 = { R = { -0.0438, 0.0626, 0.0249 }, L = { 0.0322, 0.0377, 0.023 } },
+	E05 = { R = { 0.029, 0.0001, 0.0034 }, L = { -0.0297, 0.0042, 0.0043 } },
+	E06 = { R = { -0.031, 0.0606, 0.0229 }, L = { -0.0119, 0.0007, 0.0019 } },
+	E07 = { R = { -0.0129, -0.0086, -0.0038 }, L = { -0.0329, 0.0014, 0.008 } },
+	E08 = { R = { 0.0275, 0.0743, -0.021 }, L = { 0.0529, -0.0278, 0.0335 } },
+	E09 = { R = { 0.0331, 0.0605, -0.0062 }, L = { 0.0209, 0.0986, 0.0046 } },
+	E10 = { R = { -0.0497, 0.0745, 0.0269 }, L = { 0.072, 0.0758, 0.0784 } },
+	E12 = { R = { -0.0392, 0.0608, -0.0114 }, L = { 0.045, 0.0595, -0.0128 } },
+	E13 = { R = { -0.0402, 0.05, -0.025 }, L = { 0.055, -0.0209, 0.0254 } },
+	E14 = { R = { -0.0085, 0.0864, 0.0179 }, L = { 0.0316, -0.0163, 0.0034 } },
+}
 
 -- So ativa a skin se o modelo ja estiver em ReplicatedStorage.EnemySkins (fallback seguro para o rig antigo)
 function S.available(skin)

@@ -378,7 +378,10 @@ local function attachWeapon(st, side, wname, len)
 	fwd = if fwd.Magnitude > 1e-3 then fwd.Unit else Vector3.new(0, 0, -1)
 	local blade = (down * cos(rad(50)) + fwd * sin(rad(50))).Unit
 	local side3 = blade:Cross(down).Unit
-	local palm = hp + down * st.H * 0.035
+	-- cabo no centro do punho medido na malha; sem medicao, um pouco abaixo do osso da mao
+	local hm = EnemyStyles.HANDS and EnemyStyles.HANDS[st.model:GetAttribute("Skin")]
+	local off = hm and hm[side]
+	local palm = if off then hp + Vector3.new(off[1], off[2], off[3]) * st.H else hp + down * st.H * 0.035
 	-- X local (largura da lamina) = direcao do gume: nos golpes horizontais e verticais o gume lidera, nunca a face chata
 	local edge = side3:Cross(blade).Unit
 	local wcfg = st.style.weapon or {}
@@ -434,6 +437,9 @@ local function makeEyes(st)
 	end
 	local H = st.H
 	local isBoss = (st.style.tier or 0) >= 5 or st.style.title == "BOSS"
+	local style = e.style or "ring"
+	-- formato do globo por estilo (fenda = elipse achatada; anel/estrela/orbe = esfera)
+	local MESH_SCALE = { slit = Vector3.new(1.5, 0.32, 0.7), slitflare = Vector3.new(1.4, 0.42, 0.7) }
 	st.eyes = {}
 	for i = 1, 2 do
 		local o = e[i]
@@ -448,25 +454,37 @@ local function makeEyes(st)
 		p.CanTouch = false
 		p.CastShadow = false
 		p.Material = Enum.Material.Neon
-		p.Shape = Enum.PartType.Ball
 		local d = (e.size or 0.02) * H
 		p.Size = Vector3.new(d, d, d)
+		local sm = Instance.new("SpecialMesh")
+		sm.MeshType = Enum.MeshType.Sphere
+		sm.Scale = MESH_SCALE[style] or Vector3.one
+		sm.Parent = p
 		p.Transparency = 1
 		p.Parent = st.model -- fora do visual: o Highlight escurece o corpo, nunca o olho
 		local a = Instance.new("Attachment")
 		a.Parent = p
+		local col = (e.cols and e.cols[i]) or st.style.fx.core or Color3.new(1, 1, 1)
+		-- brilho principal: textura de cada estilo das referencias
+		local tex = if style == "ring" then TEX.Ring elseif style == "star" then TEX.Flare else TEX.Glow
+		local gs = if style == "ring" then 2.2 elseif style == "star" then 4.2 elseif style == "orb" then 3.4 else 2.4
 		local glow = emitter(a, {
-			Name = "EyeBloom", Texture = TEX.Glow, LightEmission = 1, Brightness = 5, LockedToPart = true,
-			Size = ns(d * 2.6, d * 3.2, 0), Transparency = ns(0.15, 0.4, 1), Lifetime = NumberRange.new(0.12, 0.2),
+			Name = "EyeBloom", Texture = tex, LightEmission = 1, Brightness = 5, LockedToPart = true,
+			Size = ns(d * gs * 0.85, d * gs, d * gs * 0.6), Transparency = ns(0.1, 0.35, 1), Lifetime = NumberRange.new(0.12, 0.22),
 			Rate = 0, Speed = NumberRange.new(0), ZOffset = 0.2,
+			Rotation = NumberRange.new(if style == "star" then 45 else 0), RotSpeed = NumberRange.new(if style == "star" then 40 else 0),
 		})
+		-- segundo traco: risco vertical (slitflare), fenda horizontal (slit), cruz girando (star), halo (ring/orb)
+		local sTex = if style == "slitflare" or style == "slit" then TEX.Line elseif style == "star" then TEX.Flare else TEX.Glow
+		local sSize = if style == "slitflare" then d * 7 elseif style == "slit" then d * 3.2 elseif style == "star" then d * 6 else d * 1.6
 		local streak = emitter(a, {
-			-- fiapo de luz que nasce do olho e escorre para tras com o movimento da cabeca
-			Name = "EyeStreak", Texture = TEX.Glow, LightEmission = 1, Brightness = 4,
-			Size = ns(d * 1.1, d * 0.5, 0), Transparency = ns(0.2, 0.55, 1), Lifetime = NumberRange.new(0.18, 0.32),
-			Rate = 0, Speed = NumberRange.new(0), VelocityInheritance = 0, Drag = 0, ZOffset = 0.1,
+			Name = "EyeStreak", Texture = sTex, LightEmission = 1, Brightness = 4, LockedToPart = true,
+			Size = ns(sSize * 0.7, sSize, sSize * 0.5), Transparency = ns(0.15, 0.45, 1), Lifetime = NumberRange.new(0.14, 0.26),
+			Rate = 0, Speed = NumberRange.new(0), ZOffset = 0.1,
+			Rotation = NumberRange.new(if style == "slitflare" then 90 else 0),
+			RotSpeed = NumberRange.new(if style == "star" then -25 else 0),
 		})
-		table.insert(st.eyes, { part = p, rel = rel, glow = glow, streak = streak, d = d })
+		table.insert(st.eyes, { part = p, rel = rel, glow = glow, streak = streak, d = d, col = col, style = style })
 	end
 	st.eyeBoss = isBoss
 end
@@ -606,7 +624,6 @@ local function updateEyesAndFury(st, dt, dist)
 	local cfg = FURY[st.model:GetAttribute("Skin")]
 	local lit = (aurora or furyOn) and not st.hidden and st.model:GetAttribute("ActionState") ~= "Defeated" and dist < 260
 	local head = st.bones.Head
-	local col = if furyOn and cfg then cfg.eye else (st.style.fx.core or Color3.new(1, 1, 1))
 	local tint = if furyOn and cfg then cfg.a else st.style.fx.a
 	local boss = st.eyeBoss or furyOn
 	local pulse = 0.85 + 0.15 * sin(st.t * 7.3)
@@ -614,14 +631,18 @@ local function updateEyesAndFury(st, dt, dist)
 		local p = eye.part
 		if lit then
 			p.CFrame = head.TransformedWorldCFrame * eye.rel
-			if p.Transparency ~= 0 then
+			local col = if furyOn and cfg then cfg.eye else eye.col
+			if p.Transparency ~= 0 or eye.lastFury ~= furyOn then
+				eye.lastFury = furyOn
 				p.Transparency = 0
 				p.Color = col
-				eye.glow.Color = ColorSequence.new(col, tint)
+				-- nucleo quase branco puxando para a cor do olho: le-se como luz saindo de dentro do globo
+				local hot = col:Lerp(Color3.new(1, 1, 1), 0.55)
+				eye.glow.Color = ColorSequence.new(hot, col)
 				eye.streak.Color = ColorSequence.new(col, tint)
 				eye.glow.Rate = if boss then 70 else 34
 				eye.glow.Brightness = if boss then 9 else 5
-				eye.streak.Rate = if boss then 46 else 18
+				eye.streak.Rate = if boss then 46 else 22
 			end
 			-- o bloom mora no proprio olho (LockedToPart); o rastro escorre com o giro da cabeca
 			local s = eye.d * (if boss then 1.0 else 0.85) * pulse
@@ -1224,8 +1245,19 @@ task.spawn(function()
 	while true do
 		task.wait(2)
 		for _, m in ipairs(enemiesFolder:GetChildren()) do
-			if not live[m] and m:GetAttribute("Skin") and m:FindFirstChild("HumanoidRootPart") then
-				setup(m)
+			local r = m:FindFirstChild("HumanoidRootPart")
+			local st = live[m]
+			if st then
+				-- o root saiu do streaming e voltou como outra instancia: religa (senao o visual congela)
+				if r and st.root ~= r then
+					st.root = r
+					st.smoothCF = nil
+				end
+			elseif m:GetAttribute("Skin") and r then
+				local ok, err = pcall(setup, m)
+				if not ok then
+					warn("[SkinnedEnemies] setup", m.Name, err)
+				end
 			end
 		end
 	end

@@ -158,6 +158,30 @@ end
 
 local npcCounter = 0
 
+-- marcadores de nome dos chefes no alto do ceu: acompanham o boss (devagar) e somem com ele
+local bossBeacons = {}
+task.spawn(function()
+	while true do
+		task.wait(0.5)
+		for m, marker in pairs(bossBeacons) do
+			local r = m.Parent and m:FindFirstChild("HumanoidRootPart")
+			if not r or not marker.Parent then
+				bossBeacons[m] = nil
+				if marker.Parent then
+					marker:Destroy()
+				end
+			else
+				local tag = marker:FindFirstChild("BossNameTag")
+				local alive = m:GetAttribute("ActionState") ~= "Defeated" and m:GetAttribute("ActionState") ~= "Hidden"
+				if tag then
+					tag.Enabled = alive
+				end
+				marker.CFrame = CFrame.new(r.Position + Vector3.new(0, m:GetAttribute("BeaconLift") or 60, 0))
+			end
+		end
+	end
+end)
+
 local function createEnemyModel(specKey, homePos, zoneName, arenaIdx)
 	npcCounter += 1
 	local seedIdx = npcCounter
@@ -284,15 +308,37 @@ local function createEnemyModel(specKey, homePos, zoneName, arenaIdx)
 	if spec.tier >= 4 then
 		local isBoss = spec.tier >= 5
 		local topY = (if rigData then rigData.highestY else rootSize.Y * 0.5)
+		-- marcador no ALTO do ceu, num modelo Persistent: aparece para o jogador de muito longe, mesmo antes do
+		-- boss ser carregado pelo streaming; tamanho fixo em pixels (legivel a qualquer distancia)
+		local beacons = Workspace:FindFirstChild("BossBeacons")
+		if not beacons then
+			beacons = Instance.new("Model")
+			beacons.Name = "BossBeacons"
+			beacons.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+			beacons.Parent = Workspace
+		end
+		local lift = topY + (if isBoss then 85 else 60)
+		local marker = Instance.new("Part")
+		marker.Name = "BossBeacon_" .. tostring(model.Name)
+		marker.Anchored = true
+		marker.CanCollide = false
+		marker.CanQuery = false
+		marker.CanTouch = false
+		marker.Transparency = 1
+		marker.Size = Vector3.new(1, 1, 1)
+		marker.CFrame = CFrame.new(root.Position + Vector3.new(0, lift, 0))
+		marker.Parent = beacons
+		model:SetAttribute("BeaconLift", lift)
+		bossBeacons[model] = marker
 		local tag = Instance.new("BillboardGui")
 		tag.Name = "BossNameTag"
-		tag.Size = if isBoss then UDim2.fromScale(34, 9) else UDim2.fromScale(24, 6)
-		tag.StudsOffset = Vector3.new(0, topY + (if isBoss then 9 else 6), 0)
-		tag.MaxDistance = if isBoss then 900 else 600
+		tag.Size = if isBoss then UDim2.new(0, 300, 0, 84) else UDim2.new(0, 220, 0, 60)
+		tag.MaxDistance = 8000
 		tag.AlwaysOnTop = true -- visivel de longe mesmo atras do relevo (arenas em fossos/plataformas)
 		tag.LightInfluence = 0
 		tag.Brightness = 1.6
-		tag.Parent = root
+		tag.Adornee = marker
+		tag.Parent = marker
 		local accent = if spec.vfxColor then spec.vfxColor else Color3.fromRGB(255, 120, 180)
 		local t1 = Instance.new("TextLabel")
 		t1.BackgroundTransparency = 1
@@ -614,7 +660,7 @@ local function enemiesInArc(origin, aimLook, range, minDot)
 			local toEnemy = e.root.Position - origin
 			local flat = Vector3.new(toEnemy.X, 0, toEnemy.Z)
 			local flatDist = flat.Magnitude
-			if flatDist <= range + e.root.Size.X * 0.55 and math.abs(toEnemy.Y) <= 16 then
+			if flatDist <= range + e.root.Size.X * 0.55 and math.abs(toEnemy.Y) <= 16 + e.root.Size.Y * 0.5 then
 				local dot = if flatDist > 0.5 then flat.Unit:Dot(aimLook) else 1
 				if dot > minDot or flatDist < 8 then
 					table.insert(list, { e = e, flat = flat, dist = flatDist })
@@ -736,6 +782,7 @@ CombatAction.OnServerEvent:Connect(function(player, actionType, payload, variant
 	local impactDelay = if isSpecial then (CombatConfig.PLAYER.SpecialImpactDelay or 0.16)
 		elseif variantKind == "Plunge" then 0.30
 		elseif variantKind == "DashSlash" then 0.11
+		elseif variantKind == "AirSlash" then 0.17 -- chega na investida aerea antes do corte
 		else ((CombatConfig.PLAYER.ComboImpactDelay or {})[comboAtSwing] or 0.08)
 	task.delay(impactDelay, function()
 	if not player.Parent or not root.Parent then
@@ -1277,7 +1324,20 @@ local function stepEnemy(e, dt, now, clock)
 				e.comboLeft = 0
 				e.model:SetAttribute("ComboFinisher", false)
 				e.nextAttackAt = math.max(e.nextAttackAt, now + spec.attackCooldown * 0.8 * cdm)
-				setEnemyState(e, "Recover", if spec.tier >= 4 then 0.56 else 0.38)
+				-- recuo com dash (e salto nos niveis altos) apos o combo: quanto maior a hierarquia, mais frequente
+				if targetRoot and math.random() < 0.25 + spec.tier * 0.1 then
+					local side = Vector3.new(-flatDir.Z, 0, flatDir.X) * e.strafeSign
+					e.avoidDir = (-flatDir * 0.85 + side * 0.45).Unit
+					e.strafeSign = -e.strafeSign
+					e.dashStrike = false
+					if spec.tier >= 3 and e.airHeight <= 0.1 and math.random() < 0.5 then
+						e.airVelY = 24
+					end
+					setEnemyState(e, "Dash", 0.26)
+					CombatVFXEvent:FireAllClients("EnemyDash", e.root.Position, spec.vfxColor, spec.tier, e.avoidDir)
+				else
+					setEnemyState(e, "Recover", if spec.tier >= 4 then 0.56 else 0.38)
+				end
 			end
 		end
 
@@ -1291,8 +1351,26 @@ local function stepEnemy(e, dt, now, clock)
 		e.stateTimer -= dt
 		moveWithObstacleAvoidance(e, e.avoidDir, spec.chaseSpeed * 2.35 * spd, dt)
 		e.model:SetAttribute("ActionState", "Dash")
+		if e.dashStrike and targetRoot and targetDist <= spec.attackRange * 1.25 then
+			e.stateTimer = 0 -- chegou: corta direto do dash
+		end
 		if e.stateTimer <= 0 then
-			setEnemyState(e, "Chase", 0)
+			if e.dashStrike and targetRoot and targetDist <= spec.attackRange * 1.4 then
+				-- investida + corte (dash strike): golpe rapido sem voltar a perseguir
+				e.dashStrike = false
+				e.attackPattern = (e.attackPattern % 3) + 1
+				e.comboLeft = (if spec.tier >= 4 then 2 elseif spec.tier == 3 then 1 else 0) + (if e.fury or auroraActive() then 1 else 0)
+				e.model:SetAttribute("ComboFinisher", false)
+				local w = if spec.tier >= 4 then 0.14 else 0.18
+				e.model:SetAttribute("WindupDur", w)
+				faceTarget()
+				setEnemyState(e, "Windup", w)
+				e.model:SetAttribute("AttackPattern", e.attackPattern)
+				e.nextAttackAt = now + (spec.attackCooldown + w) * cdm
+			else
+				e.dashStrike = false
+				setEnemyState(e, "Chase", 0)
+			end
 		end
 
 	elseif e.state == "Return" then
@@ -1387,8 +1465,10 @@ local function stepEnemy(e, dt, now, clock)
 				local isFlank = (spec.tier >= 3 and ((math.floor(clock) + e.seedIdx) % 3 == 0))
 				local dashDir = if isFlank then (Vector3.new(-flatDir.Z, 0, flatDir.X) * e.strafeSign * 0.8 + flatDir * 0.5).Unit else flatDir
 				e.avoidDir = dashDir
+				-- perto o bastante: o dash termina num corte (investida); longe: so encurta a distancia
+				e.dashStrike = targetDist < spec.attackRange * 4 and now >= e.nextAttackAt - 0.6
 				setEnemyState(e, "Dash", if spec.tier == 2 then 0.26 elseif spec.tier == 3 then 0.34 else 0.42)
-				if spec.jumpEnabled and (playerElevated or (e.seedIdx % 2 == 0)) and e.airHeight <= 0.1 then
+				if (spec.jumpEnabled or spec.tier >= 3) and (playerElevated or math.random() < 0.2 + spec.tier * 0.08) and e.airHeight <= 0.1 then
 					e.airVelY = 28
 				end
 				CombatVFXEvent:FireAllClients("EnemyDash", e.root.Position, spec.vfxColor, spec.tier, dashDir)
@@ -1555,17 +1635,41 @@ task.spawn(function()
 		return
 	end
 
-	for _, zA in ipairs(CombatConfig.ZONES.ZoneA) do
-		for i = 1, zA.count do
-			local ang = (i / zA.count) * math.pi * 2
-			createEnemyModel("EnemyWeak_N2", zA.center + Vector3.new(math.cos(ang) * zA.radius * 0.6, 0, math.sin(ang) * zA.radius * 0.6), zA.name, 0)
+	-- Floresta Sakura: mais inimigos e bem separados (fracos perto do spawn nas clareiras A, fortes na mata B)
+	local sakuraPlaced = {}
+	local function scatter(key, z, count, minSep, spread)
+		local rng = Random.new(#z.name * 104729 + math.floor(z.center.X))
+		for i = 1, count do
+			local best
+			for _try = 1, 60 do
+				local a = rng:NextNumber() * math.pi * 2
+				local r = spread * math.sqrt(rng:NextNumber())
+				local p = z.center + Vector3.new(math.cos(a) * r, 0, math.sin(a) * r)
+				local ok = true
+				for _, q in ipairs(sakuraPlaced) do
+					if (Vector3.new(q.X - p.X, 0, q.Z - p.Z)).Magnitude < minSep then
+						ok = false
+						break
+					end
+				end
+				if ok then
+					best = p
+					break
+				end
+			end
+			if not best then
+				local ang = (i / count) * math.pi * 2
+				best = z.center + Vector3.new(math.cos(ang) * spread * 0.7, 0, math.sin(ang) * spread * 0.7)
+			end
+			table.insert(sakuraPlaced, best)
+			createEnemyModel(key, best, z.name, 0)
 		end
 	end
+	for _, zA in ipairs(CombatConfig.ZONES.ZoneA) do
+		scatter("EnemyWeak_N2", zA, zA.count + 2, 46, zA.radius * 1.9)
+	end
 	for _, zB in ipairs(CombatConfig.ZONES.ZoneB) do
-		for i = 1, zB.count do
-			local ang = (i / zB.count) * math.pi * 2
-			createEnemyModel("EnemyStrong_N3", zB.center + Vector3.new(math.cos(ang) * zB.radius * 0.6, 0, math.sin(ang) * zB.radius * 0.6), zB.name, 0)
-		end
+		scatter("EnemyStrong_N3", zB, zB.count + 1, 56, zB.radius * 1.9)
 	end
 	for idx, zC in ipairs(CombatConfig.ZONES.ZoneC) do
 		createEnemyModel("MiniBoss_N4", zC.center, zC.name, idx)
@@ -1607,16 +1711,19 @@ task.spawn(function()
 					local hits = Workspace:GetPartBoundsInBox(CFrame.new(p.X, gy + 1, p.Z), Vector3.new(12, 6, 12), lavaParams)
 					return #hits == 0
 				end
+				local placed = {} -- todos os inimigos da regiao: separacao vale tambem entre territorios vizinhos
 				for _, z in ipairs(region.enemyZones) do
 					local spec = CombatConfig.ENEMIES[z.key]
 					if spec then
 						local rng = Random.new(#z.name * 7919 + math.floor(z.at.X))
-						local minSep = if spec.tier >= 3 then 30 else 22
-						local spread = z.radius * 1.6
-						local placed = {}
-						for _ = 1, z.count do
+						-- servidores de ate 10 jogadores: o dobro de inimigos comuns, cada um no seu espaco (luta 1x1
+						-- sem outro inimigo entrando): separacao bem maior que o raio de aggro, territorio mais amplo
+						local minSep = if spec.tier >= 3 then 78 else 62
+						local spread = math.min(z.radius * 4.4, 150)
+						local count = if spec.tier >= 3 then z.count + 2 else z.count * 2
+						for _ = 1, count do
 							local best = nil
-							for _try = 1, 40 do
+							for _try = 1, 60 do
 								local a = rng:NextNumber() * math.pi * 2
 								local r = spread * math.sqrt(rng:NextNumber())
 								local p = region.origin + z.at + Vector3.new(math.cos(a) * r, 0, math.sin(a) * r)
@@ -1625,6 +1732,13 @@ task.spawn(function()
 									if (Vector3.new(q.X - p.X, 0, q.Z - p.Z)).Magnitude < minSep then
 										ok = false
 										break
+									end
+								end
+								-- arenas de mini boss/boss ficam livres (territorio deles)
+								for _, d in ipairs(region.domains) do
+									local dp = region.origin + d.at
+									if ok and (Vector3.new(dp.X - p.X, 0, dp.Z - p.Z)).Magnitude < 130 then
+										ok = false
 									end
 								end
 								if ok and goodSpot(p) then
@@ -1666,7 +1780,38 @@ task.spawn(function()
 			acc = 0
 			clock += tickDt
 			local now = os.clock()
+			-- posicoes dos jogadores uma vez por tick (no maximo 10 por servidor)
+			local pPos = {}
+			for _, pl in ipairs(Players:GetPlayers()) do
+				local r = pl.Character and pl.Character:FindFirstChild("HumanoidRootPart")
+				if r then
+					table.insert(pPos, r.Position)
+				end
+			end
 			for _, e in ipairs(activeEnemies) do
+				-- dormencia: sem jogador a 420 studs e em repouso/patrulha, a IA nao roda (mapa cheio sem custo)
+				e.dormCheck = (e.dormCheck or 0) - tickDt
+				if e.dormCheck <= 0 then
+					e.dormCheck = 0.8 + math.random() * 0.4
+					local nearest = math.huge
+					local ep = e.root and e.root.Position
+					if ep then
+						for _, p in ipairs(pPos) do
+							nearest = math.min(nearest, (p - ep).Magnitude)
+						end
+					end
+					local calm = e.state == "Patrol" or e.state == "Idle" or e.state == "Observe"
+					e.dormant = calm and nearest > 420
+				end
+				if e.dormant then
+					if not e.dormSet then
+						e.dormSet = true
+						e.model:SetAttribute("ActionState", "Idle")
+						e.model:SetAttribute("MoveSpeedNorm", 0)
+					end
+					continue
+				end
+				e.dormSet = false
 				local ok, err = pcall(stepEnemy, e, tickDt, now, clock)
 				if not ok then
 					warn("[Dreamcore RPG] IA falhou em", e.model.Name, err)

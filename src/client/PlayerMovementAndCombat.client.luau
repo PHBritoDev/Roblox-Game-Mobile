@@ -289,9 +289,11 @@ local function triggerAttack()
 	-- Combate aereo: no ar com um inimigo proximo (no ar ou abaixo), a mira trava nele e o golpe avanca em 3D
 	local airTarget = nil
 	if airborne then
-		local near = findBestTarget(22)
+		-- depois do pulo duplo o alcance da perseguicao aerea cresce (alcanca alados no ar); longe demais nao funciona
+		local dbl = jumpCount >= 2
+		local near = findBestTarget(if dbl then 30 else 22)
 		local nr = near and near:FindFirstChild("HumanoidRootPart")
-		if nr and math.abs(nr.Position.Y - root.Position.Y) < 15 then
+		if nr and math.abs(nr.Position.Y - root.Position.Y) < (if dbl then 24 else 15) then
 			airTarget = nr
 		end
 	end
@@ -337,9 +339,14 @@ local function triggerAttack()
 		root.CFrame = CFrame.lookAt(root.Position, root.Position + aimDir)
 		-- investida 3D ate ~4 studs do alvo e flutua um instante para encadear o proximo golpe no ar
 		local gap = math.max(0, d.Magnitude - (airTarget.Size.X * 0.5 + 3.5))
-		local spd = math.min(62, gap / 0.14)
+		local lt = if gap > 9 then 0.18 else 0.14
+		local spd = math.min(115, gap / lt)
 		root.AssemblyLinearVelocity = if d.Magnitude > 0.1 then d.Unit * spd else Vector3.zero
-		task.delay(0.14, function()
+		local vfxBind = ReplicatedStorage:FindFirstChild("LocalVFXSignal")
+		if gap > 9 and vfxBind and vfxBind:IsA("BindableEvent") then
+			vfxBind:Fire("PlayerDash", root.Position, Color3.fromRGB(255, 214, 160), 1.0, d.Unit)
+		end
+		task.delay(lt, function()
 			if root.Parent then
 				local v = root.AssemblyLinearVelocity
 				root.AssemblyLinearVelocity = Vector3.new(v.X * 0.15, 7, v.Z * 0.15)

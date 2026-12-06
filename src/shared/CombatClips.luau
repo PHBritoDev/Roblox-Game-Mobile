@@ -520,8 +520,96 @@ C.EnemyStrong_N3_Strike_1 = {
 		{ t = 0.10, name = "GroundSlam", forward = 6.5, radius = 9, power = 1.3 },
 	},
 }
-C.EnemyStrong_N3_Windup_2 = C.EnemyStrong_N3_Windup_1
-C.EnemyStrong_N3_Strike_2 = C.EnemyStrong_N3_Strike_1
+-- golpe 2: varredura horizontal com as duas maos (da direita para a esquerda)
+C.EnemyStrong_N3_Windup_2 = {
+	duration = 0.52,
+	keys = {
+		keyFrom(N3_GUARD, 0),
+		keyFrom(N3_GUARD, 0.40, {
+			R = { y = -0.4, z = 0.3, ry = -35 }, W = { ry = -40 }, N = { ry = 30 },
+			RS = { yaw = 110, pitch = 10, twist = -30 }, RW = { rx = 20 },
+			LS = { yaw = 90, pitch = 6 }, LW = { rx = 20 }, RH = { yaw = 16, pitch = -84 }, LH = { yaw = 6, pitch = -100 },
+		}, "out"),
+		keyFrom(N3_GUARD, 0.52, {
+			R = { y = -0.42, z = 0.32, ry = -38 }, W = { ry = -42 }, N = { ry = 30 },
+			RS = { yaw = 114, pitch = 12, twist = -30 }, RW = { rx = 20 }, LS = { yaw = 94, pitch = 8 }, LW = { rx = 20 },
+		}),
+	},
+}
+C.EnemyStrong_N3_Strike_2 = {
+	duration = 0.40,
+	keys = {
+		keyFrom(N3_GUARD, 0, {
+			R = { y = -0.42, z = 0.32, ry = -38 }, W = { ry = -42 },
+			RS = { yaw = 114, pitch = 12, twist = -30 }, RW = { rx = 20 }, LS = { yaw = 94, pitch = 8 }, LW = { rx = 20 },
+		}),
+		keyFrom(N3_GUARD, 0.10, {
+			R = { y = -0.5, z = -0.9, ry = 35 }, W = { ry = 45 }, N = { ry = -20 },
+			RS = { yaw = -70, pitch = -4, twist = -70 }, RW = { rx = -40 },
+			LS = { yaw = -60, pitch = -8, twist = -70 }, LW = { rx = -40 },
+			RH = { yaw = 10, pitch = -120 }, LH = { yaw = 4, pitch = -60 },
+		}, "snap"),
+		keyFrom(N3_GUARD, 0.26, {
+			R = { y = -0.5, z = -0.9, ry = 38 }, W = { ry = 46 },
+			RS = { yaw = -74, pitch = -8, twist = -70 }, RW = { rx = -42 }, LS = { yaw = -64, pitch = -10, twist = -70 }, LW = { rx = -42 },
+		}, "hold"),
+		keyFrom(N3_GUARD, 0.40),
+	},
+	markers = { { t = 0.05, name = "Slash", height = 0.9, roll = 4, sweep = 1, radius = 9, forward = 1, heavy = true } },
+}
+-- golpe 3: agacha e sobe girando (uppercut em espiral) — finalizador
+C.EnemyStrong_N3_Windup_3 = {
+	duration = 0.52,
+	keys = {
+		keyFrom(N3_GUARD, 0),
+		keyFrom(N3_GUARD, 0.40, {
+			R = { y = -0.9, z = 0.3, rx = 18 }, W = { rx = 24 },
+			RS = { yaw = 30, pitch = -70, twist = -20 }, RW = { rx = 40 }, LS = { yaw = 20, pitch = -70 }, LW = { rx = 40 },
+			RH = { yaw = 20, pitch = -60 }, LH = { yaw = 10, pitch = -120 },
+		}, "out"),
+		keyFrom(N3_GUARD, 0.52, {
+			R = { y = -0.95, z = 0.32, rx = 20 }, W = { rx = 26 },
+			RS = { yaw = 32, pitch = -72, twist = -20 }, RW = { rx = 40 }, LS = { yaw = 22, pitch = -72 }, LW = { rx = 40 },
+			RH = { yaw = 20, pitch = -58 }, LH = { yaw = 10, pitch = -122 },
+		}),
+	},
+}
+C.EnemyStrong_N3_Strike_3 = {
+	duration = 0.42,
+	keys = {
+		keyFrom(N3_GUARD, 0, {
+			R = { y = -0.95, z = 0.32, rx = 20 }, W = { rx = 26 },
+			RS = { yaw = 32, pitch = -72, twist = -20 }, RW = { rx = 40 }, LS = { yaw = 22, pitch = -72 }, LW = { rx = 40 },
+		}),
+		keyFrom(N3_GUARD, 0.12, {
+			R = { y = 0.4, z = -0.8, rx = -20, ry = 180 }, W = { rx = -12 },
+			RS = { yaw = 10, pitch = 95 }, RW = { rx = -20 }, LS = { yaw = 10, pitch = 90 }, LW = { rx = -20 },
+			RH = { yaw = 10, pitch = -120 }, LH = { yaw = 4, pitch = -70 },
+		}, "snap"),
+		keyFrom(N3_GUARD, 0.26, { R = { y = 0.2, ry = 360 }, RS = { yaw = 20, pitch = 60 }, LS = { yaw = 20, pitch = 56 } }),
+		keyFrom(N3_GUARD, 0.42, { R = { ry = 360 } }),
+	},
+	markers = {
+		{ t = 0.05, name = "Slash", height = 1.2, roll = 80, sweep = -1, radius = 8, forward = 1, heavy = true },
+		{ t = 0.18, name = "Ring", radius = 10 },
+	},
+	rootYawWrap = true,
+}
+-- N.2: terceiro golpe — corte giratorio
+C.EnemyWeak_N2_Windup_3 = C.EnemyWeak_N2_Windup_1
+C.EnemyWeak_N2_Strike_3 = {
+	duration = 0.38,
+	keys = {
+		keyFrom(N2_GUARD, 0, { RS = { yaw = 72, pitch = -18, twist = -30 }, RW = { rx = 20, ry = 22 } }),
+		keyFrom(N2_GUARD, 0.18, { R = { y = -0.3, ry = 180 }, RS = { yaw = 90, pitch = 0, twist = -80 }, RW = { rx = -60 }, LS = { yaw = 60, pitch = -20 } }, "snap"),
+		keyFrom(N2_GUARD, 0.38, { R = { ry = 360 } }),
+	},
+	markers = {
+		{ t = 0.06, name = "Slash", height = 0.3, roll = 0, sweep = 1, radius = 6.5, forward = 0 },
+		{ t = 0.2, name = "Slash", height = 0.5, roll = 8, sweep = 1, radius = 6.5, forward = 0 },
+	},
+	rootYawWrap = true,
+}
 
 -- N.4 Mini Boss: foices gemeas — corte em X e giro duplo
 local N4_GUARD = {
@@ -630,7 +718,31 @@ C.FinalBoss_N5_Strike_1 = {
 	},
 }
 C.FinalBoss_N5_Windup_2 = C.FinalBoss_N5_Windup_1
-C.FinalBoss_N5_Strike_2 = C.FinalBoss_N5_Strike_1
+-- golpe 2 do boss: varredura giratoria da alabarda (360 graus)
+C.FinalBoss_N5_Strike_2 = {
+	duration = 0.44,
+	keys = {
+		keyFrom(N5_GUARD, 0, { RS = { yaw = 154, pitch = 20, twist = -40 }, LS = { yaw = 60, pitch = 0 } }),
+		keyFrom(N5_GUARD, 0.20, { R = { y = -0.2, ry = 200 }, RS = { yaw = 96, pitch = 2, twist = -80 }, RW = { rx = -70 }, LS = { yaw = 80, pitch = -10 } }, "snap"),
+		keyFrom(N5_GUARD, 0.44, { R = { ry = 360 }, RS = { yaw = 60, pitch = -10 } }),
+	},
+	markers = {
+		{ t = 0.06, name = "Slash", height = 1.0, roll = 0, sweep = 1, radius = 16, forward = 0, heavy = true },
+		{ t = 0.22, name = "Slash", height = 1.4, roll = 6, sweep = 1, radius = 16, forward = 0, heavy = true },
+		{ t = 0.20, name = "Ring", radius = 20 },
+	},
+	rootYawWrap = true,
+}
+C.MiniBoss_N4_Windup_3 = C.EnemyStrong_N3_Windup_1
+C.MiniBoss_N4_Strike_3 = {
+	duration = 0.42,
+	keys = C.EnemyStrong_N3_Strike_1.keys,
+	markers = {
+		{ t = 0.05, name = "Slash", height = 1.6, roll = 80, sweep = 1, radius = 11, forward = 1, heavy = true },
+		{ t = 0.05, name = "Slash", height = 1.6, roll = 100, sweep = -1, radius = 11, forward = 1, heavy = true },
+		{ t = 0.10, name = "GroundSlam", forward = 7, radius = 12, power = 1.6 },
+	},
+}
 C.FinalBoss_N5_Windup_3 = C.EnemyStrong_N3_Windup_1
 C.FinalBoss_N5_Strike_3 = {
 	duration = 0.46,

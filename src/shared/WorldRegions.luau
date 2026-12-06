@@ -89,7 +89,7 @@ WorldRegions.LIST = {
 table.insert(WorldRegions.LIST, {
 	id = "Inferno",
 	order = 3,
-	displayName = "Abismo de Malakar",
+	displayName = "Abismo de Emperathor",
 	subtitle = "Mundo III — O Reino Infernal",
 	origin = Vector3.new(0, 0, -7200),
 	half = 2000,
@@ -110,8 +110,8 @@ table.insert(WorldRegions.LIST, {
 	},
 	domains = {
 		{ key = "InfernoMini_Skulls", name = "Arena dos Cranios Gemeos", at = Vector3.new(-950, 0, -500), kind = "mini" },
-		{ key = "InfernoMini_Pinnacle", name = "Pinaculo da Chama Rubra", at = Vector3.new(950, 0, -510), kind = "mini" },
-		{ key = "InfernoBoss", name = "Cidadela de Malakar", at = Vector3.new(0, 0, -1356), kind = "boss" },
+		{ key = "InfernoMini_Pinnacle", name = "Pinaculo da Chama Rubra", at = Vector3.new(950, 0, -430), kind = "mini" }, -- centro da mesa (antes: dentro do cristal)
+		{ key = "InfernoBoss", name = "Cidadela de Emperathor", at = Vector3.new(0, 0, -1356), kind = "boss" },
 	},
 	skybox = { Rt = 107498476219748, Lf = 132873130717507, Up = 83541245615262, Dn = 106182490139153, Bk = 123799285144610, Ft = 78886007439899 },
 	lighting = {

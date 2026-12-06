@@ -356,11 +356,12 @@ local function flightThink(e, now, dist, dir, reach, targetAir)
 		return false
 	end
 	if not sk.flying then
-		if now >= sk.flyReadyAt and (dist > reach * 2.8 or (targetAir and dist < reach * 2.5)) and math.random() < 0.55 then
+		if now >= sk.flyReadyAt and (dist > reach * 1.9 or (targetAir and dist < reach * 2.5)) and math.random() < 0.8 then
 			sk.flying = true
 			sk.flyTarget = e.H * (if targetAir then 0.55 else 0.85)
-			sk.flyUntil = now + 6
-			sk.flyReadyAt = now + 9 + math.random() * 5
+			sk.flyUntil = now + 4 + math.random() * 2
+			sk.flyRetreatUntil = 0
+			sk.flyReadyAt = now + 4.5 + math.random() * 3
 			e.model:SetAttribute("Flying", true)
 			play(e, "TakeOff", 1)
 			return true
@@ -368,7 +369,7 @@ local function flightThink(e, now, dist, dir, reach, targetAir)
 		return false
 	end
 	-- em voo: mergulha quando perto, ou pousa se o tempo acabar
-	if dist <= reach * 1.7 or now >= sk.flyUntil then
+	if (dist <= reach * 1.7 and now >= (sk.flyRetreatUntil or 0)) or now >= sk.flyUntil then
 		if now >= sk.attackReadyAt - 0.3 then
 			faceTo(e, e.pos + dir)
 			play(e, "DiveStrike", 1)
@@ -460,7 +461,16 @@ function AI.step(e, dt, now)
 				sk.wasAttacking = false
 				local pause = spec.attackCooldown * api.enemyCooldownMult(e) * (1.25 - aggr * 0.6) * (0.8 + math.random() * 0.4)
 				sk.attackReadyAt = now + pause
-				if math.random() < ai.dashOut and dist < reach * 1.2 then
+				if canFly(e) and not sk.flying and now >= sk.flyReadyAt - 2 and math.random() < 0.5 then
+					-- alados: decolam no meio da luta para recuar pelo ar e voltar mergulhando
+					sk.flying = true
+					sk.flyTarget = e.H * 0.75
+					sk.flyRetreatUntil = now + 1.1 + math.random() * 0.6
+					sk.flyUntil = now + 3.5 + math.random() * 1.5
+					sk.flyReadyAt = now + 4 + math.random() * 3
+					e.model:SetAttribute("Flying", true)
+					play(e, "TakeOff", 1)
+				elseif math.random() < ai.dashOut + tier * 0.06 and dist < reach * 1.2 then
 					sk.dashDir = -dir
 					e.iframeUntil = now + 0.2
 					if tier >= 4 and math.random() < 0.4 then
@@ -542,9 +552,11 @@ function AI.step(e, dt, now)
 						play(e, table.remove(sk.chain, 1), 1)
 						claimAttack(target, e, now, 1.5)
 					end
-				-- 6) mini boss/boss: dashes encadeados de aproximacao em zigue-zague (recarga 0.5 s)
-				elseif tier >= 4 and dist > reach * 1.3 and dist < reach * 4.5 and now >= sk.dashReadyAt and r < 0.55 + aggr * 0.3 then
-					sk.dashReadyAt = now + 0.5
+				-- 6) dashes de aproximacao em zigue-zague, chegando atacando (mini boss/boss: recarga 0.5 s;
+				--    comuns tambem usam, com recarga e chance que crescem com a hierarquia)
+				elseif dist > reach * 1.3 and dist < reach * 4.5 and now >= sk.dashReadyAt
+					and r < (if tier >= 4 then 0.55 + aggr * 0.3 else 0.3 + tier * 0.08 + aggr * 0.2) then
+					sk.dashReadyAt = now + (if tier >= 4 then 0.5 elseif tier == 3 then 1.1 else 1.7)
 					local side = Vector3.new(-dir.Z, 0, dir.X) * (if math.random() < 0.5 then 1 else -1)
 					local zig = math.random() < 0.45
 					sk.dashDir = if zig then (dir * 0.8 + side * 0.6).Unit else dir
@@ -557,11 +569,11 @@ function AI.step(e, dt, now)
 				elseif dist > reach * 1.5 and dist < reach * 3.6 and now >= sk.gapReadyAt and now >= sk.attackReadyAt and r < ai.gap and crowd < maxCrowd then
 					sk.gapReadyAt = now + 5.5 - aggr * 2
 					faceTo(e, tpos)
-					play(e, if tier >= 4 and math.random() < 0.35 then "JumpSlash" else (ai.gapCloser or "DashStrike"), 1)
+					play(e, if tier >= 3 and math.random() < (if tier >= 4 then 0.4 else 0.25) then "JumpSlash" else (ai.gapCloser or "DashStrike"), 1)
 					claimAttack(target, e, now, 1.5)
 				-- 8) dash para frente quando longe
 				elseif dist > reach * 2.2 and now >= sk.dashReadyAt and r < ai.dashIn * 0.6 then
-					sk.dashReadyAt = now + (if tier >= 4 then 0.5 else 2.5)
+					sk.dashReadyAt = now + (if tier >= 4 then 0.5 elseif tier == 3 then 1.2 else 1.8)
 					sk.dashDir = dir
 					play(e, "DashF", 1)
 				end
@@ -569,7 +581,10 @@ function AI.step(e, dt, now)
 			if not sk.move then
 				if sk.flying then
 					-- voo: persegue ou recua pelo ar mantendo altura, inclinando nas curvas (cliente)
-					local want = if dist > reach * 1.4 then dir else (if dist < reach * 0.8 then -dir else Vector3.zero)
+					local want = if now < (sk.flyRetreatUntil or 0) then (-dir + Vector3.new(-dir.Z, 0, dir.X) * e.strafeSign * 0.5).Unit
+						elseif dist > reach * 1.4 then dir
+						elseif dist < reach * 0.8 then -dir
+						else Vector3.zero
 					if want.Magnitude > 0 then
 						slide(e, want, spec.chaseSpeed * spd * 1.25 * dt)
 						e.moveSpeedNorm = 1

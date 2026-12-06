@@ -36,6 +36,16 @@ local function dist(ax, az, b)
 	return math.sqrt(dx * dx + dz * dz)
 end
 
+-- progresso (0..1) da rampa do Pinaculo pelo angulo em torno do centro; nil fora do arco de 150 graus
+local RAMP_A0, RAMP_SPAN = math.rad(90), math.rad(150)
+function M.pinnacleRampT(dx, dz)
+	local da = (math.atan2(dz, dx) - RAMP_A0) % (2 * math.pi)
+	if da > RAMP_SPAN then
+		return if da < RAMP_SPAN + 0.12 then 1 else nil
+	end
+	return da / RAMP_SPAN
+end
+
 local ROADS = {
 	{ hw = 11, pts = { { 0, 1600 }, { 30, 1380 }, { -20, 1150 }, { 30, 900 }, { 0, 620 }, { -30, 330 }, { 10, 40 }, { 0, -260 }, { 0, -560 }, { 0, -1050 }, { 0, -1190 } }, name = "Via dos Condenados" },
 	{ hw = 8, pts = { { 30, 900 }, { -300, 760 }, { -560, 520 }, { -760, 160 }, { -880, -180 }, { -950, -380 } }, name = "Trilha das Agulhas" },
@@ -125,6 +135,14 @@ function M.build(region, parentFolder, setStage)
 		local dP = dist(x, z, PINNACLE)
 		if dP < 240 then
 			h = math.max(h, 70 - 76 * Kit.smoothstep(110 + 10 * math.noise(x / 30, z / 30, 4), 150, dP))
+			-- rampa em espiral esculpida no penhasco (sul -> oeste): chega da Trilha das Laminas ao topo, sem degraus soltos
+			local rt = M.pinnacleRampT(x - PINNACLE.X, z - PINNACLE.Y)
+			if rt then
+				local w = 1 - Kit.smoothstep(10, 16, math.abs(dP - (150 - 22 * rt)))
+				if w > 0 then
+					h = Kit.lerp(h, 70 * rt, w)
+				end
+			end
 		end
 		-- arena dos cranios: bacia pavimentada levemente afundada
 		local dS = dist(x, z, SKULLS)
@@ -567,16 +585,15 @@ function M.buildPinnacle(region, parent)
 			soulBrazier(cx + math.cos(a + 0.3) * 80, cz + math.sin(a + 0.3) * 80, f, nil, 1.5)
 		end
 	end
-	-- rampa espiral de pedra para subir a mesa (lado sul)
-	local baseY = Kit.groundAt(cx, cz + 200) or 6
+	-- degraus de pedra assentados na rampa esculpida no terreno (seguem o chao real, nunca flutuam)
 	local steps = 26
-	for i = 0, steps - 1 do
+	for i = 1, steps - 1 do
 		local t = i / steps
 		local a = math.rad(90) + t * math.rad(150)
-		local r = 128
+		local r = 150 - 22 * t
 		local px, pz = cx + math.cos(a) * r, cz + math.sin(a) * r
-		local py = Kit.lerp(baseY, y, t)
-		Kit.part(f, "Degrau", Vector3.new(18, 3, 16), CFrame.new(px, py - 0.5, pz) * CFrame.Angles(0, -a, 0), Color3.fromRGB(52, 40, 44), Enum.Material.Cobblestone)
+		local py = Kit.groundAt(px, pz) or (O.Y + 70 * t)
+		Kit.part(f, "Degrau", Vector3.new(16, 1.6, 7), CFrame.new(px, py + 0.2, pz) * CFrame.Angles(0, -a, 0), Color3.fromRGB(52, 40, 44), Enum.Material.Cobblestone)
 	end
 end
 
