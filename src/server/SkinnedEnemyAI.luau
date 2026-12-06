@@ -299,6 +299,16 @@ function AI.step(e, dt, now)
 				end
 			end
 			faceTo(e, tpos, dt * 7)
+			-- recuo apos terminar a corrente (antes de decidir: garante a pausa entre combos)
+			if not sk.move and #sk.chain == 0 and sk.wasAttacking then
+				sk.wasAttacking = false
+				sk.attackReadyAt = now + spec.attackCooldown * api.enemyCooldownMult(e) * (1.25 - ai.aggr * 0.6) * (0.8 + math.random() * 0.4)
+				if math.random() < ai.dashOut and dist < reach * 1.2 then
+					sk.dashDir = -dir
+					e.iframeUntil = now + 0.2
+					play(e, "DashB", 1)
+				end
+			end
 			if not sk.move and now >= sk.nextThink then
 				sk.nextThink = now + ai.think * (0.75 + math.random() * 0.5)
 				local sinceAtk = now - pc.lastAttackAt
@@ -384,16 +394,6 @@ function AI.step(e, dt, now)
 						e.moveSpeedNorm = 0.35
 						strafe = e.strafeSign
 					end
-				end
-			end
-			-- recuo apos terminar a corrente
-			if not sk.move and #sk.chain == 0 and sk.wasAttacking then
-				sk.wasAttacking = false
-				sk.attackReadyAt = now + spec.attackCooldown * api.enemyCooldownMult(e) * (1.25 - ai.aggr * 0.6) * (0.8 + math.random() * 0.4)
-				if math.random() < ai.dashOut and dist < reach * 1.2 then
-					sk.dashDir = -dir
-					e.iframeUntil = now + 0.2
-					play(e, "DashB", 1)
 				end
 			end
 			if sk.move and sk.move.hits then

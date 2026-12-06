@@ -1,0 +1,883 @@
+{
+ "className": "Model",
+ "attributes": {
+  "AssetId": 91025099209821.0
+ },
+ "children": [
+  {
+   "name": "e11_mesh",
+   "className": "MeshPart",
+   "properties": {
+    "MeshId": {
+     "ContentId": "rbxassetid://104767746866291"
+    },
+    "TextureID": {
+     "ContentId": "rbxassetid://140660924500411"
+    },
+    "Size": {
+     "Vector3": [
+      6.7191,
+      7,
+      2.0961
+     ]
+    },
+    "InitialSize": {
+     "Vector3": [
+      6.7191,
+      7,
+      2.0961
+     ]
+    },
+    "CFrame": {
+     "CFrame": {
+      "position": [
+       0,
+       3.5,
+       0
+      ],
+      "orientation": [
+       [
+        1,
+        0,
+        0
+       ],
+       [
+        0,
+        1,
+        0
+       ],
+       [
+        0,
+        0,
+        1
+       ]
+      ]
+     }
+    },
+    "Anchored": {
+     "Bool": true
+    },
+    "CanCollide": {
+     "Bool": false
+    },
+    "DoubleSided": {
+     "Bool": false
+    },
+    "HasSkinnedMesh": {
+     "Bool": true
+    }
+   },
+   "children": [
+    {
+     "name": "Hips",
+     "className": "Bone",
+     "properties": {
+      "CFrame": {
+       "CFrame": {
+        "position": [
+         0,
+         -1.1771,
+         0.0445
+        ],
+        "orientation": [
+         [
+          1,
+          0,
+          0
+         ],
+         [
+          0,
+          0.9882,
+          -0.1534
+         ],
+         [
+          0,
+          0.1534,
+          0.9882
+         ]
+        ]
+       }
+      }
+     },
+     "children": [
+      {
+       "name": "LeftUpperLeg",
+       "className": "Bone",
+       "properties": {
+        "CFrame": {
+         "CFrame": {
+          "position": [
+           0.1094,
+           -0.2217,
+           -0.0331
+          ],
+          "orientation": [
+           [
+            0.96,
+            0.1984,
+            0.1975
+           ],
+           [
+            0.2256,
+            -0.966,
+            -0.1266
+           ],
+           [
+            0.1657,
+            0.1661,
+            -0.9721
+           ]
+          ]
+         }
+        }
+       },
+       "children": [
+        {
+         "name": "LeftLowerLeg",
+         "className": "Bone",
+         "properties": {
+          "CFrame": {
+           "CFrame": {
+            "position": [
+             0,
+             0.9826,
+             0
+            ],
+            "orientation": [
+             [
+              0.9776,
+              -0.1792,
+              -0.1105
+             ],
+             [
+              0.1541,
+              0.9667,
+              -0.2042
+             ],
+             [
+              0.1434,
+              0.1826,
+              0.9727
+             ]
+            ]
+           }
+          }
+         },
+         "children": [
+          {
+           "name": "LeftFoot",
+           "className": "Bone",
+           "properties": {
+            "CFrame": {
+             "CFrame": {
+              "position": [
+               0,
+               0.7655,
+               0
+              ],
+              "orientation": [
+               [
+                0.9974,
+                0.0383,
+                -0.0611
+               ],
+               [
+                0.0558,
+                0.1254,
+                0.9905
+               ],
+               [
+                0.0456,
+                -0.9914,
+                0.1229
+               ]
+              ]
+             }
+            }
+           },
+           "children": []
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "name": "RightUpperLeg",
+       "className": "Bone",
+       "properties": {
+        "CFrame": {
+         "CFrame": {
+          "position": [
+           -0.2376,
+           -0.2191,
+           -0.0162
+          ],
+          "orientation": [
+           [
+            0.9948,
+            -0.0708,
+            -0.0734
+           ],
+           [
+            -0.0834,
+            -0.9791,
+            -0.1856
+           ],
+           [
+            -0.0587,
+            0.1908,
+            -0.9799
+           ]
+          ]
+         }
+        }
+       },
+       "children": [
+        {
+         "name": "RightLowerLeg",
+         "className": "Bone",
+         "properties": {
+          "CFrame": {
+           "CFrame": {
+            "position": [
+             0,
+             0.966,
+             0
+            ],
+            "orientation": [
+             [
+              0.9993,
+              0.0352,
+              0.0156
+             ],
+             [
+              -0.0312,
+              0.9775,
+              -0.2084
+             ],
+             [
+              -0.0226,
+              0.2078,
+              0.9779
+             ]
+            ]
+           }
+          }
+         },
+         "children": [
+          {
+           "name": "RightFoot",
+           "className": "Bone",
+           "properties": {
+            "CFrame": {
+             "CFrame": {
+              "position": [
+               0,
+               0.7612,
+               0
+              ],
+              "orientation": [
+               [
+                0.9979,
+                -0.0347,
+                0.0544
+               ],
+               [
+                -0.0494,
+                0.1313,
+                0.9901
+               ],
+               [
+                -0.0415,
+                -0.9907,
+                0.1293
+               ]
+              ]
+             }
+            }
+           },
+           "children": []
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "name": "Spine",
+       "className": "Bone",
+       "properties": {
+        "CFrame": {
+         "CFrame": {
+          "position": [
+           0,
+           0.7579,
+           0
+          ],
+          "orientation": [
+           [
+            1,
+            0,
+            0
+           ],
+           [
+            0,
+            0.8089,
+            0.5879
+           ],
+           [
+            0,
+            -0.5879,
+            0.8089
+           ]
+          ]
+         }
+        }
+       },
+       "children": [
+        {
+         "name": "Chest",
+         "className": "Bone",
+         "properties": {
+          "CFrame": {
+           "CFrame": {
+            "position": [
+             0,
+             0.8419,
+             0
+            ],
+            "orientation": [
+             [
+              1,
+              0,
+              0
+             ],
+             [
+              0,
+              0.1493,
+              -0.9888
+             ],
+             [
+              0,
+              0.9888,
+              0.1493
+             ]
+            ]
+           }
+          }
+         },
+         "children": [
+          {
+           "name": "LeftUpperArm",
+           "className": "Bone",
+           "properties": {
+            "CFrame": {
+             "CFrame": {
+              "position": [
+               0.6035,
+               0.4276,
+               -0.0348
+              ],
+              "orientation": [
+               [
+                0.9317,
+                0.2347,
+                0.2772
+               ],
+               [
+                0.3525,
+                -0.3999,
+                -0.8461
+               ],
+               [
+                -0.0877,
+                0.886,
+                -0.4553
+               ]
+              ]
+             }
+            }
+           },
+           "children": [
+            {
+             "name": "LeftLowerArm",
+             "className": "Bone",
+             "properties": {
+              "CFrame": {
+               "CFrame": {
+                "position": [
+                 0,
+                 1.0782,
+                 0
+                ],
+                "orientation": [
+                 [
+                  0.9331,
+                  -0.355,
+                  -0.0569
+                 ],
+                 [
+                  0.2334,
+                  0.7185,
+                  -0.6551
+                 ],
+                 [
+                  0.2735,
+                  0.598,
+                  0.7534
+                 ]
+                ]
+               }
+              }
+             },
+             "children": [
+              {
+               "name": "LeftHand",
+               "className": "Bone",
+               "properties": {
+                "CFrame": {
+                 "CFrame": {
+                  "position": [
+                   0,
+                   0.9479,
+                   0
+                  ],
+                  "orientation": [
+                   [
+                    0.95,
+                    0.248,
+                    0.1897
+                   ],
+                   [
+                    -0.2906,
+                    0.9244,
+                    0.247
+                   ],
+                   [
+                    -0.1141,
+                    -0.2898,
+                    0.9502
+                   ]
+                  ]
+                 }
+                }
+               },
+               "children": []
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "name": "LeftWing1",
+           "className": "Bone",
+           "properties": {
+            "CFrame": {
+             "CFrame": {
+              "position": [
+               0.321,
+               0.0172,
+               -0.3832
+              ],
+              "orientation": [
+               [
+                0.2531,
+                0.7325,
+                -0.632
+               ],
+               [
+                0.2248,
+                0.5909,
+                0.7748
+               ],
+               [
+                0.941,
+                -0.3382,
+                -0.0151
+               ]
+              ]
+             }
+            }
+           },
+           "children": [
+            {
+             "name": "LeftWing2",
+             "className": "Bone",
+             "properties": {
+              "CFrame": {
+               "CFrame": {
+                "position": [
+                 0,
+                 0.9494,
+                 0
+                ],
+                "orientation": [
+                 [
+                  1,
+                  0,
+                  0
+                 ],
+                 [
+                  0,
+                  1,
+                  0
+                 ],
+                 [
+                  0,
+                  0,
+                  1
+                 ]
+                ]
+               }
+              }
+             },
+             "children": [
+              {
+               "name": "LeftWing3",
+               "className": "Bone",
+               "properties": {
+                "CFrame": {
+                 "CFrame": {
+                  "position": [
+                   0,
+                   0.9494,
+                   0
+                  ],
+                  "orientation": [
+                   [
+                    0.998,
+                    -0.0218,
+                    0.0597
+                   ],
+                   [
+                    0.0241,
+                    0.999,
+                    -0.038
+                   ],
+                   [
+                    -0.0588,
+                    0.0393,
+                    0.9975
+                   ]
+                  ]
+                 }
+                }
+               },
+               "children": []
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "name": "Neck",
+           "className": "Bone",
+           "properties": {
+            "CFrame": {
+             "CFrame": {
+              "position": [
+               0,
+               0.9883,
+               0
+              ],
+              "orientation": [
+               [
+                1,
+                0,
+                0
+               ],
+               [
+                0,
+                -0.0475,
+                0.9989
+               ],
+               [
+                0,
+                -0.9989,
+                -0.0475
+               ]
+              ]
+             }
+            }
+           },
+           "children": [
+            {
+             "name": "Head",
+             "className": "Bone",
+             "properties": {
+              "CFrame": {
+               "CFrame": {
+                "position": [
+                 0,
+                 1.1756,
+                 0
+                ],
+                "orientation": [
+                 [
+                  1,
+                  0,
+                  0
+                 ],
+                 [
+                  0,
+                  0.7827,
+                  -0.6224
+                 ],
+                 [
+                  0,
+                  0.6224,
+                  0.7827
+                 ]
+                ]
+               }
+              }
+             },
+             "children": [
+              {
+               "name": "Jaw",
+               "className": "Bone",
+               "properties": {
+                "CFrame": {
+                 "CFrame": {
+                  "position": [
+                   0,
+                   -0.0905,
+                   0.495
+                  ],
+                  "orientation": [
+                   [
+                    1,
+                    0,
+                    0
+                   ],
+                   [
+                    0,
+                    -0.4222,
+                    -0.9065
+                   ],
+                   [
+                    0,
+                    0.9065,
+                    -0.4222
+                   ]
+                  ]
+                 }
+                }
+               },
+               "children": []
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "name": "RightUpperArm",
+           "className": "Bone",
+           "properties": {
+            "CFrame": {
+             "CFrame": {
+              "position": [
+               -0.6069,
+               0.4276,
+               -0.0348
+              ],
+              "orientation": [
+               [
+                0.9272,
+                -0.2398,
+                -0.2877
+               ],
+               [
+                -0.3628,
+                -0.3838,
+                -0.8492
+               ],
+               [
+                0.0932,
+                0.8917,
+                -0.4429
+               ]
+              ]
+             }
+            }
+           },
+           "children": [
+            {
+             "name": "RightLowerArm",
+             "className": "Bone",
+             "properties": {
+              "CFrame": {
+               "CFrame": {
+                "position": [
+                 0,
+                 1.0836,
+                 0
+                ],
+                "orientation": [
+                 [
+                  0.9243,
+                  0.3776,
+                  0.0553
+                 ],
+                 [
+                  -0.2421,
+                  0.6921,
+                  -0.68
+                 ],
+                 [
+                  -0.295,
+                  0.6151,
+                  0.7312
+                 ]
+                ]
+               }
+              }
+             },
+             "children": [
+              {
+               "name": "RightHand",
+               "className": "Bone",
+               "properties": {
+                "CFrame": {
+                 "CFrame": {
+                  "position": [
+                   0,
+                   0.9578,
+                   0
+                  ],
+                  "orientation": [
+                   [
+                    0.9461,
+                    -0.2561,
+                    -0.1982
+                   ],
+                   [
+                    0.3027,
+                    0.9167,
+                    0.2609
+                   ],
+                   [
+                    0.1149,
+                    -0.3069,
+                    0.9448
+                   ]
+                  ]
+                 }
+                }
+               },
+               "children": []
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "name": "RightWing1",
+           "className": "Bone",
+           "properties": {
+            "CFrame": {
+             "CFrame": {
+              "position": [
+               -0.321,
+               0.0172,
+               -0.3832
+              ],
+              "orientation": [
+               [
+                0.2531,
+                -0.7325,
+                0.632
+               ],
+               [
+                -0.2248,
+                0.5909,
+                0.7748
+               ],
+               [
+                -0.941,
+                -0.3382,
+                -0.0151
+               ]
+              ]
+             }
+            }
+           },
+           "children": [
+            {
+             "name": "RightWing2",
+             "className": "Bone",
+             "properties": {
+              "CFrame": {
+               "CFrame": {
+                "position": [
+                 0,
+                 0.9494,
+                 0
+                ],
+                "orientation": [
+                 [
+                  1,
+                  0,
+                  0
+                 ],
+                 [
+                  0,
+                  1,
+                  0
+                 ],
+                 [
+                  0,
+                  0,
+                  1
+                 ]
+                ]
+               }
+              }
+             },
+             "children": [
+              {
+               "name": "RightWing3",
+               "className": "Bone",
+               "properties": {
+                "CFrame": {
+                 "CFrame": {
+                  "position": [
+                   0,
+                   0.9494,
+                   0
+                  ],
+                  "orientation": [
+                   [
+                    0.998,
+                    0.0218,
+                    -0.0597
+                   ],
+                   [
+                    -0.0241,
+                    0.999,
+                    -0.038
+                   ],
+                   [
+                    0.0588,
+                    0.0393,
+                    0.9975
+                   ]
+                  ]
+                 }
+                }
+               },
+               "children": []
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

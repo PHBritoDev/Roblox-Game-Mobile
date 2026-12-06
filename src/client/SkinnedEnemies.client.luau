@@ -784,6 +784,17 @@ local function updateEnemy(st, dt, camPos)
 				end
 			end
 		end
+	elseif st.actName ~= "" then
+		-- acao limpa (Act = ""): garante rastro desligado e brilho em repouso
+		st.actName = ""
+		for _, w in ipairs(st.weapons) do
+			if w.trail then
+				w.trail.Enabled = false
+			end
+			if w.glow then
+				w.glow.Rate = 4
+			end
+		end
 	end
 	-- reacao a dano (camada aditiva curta)
 	local nonce = m:GetAttribute("HitReactNonce") or 0

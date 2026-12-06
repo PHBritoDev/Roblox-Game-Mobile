@@ -1,0 +1,34 @@
+{
+ "className": "MeshPart",
+ "properties": {
+  "MeshId": {
+   "ContentId": "rbxassetid://127845682151390"
+  },
+  "TextureID": {
+   "ContentId": "rbxassetid://73399114207823"
+  },
+  "Size": {
+   "Vector3": [
+    0.3492,
+    0.9749,
+    0.0659
+   ]
+  },
+  "InitialSize": {
+   "Vector3": [
+    0.3492,
+    0.9749,
+    0.0659
+   ]
+  },
+  "Anchored": {
+   "Bool": true
+  },
+  "CanCollide": {
+   "Bool": false
+  }
+ },
+ "attributes": {
+  "GripFrac": -0.36002759117886357
+ }
+}
