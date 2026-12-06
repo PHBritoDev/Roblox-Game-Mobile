@@ -4,6 +4,9 @@
 local StudioAssets = require(script.Parent:WaitForChild("SakuraMeshes"):WaitForChild("StudioAssets"))
 
 local CharacterRigBuilder = {}
+-- Escala global de corpo (jogador e inimigos articulados): personagens pareciam pequenos diante do mundo.
+-- 1.25 = maior sem exagero; armas acompanham. Mantido em sincronia com EnemyStyles.BODY_SCALE.
+CharacterRigBuilder.BODY_SCALE = 1.25
 
 local function makeMotor(name, part0, part1, c0, c1)
 	local m = Instance.new("Motor6D")
@@ -23,7 +26,7 @@ function CharacterRigBuilder.buildArticulatedRig(rigKey, rootPart, container, cu
 		return nil
 	end
 
-	local s = (spec.scale or 1.0) * (customScale or 1.0)
+	local s = (spec.scale or 1.0) * (customScale or 1.0) * CharacterRigBuilder.BODY_SCALE
 	local facingRot = CFrame.Angles(0, spec.facingYaw or 0, 0)
 	local partOrder = { "Torso", "Head", "LeftArm", "RightArm", "LeftLeg", "RightLeg" }
 
@@ -213,7 +216,7 @@ function CharacterRigBuilder.attachWeaponToArm(rigData, side, weaponKey, weaponS
 	local catalog = StudioAssets.CATALOG[weaponKey]
 	local wTmpl = StudioAssets.createTemplate(weaponKey)
 	local wMesh
-	local scale = weaponScale or 1.0
+	local scale = (weaponScale or 1.0) * CharacterRigBuilder.BODY_SCALE
 	local size
 	if wTmpl and wTmpl.template then
 		wMesh = wTmpl.template:Clone()

@@ -24,6 +24,9 @@ VFXKit.TEX = {
 	SpeedLines = "rbxassetid://116079471495575",
 	Shard = "rbxassetid://92994220869781",
 	Line = "rbxassetid://109050871358768",
+	-- flipbooks 4x4 autorais (Blender, chama fluida em loop): auras de furia/aurora
+	AuraFlame = "rbxassetid://76209386335632",
+	AuraWisp = "rbxassetid://122886822363630",
 }
 local TEX = VFXKit.TEX
 

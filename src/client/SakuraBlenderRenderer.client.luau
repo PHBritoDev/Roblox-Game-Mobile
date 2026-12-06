@@ -375,6 +375,80 @@ end
 
 task.spawn(startRenderer)
 
+-- Culling por celulas: a floresta inteira (~2.8k MeshParts) ficava renderizada mesmo do outro lado do mapa
+-- ou dentro de outros mundos. Celulas de 128 studs entram/saem conforme a distancia da camera (com histerese);
+-- sombras so perto do jogador. Nada e destruido: as partes so trocam de pai.
+do
+	local CELL = 128
+	local SHOW_R, HIDE_R = 950, 1080
+	local SHADOW_R = 320
+	local holder = Instance.new("Folder")
+	holder.Name = "ForestCulled"
+	local cells = {} -- key -> {parts = {}, shown = true, cx, cz, shadow = true}
+	local shadowOrig = setmetatable({}, { __mode = "k" })
+	local known = setmetatable({}, { __mode = "k" })
+	local function register(p)
+		if known[p] or not p:IsA("BasePart") then
+			return
+		end
+		local pos = p.Position
+		local cx, cz = math.floor(pos.X / CELL), math.floor(pos.Z / CELL)
+		local key = cx * 100000 + cz
+		local c = cells[key]
+		if not c then
+			c = { parts = {}, shown = true, shadow = true, x = (cx + 0.5) * CELL, z = (cz + 0.5) * CELL }
+			cells[key] = c
+		end
+		known[p] = true
+		shadowOrig[p] = p.CastShadow
+		table.insert(c.parts, p)
+		if not c.shown then
+			p.Parent = holder
+		end
+	end
+	renderFolder.ChildAdded:Connect(function(ch)
+		task.defer(register, ch)
+	end)
+	for _, ch in ipairs(renderFolder:GetChildren()) do
+		register(ch)
+	end
+	task.spawn(function()
+		while renderFolder.Parent do
+			task.wait(0.4)
+			local cam = Workspace.CurrentCamera
+			if cam then
+				local cp = cam.CFrame.Position
+				local budget = 0
+				for _, c in pairs(cells) do
+					local d = math.sqrt((c.x - cp.X) ^ 2 + (c.z - cp.Z) ^ 2)
+					local want = if c.shown then d < HIDE_R else d < SHOW_R
+					if want ~= c.shown then
+						c.shown = want
+						local dest = if want then renderFolder else holder
+						for _, p in ipairs(c.parts) do
+							if p.Parent == renderFolder or p.Parent == holder then
+								p.Parent = dest
+							end
+						end
+						budget += #c.parts
+					end
+					local sh = d < SHADOW_R
+					if c.shown and sh ~= c.shadow then
+						c.shadow = sh
+						for _, p in ipairs(c.parts) do
+							p.CastShadow = sh and shadowOrig[p] == true
+						end
+					end
+					if budget > 400 then
+						budget = 0
+						task.wait()
+					end
+				end
+			end
+		end
+	end)
+end
+
 script.Destroying:Connect(function()
 	if descendantConn then
 		descendantConn:Disconnect()

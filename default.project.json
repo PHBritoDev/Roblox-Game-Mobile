@@ -5,7 +5,9 @@
     "Workspace": {
       "$properties": {
         "StreamingEnabled": true,
-        "StreamingTargetRadius": 3072
+        "StreamingTargetRadius": 1024,
+        "StreamingMinRadius": 256,
+        "StreamOutBehavior": "Opportunistic"
       },
       "Baseplate": {
         "$className": "Part",

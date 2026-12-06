@@ -23,6 +23,11 @@ WorldRegions.LIST = {
 			{ key = "LavaWeak_N2", name = "Planicie das Fendas Rubras", at = Vector3.new(-380, 0, 1380), count = 4, radius = 30 },
 			{ key = "LavaWeak_N2", name = "Campos de Cinza Quente", at = Vector3.new(380, 0, 1300), count = 4, radius = 30 },
 			{ key = "LavaWeak_N2", name = "Clareira dos Tocos", at = Vector3.new(-30, 0, 1080), count = 3, radius = 26 },
+			-- mais inimigos de hierarquia baixa logo apos o spawn (grupos separados, sem misturar especies)
+			{ key = "LavaWeak_N2", name = "Trilha das Brasas", at = Vector3.new(-220, 0, 1560), count = 3, radius = 28 },
+			{ key = "LavaWeak_N2", name = "Vale das Cinzas", at = Vector3.new(250, 0, 1540), count = 3, radius = 28 },
+			{ key = "LavaWeak_N2b", name = "Encosta de Escoria", at = Vector3.new(-320, 0, 780), count = 4, radius = 30 },
+			{ key = "LavaWeak_N2b", name = "Leito Rachado", at = Vector3.new(320, 0, 760), count = 4, radius = 30 },
 			{ key = "LavaWeak_N2b", name = "Fendas do Poente", at = Vector3.new(-660, 0, 1000), count = 4, radius = 30 },
 			{ key = "LavaWeak_N2b", name = "Sulfatara do Leste", at = Vector3.new(560, 0, 980), count = 4, radius = 30 },
 			{ key = "LavaStrong_N3", name = "Bosque Carbonizado", at = Vector3.new(-900, 0, 640), count = 3, radius = 34 },

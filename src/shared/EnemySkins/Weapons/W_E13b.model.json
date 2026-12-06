@@ -26,6 +26,9 @@
   },
   "CanCollide": {
    "Bool": false
+  },
+  "DoubleSided": {
+   "Bool": true
   }
  },
  "attributes": {

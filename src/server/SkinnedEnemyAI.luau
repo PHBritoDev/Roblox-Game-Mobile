@@ -1,7 +1,10 @@
--- IA de esgrima dos inimigos rigados (E01..E15). Sem poderes/habilidades: so combate corpo a corpo inteligente.
--- Comportamentos: patrulha, rugido de engajamento, circular em guarda (strafe), combos encadeados que se adaptam
--- a distancia, finta, punir o jogador que errou o golpe, esquiva (dash para tras/lados com i-frames curtos),
--- dash de aproximacao, ataque em investida (gap closer), recuo com dash apos o combo, postura (poise) e atordoamento.
+-- IA de esgrima dos inimigos rigados (E01..E15). Sem poderes/habilidades: combate corpo a corpo inteligente.
+-- Comportamentos: patrulha, rugido, guarda circulando, CORRENTES de combo com cancelamento fluido (o golpe seguinte
+-- entra logo apos o quadro de impacto do anterior), finta, punicao, esquiva com dash (i-frames curtos),
+-- dashes encadeados (mini boss/boss, recarga 0.5 s), salto com corte para pegar o jogador no ar, salto evasivo,
+-- VOO para os alados (decolagem, perseguicao aerea, mergulho com golpe, pouso), recuo estrategico e
+-- leitura do jogador (ritmo de ataques/dashes muda esquiva, punicao e pressao). Limite de atacantes simultaneos
+-- por jogador para nao virar um linchamento. Aurora e furia deixam tudo mais agressivo (mais combos seguidos).
 -- O dano usa as janelas de EnemyMoves (mesma fonte da animacao do cliente).
 local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -11,7 +14,6 @@ local Moves = EnemyMoves.Moves
 
 local AI = {}
 
--- api: funcoes do servidor de combate injetadas (evita duplicar logica)
 local api
 
 function AI.init(a)
@@ -22,13 +24,44 @@ local function flat(v)
 	return Vector3.new(v.X, 0, v.Z)
 end
 
+-- quem esta atacando cada jogador agora (evita varios inimigos golpeando ao mesmo tempo)
+local attackers = {} -- [player] = { [e] = untilClock }
+local function attackerCount(player, self, now)
+	local t = attackers[player]
+	if not t then
+		return 0
+	end
+	local n = 0
+	for e, untilT in pairs(t) do
+		if untilT < now or not e.alive then
+			t[e] = nil
+		elseif e ~= self then
+			n += 1
+		end
+	end
+	return n
+end
+local function claimAttack(player, e, now, dur)
+	attackers[player] = attackers[player] or {}
+	attackers[player][e] = now + dur
+end
+
 function AI.newState()
 	return {
 		move = nil, moveName = "", t = 0, ts = 1, hitDone = {}, chain = {}, lastChain = 0,
 		nextThink = 0, attackReadyAt = os.clock() + 0.8, evadeReadyAt = 0, gapReadyAt = 0, dashReadyAt = 0,
 		strafeFlipAt = 0, roaredAt = -999, engaged = false, poise = 0, poiseAt = 0, patrolGoal = nil, pauseUntil = 0,
-		lungeDir = Vector3.new(0, 0, -1),
+		lungeDir = Vector3.new(0, 0, -1), airReadyAt = 0, flyReadyAt = os.clock() + 4, flying = false, flyH = 0,
+		flyTarget = 0, flyUntil = 0, retreatUntil = 0, dashSeq = 0, fury = false,
 	}
+end
+
+local function tierOf(e)
+	return e.spec.tier or 2
+end
+
+local function canFly(e)
+	return e.style.fly == true
 end
 
 local function setAct(e, name, ts)
@@ -46,7 +79,9 @@ local function play(e, name, ts)
 	sk.move = mv
 	sk.moveName = name
 	sk.t = 0
-	sk.ts = ts or 1
+	-- ritmo proprio do inimigo (leves mais rapidos) + furia/aurora
+	local pace = (e.style.ai.tempo or 1) * (if sk.fury then 1.12 else 1) * (if e.eventBuffed then 1.06 else 1)
+	sk.ts = (ts or 1) * (if mv.hits then pace else 1)
 	table.clear(sk.hitDone)
 	local look = e.root.CFrame.LookVector
 	sk.lungeDir = flat(look).Unit
@@ -81,6 +116,12 @@ local function slide(e, dir, dist)
 		return
 	end
 	dir = flat(dir).Unit
+	if e.sk.flying then
+		-- no ar: so respeita o chao (voa por cima de obstaculos baixos)
+		local np = e.pos + dir * dist
+		e.pos = Vector3.new(np.X, api.groundYAt(np.X, np.Z), np.Z)
+		return
+	end
 	local hit = api.checkObstacleAhead(e.pos, dir, dist + e.root.Size.X * 0.5)
 	if hit then
 		return
@@ -89,7 +130,7 @@ local function slide(e, dir, dist)
 	local gy = api.groundYAt(np.X, np.Z)
 	local cy = api.groundYAt(e.pos.X, e.pos.Z)
 	if gy - cy > e.H * 0.35 then
-		return -- parede/degrau alto: nao sobe
+		return
 	end
 	e.pos = Vector3.new(np.X, gy, np.Z)
 end
@@ -103,14 +144,42 @@ local function pickChain(e)
 	end
 	e.sk.lastChain = i
 	local c = table.clone(combos[i])
+	-- mini boss/boss, furia e aurora: emendam uma segunda corrente (spam de combos), ate 6 golpes
+	local extend = (tierOf(e) >= 4 and 0.35 or 0.1) + (if e.sk.fury then 0.45 else 0) + (if e.eventBuffed then 0.25 else 0)
+	if n > 1 and math.random() < extend then
+		local j = (i % n) + 1
+		for _, nm in ipairs(combos[j]) do
+			if #c >= 6 then
+				break
+			end
+			if nm ~= "Feint" then
+				table.insert(c, nm)
+			end
+		end
+	end
 	if c[1] ~= "Feint" and math.random() < (e.style.ai.feint or 0) * 0.5 then
 		table.insert(c, 1, "Feint")
 	end
 	return c
 end
 
--- aplica dano das janelas do golpe atual
-local function strikeCheck(e, mv, t0, t1, target)
+-- leitura do jogador: quantos ataques/dashes nos ultimos segundos
+local function playerRhythm(pc, now)
+	local a, d = 0, 0
+	for _, t in ipairs(pc.atkLog or {}) do
+		if now - t < 4 then
+			a += 1
+		end
+	end
+	for _, t in ipairs(pc.dashLog or {}) do
+		if now - t < 4 then
+			d += 1
+		end
+	end
+	return a, d
+end
+
+local function strikeCheck(e, mv, t0, t1)
 	if not mv.hits then
 		return
 	end
@@ -148,11 +217,16 @@ local function strikeCheck(e, mv, t0, t1, target)
 end
 
 local function dashDistance(e)
-	return math.min(22, 7 + e.H * 0.55)
+	return math.min(24, 7 + e.H * 0.55)
 end
 
--- executa o golpe/acao em andamento; retorna true enquanto ocupado
-local function runMove(e, dt, target, targetRoot)
+-- fim da ultima janela de acerto do golpe (ponto em que a corrente pode cancelar para o proximo)
+local function lastHitEnd(mv)
+	local h = mv.hits
+	return h and h[#h][2] or mv.dur
+end
+
+local function runMove(e, dt, targetRoot)
 	local sk = e.sk
 	local mv = sk.move
 	if not mv then
@@ -162,17 +236,15 @@ local function runMove(e, dt, target, targetRoot)
 	sk.t += dt * sk.ts
 	local t1 = sk.t
 	local name = sk.moveName
-	-- rastreia o alvo durante a preparacao; trava ao comecar o golpe
 	local firstHit = mv.hits and mv.hits[1][1] or mv.dur
 	if targetRoot and t1 < firstHit - 0.05 then
-		faceTo(e, targetRoot.Position, dt * (if e.style.ai.armor >= 2 then 3.2 else 5.5))
+		faceTo(e, targetRoot.Position, dt * (if e.style.ai.armor >= 2 then 3.4 else 6))
 		sk.lungeDir = flat(targetRoot.Position - e.pos)
 		if sk.lungeDir.Magnitude < 0.05 then
 			sk.lungeDir = flat(e.root.CFrame.LookVector)
 		end
 		sk.lungeDir = sk.lungeDir.Unit
 	end
-	-- investida
 	if mv.lunge then
 		local a, b, d = mv.lunge[1], mv.lunge[2], mv.lunge[3]
 		local seg = math.max(0, math.min(t1, b) - math.max(t0, a))
@@ -184,13 +256,11 @@ local function runMove(e, dt, target, targetRoot)
 			end
 		end
 	end
-	-- dashes de movimento
 	if name:sub(1, 4) == "Dash" and name ~= "DashStrike" then
 		local dir = sk.dashDir or sk.lungeDir
 		local seg = math.max(0, math.min(t1, mv.dur * 0.75) - t0)
 		slide(e, dir, dashDistance(e) * seg / (mv.dur * 0.75))
 	end
-	-- salto
 	if mv.jump then
 		local a, b, h = mv.jump[1], mv.jump[2], mv.jump[3]
 		if t1 > a and t1 < b then
@@ -200,15 +270,32 @@ local function runMove(e, dt, target, targetRoot)
 			sk.jumpH = nil
 		end
 	end
-	strikeCheck(e, mv, t0, t1, target)
+	-- mergulho: desce do voo ate o chao no quadro do golpe
+	if name == "DiveStrike" then
+		sk.flyTarget = 0
+		if t1 >= 0.45 then
+			sk.flyH = math.max(0, sk.flyH - dt * e.H * 4)
+		end
+	end
+	strikeCheck(e, mv, t0, t1)
+	-- cancelamento fluido: com corrente pendente, o proximo golpe entra logo apos o impacto deste
+	if mv.hits and #sk.chain > 0 and t1 >= lastHitEnd(mv) + (e.style.ai.cancel or 0.1) then
+		stopMove(e)
+		sk.nextThink = 0
+		return false
+	end
 	if t1 >= mv.dur then
 		stopMove(e)
+		if name == "DiveStrike" then
+			sk.flying = false
+			sk.flyH = 0
+			e.model:SetAttribute("Flying", false)
+		end
 		return false
 	end
 	return true
 end
 
--- reacao a dano (chamado por applyHitToEnemy)
 function AI.onHit(e, dmg, heavy)
 	local sk = e.sk
 	if not sk then
@@ -234,6 +321,12 @@ function AI.onHit(e, dmg, heavy)
 	elseif heavy and armor == 1 then
 		interrupt = inWindup and math.random() < 0.5
 	end
+	if sk.flying and interrupt then
+		-- derrubado do ar
+		sk.flying = false
+		sk.flyTarget = 0
+		e.model:SetAttribute("Flying", false)
+	end
 	if interrupt and sk.moveName ~= "Stagger" and sk.moveName ~= "Death" then
 		sk.poise = 0
 		table.clear(sk.chain)
@@ -242,12 +335,65 @@ function AI.onHit(e, dmg, heavy)
 	end
 end
 
+function AI.enterFury(e)
+	local sk = e.sk
+	if not sk then
+		return
+	end
+	sk.fury = true
+	table.clear(sk.chain)
+	sk.flying = false
+	sk.flyTarget = 0
+	e.iframeUntil = os.clock() + 1.3
+	play(e, "Roar", 1)
+	sk.attackReadyAt = os.clock() + 1.3
+end
+
+-- decide o voo dos alados (decolar para perseguir/recuar, mergulhar quando perto)
+local function flightThink(e, now, dist, dir, reach, targetAir)
+	local sk = e.sk
+	if not canFly(e) then
+		return false
+	end
+	if not sk.flying then
+		if now >= sk.flyReadyAt and (dist > reach * 2.8 or (targetAir and dist < reach * 2.5)) and math.random() < 0.55 then
+			sk.flying = true
+			sk.flyTarget = e.H * (if targetAir then 0.55 else 0.85)
+			sk.flyUntil = now + 6
+			sk.flyReadyAt = now + 9 + math.random() * 5
+			e.model:SetAttribute("Flying", true)
+			play(e, "TakeOff", 1)
+			return true
+		end
+		return false
+	end
+	-- em voo: mergulha quando perto, ou pousa se o tempo acabar
+	if dist <= reach * 1.7 or now >= sk.flyUntil then
+		if now >= sk.attackReadyAt - 0.3 then
+			faceTo(e, e.pos + dir)
+			play(e, "DiveStrike", 1)
+			sk.attackReadyAt = now + 1.2
+			return true
+		elseif now >= sk.flyUntil then
+			sk.flying = false
+			sk.flyTarget = 0
+			e.model:SetAttribute("Flying", false)
+			play(e, "Land", 1)
+			return true
+		end
+	end
+	return false
+end
+
 function AI.step(e, dt, now)
 	local sk = e.sk
 	local spec, style, ai = e.spec, e.style, e.style.ai
+	local tier = tierOf(e)
 	local spd = api.enemySpeedMult(e) * (ai.speed or 1)
 	e.moveSpeedNorm = 0
 	local strafe = 0
+	-- agressividade efetiva: aurora (+0.15) e furia (+0.25)
+	local aggr = math.min(1, ai.aggr + (if e.eventBuffed then 0.15 else 0) + (if sk.fury then 0.25 else 0))
 
 	local target, targetRoot, dist = api.findNearestPlayer(e.pos, spec.aggroRange * (if e.eventBuffed then 1.15 else 1))
 	if target and api.getPlayerCombat(target).thrownUntil > now then
@@ -261,19 +407,23 @@ function AI.step(e, dt, now)
 		sk.returning = true
 	end
 
-	local busy = runMove(e, dt, target, targetRoot)
+	local busy = runMove(e, dt, targetRoot)
 
 	if not busy then
 		if sk.returning then
 			target, targetRoot = nil, nil
 			table.clear(sk.chain)
+			if sk.flying then
+				sk.flying = false
+				sk.flyTarget = 0
+				e.model:SetAttribute("Flying", false)
+			end
 			local toH = flat(e.homePos - e.pos)
 			if toH.Magnitude < 4 then
 				sk.returning = false
 			else
 				api.moveWithObstacleAvoidance(e, toH.Unit, spec.chaseSpeed * spd, dt)
 			end
-			-- recupera vida ao voltar (sem exploit de puxar e fugir)
 			local maxH = api.enemyMaxHealth(e)
 			if e.health < maxH then
 				e.health = math.min(maxH, e.health + maxH * 0.25 * dt)
@@ -289,6 +439,12 @@ function AI.step(e, dt, now)
 			dist = to.Magnitude
 			local dir = if dist > 0.05 then to.Unit else flat(e.root.CFrame.LookVector).Unit
 			local reach = ai.reach
+			local targetAir = (tpos.Y - api.groundYAt(tpos.X, tpos.Z)) > 5.5
+			local pAtk, pDash = playerRhythm(pc, now)
+			-- estudo do jogador: agressivo demais => esquiva e pune mais; dash demais => espera e finta
+			local evadeC = ai.evade + (if pAtk >= 4 then 0.18 else 0) + (if tier >= 4 then 0.1 else 0)
+			local punishC = ai.punish + (if pAtk >= 4 then 0.2 else 0)
+			local patient = pDash >= 3
 			if not sk.engaged then
 				sk.engaged = true
 				sk.nextThink = now + 0.25
@@ -299,39 +455,60 @@ function AI.step(e, dt, now)
 				end
 			end
 			faceTo(e, tpos, dt * 7)
-			-- recuo apos terminar a corrente (antes de decidir: garante a pausa entre combos)
+			-- fim da corrente: pausa (menor na furia/aurora) e recuo estrategico
 			if not sk.move and #sk.chain == 0 and sk.wasAttacking then
 				sk.wasAttacking = false
-				sk.attackReadyAt = now + spec.attackCooldown * api.enemyCooldownMult(e) * (1.25 - ai.aggr * 0.6) * (0.8 + math.random() * 0.4)
+				local pause = spec.attackCooldown * api.enemyCooldownMult(e) * (1.25 - aggr * 0.6) * (0.8 + math.random() * 0.4)
+				sk.attackReadyAt = now + pause
 				if math.random() < ai.dashOut and dist < reach * 1.2 then
 					sk.dashDir = -dir
 					e.iframeUntil = now + 0.2
-					play(e, "DashB", 1)
+					if tier >= 4 and math.random() < 0.4 then
+						play(e, "DashJumpB", 1)
+					else
+						play(e, "DashB", 1)
+					end
+					sk.dashReadyAt = now + 0.5
+					sk.dashSeq = if tier >= 4 then math.random(0, 1) else 0
 				end
 			end
 			if not sk.move and now >= sk.nextThink then
-				sk.nextThink = now + ai.think * (0.75 + math.random() * 0.5)
+				sk.nextThink = now + ai.think * (0.75 + math.random() * 0.5) * (1.1 - aggr * 0.3)
 				local sinceAtk = now - pc.lastAttackAt
 				local r = math.random()
+				local crowd = attackerCount(target, e, now)
+				local maxCrowd = if tier >= 4 then 99 else 2
+				if flightThink(e, now, dist, dir, reach, targetAir) then
+					-- decolou / mergulhou / pousou
 				-- 1) continua a corrente de combo
-				if #sk.chain > 0 then
-					if dist <= reach * 1.3 then
-						local nm = table.remove(sk.chain, 1)
-						play(e, nm, 1)
-					elseif dist <= reach * 2.4 and math.random() < ai.dashIn + 0.2 then
+				elseif #sk.chain > 0 then
+					if dist <= reach * 1.35 then
+						play(e, table.remove(sk.chain, 1), 1)
+						claimAttack(target, e, now, 1.2)
+					elseif dist <= reach * 2.6 and (tier >= 4 or math.random() < ai.dashIn + 0.2) then
 						sk.dashDir = dir
 						play(e, "DashF", 1)
 					else
 						table.clear(sk.chain)
 						sk.attackReadyAt = now + 0.4
 					end
-					sk.nextThink = now + (ai.comboGap or 0.1)
-				-- 2) esquiva lendo o golpe do jogador
-				elseif sinceAtk < 0.22 and dist < reach * 1.15 and now >= sk.evadeReadyAt and r < ai.evade then
-					sk.evadeReadyAt = now + 3.2 / math.max(0.3, ai.aggr)
+					sk.nextThink = now + (ai.comboGap or 0.1) * (if sk.fury then 0.5 else 1)
+				-- 2) jogador no ar e perto: salta e corta no alto (ele pode contra-atacar ou esquivar com dash)
+				elseif targetAir and dist < reach * 2.2 and now >= sk.airReadyAt and r < (if tier >= 4 then 0.75 else 0.35) then
+					sk.airReadyAt = now + (if tier >= 4 then 2.2 else 4)
+					faceTo(e, tpos)
+					play(e, "JumpSlash", 1)
+					claimAttack(target, e, now, 1.2)
+				-- 3) esquiva lendo o golpe do jogador (mini boss/boss: varias seguidas, recarga 0.5 s)
+				elseif sinceAtk < 0.25 and dist < reach * 1.2 and now >= sk.evadeReadyAt and r < evadeC then
+					sk.evadeReadyAt = now + (if tier >= 4 then 0.5 else 3.2 / math.max(0.3, aggr))
 					local side = Vector3.new(-dir.Z, 0, dir.X) * (if math.random() < 0.5 then 1 else -1)
 					local nm
-					if math.random() < 0.55 then
+					local q = math.random()
+					if tier >= 4 and q < 0.25 then
+						sk.dashDir = -dir
+						nm = "DashJumpB"
+					elseif q < 0.55 then
 						sk.dashDir = -dir
 						nm = "DashB"
 					else
@@ -340,43 +517,70 @@ function AI.step(e, dt, now)
 					end
 					e.iframeUntil = now + 0.32
 					play(e, nm, 1)
-					-- contra-ataque logo apos esquivar
-					if math.random() < ai.punish then
-						sk.chain = { style.combos[math.random(1, #style.combos)][1] }
+					sk.dashReadyAt = now + 0.5
+					if math.random() < punishC then
+						sk.chain = pickChain(e)
+						if sk.chain[1] == "Feint" then
+							table.remove(sk.chain, 1)
+						end
 						sk.attackReadyAt = now
 					end
-				-- 3) pune o jogador que acabou de errar/terminar o combo
-				elseif sinceAtk > 0.3 and sinceAtk < 0.85 and dist <= reach * 1.05 and now >= sk.attackReadyAt - 0.4 and r < ai.punish then
+				-- 4) pune o jogador que acabou de errar/terminar o combo
+				elseif sinceAtk > 0.3 and sinceAtk < 0.9 and dist <= reach * 1.1 and now >= sk.attackReadyAt - 0.4 and r < punishC and crowd < maxCrowd then
 					sk.chain = pickChain(e)
 					if sk.chain[1] == "Feint" then
 						table.remove(sk.chain, 1)
 					end
 					play(e, table.remove(sk.chain, 1), 1.08)
-				-- 4) combo normal quando em alcance
-				elseif dist <= reach * 1.0 and now >= sk.attackReadyAt then
-					sk.chain = pickChain(e)
-					play(e, table.remove(sk.chain, 1), 1)
-				-- 5) ataque em investida para encurtar distancia
-				elseif dist > reach * 1.5 and dist < reach * 3.6 and now >= sk.gapReadyAt and now >= sk.attackReadyAt and r < ai.gap then
-					sk.gapReadyAt = now + 5.5 - ai.aggr * 2
+					claimAttack(target, e, now, 1.5)
+				-- 5) combo normal quando em alcance (respeita a fila de atacantes)
+				elseif dist <= reach * 1.0 and now >= sk.attackReadyAt and crowd < maxCrowd then
+					if patient and math.random() < 0.4 then
+						play(e, "Feint", 1) -- jogador que so foge no dash: finta para gastar o dash dele
+					else
+						sk.chain = pickChain(e)
+						play(e, table.remove(sk.chain, 1), 1)
+						claimAttack(target, e, now, 1.5)
+					end
+				-- 6) mini boss/boss: dashes encadeados de aproximacao em zigue-zague (recarga 0.5 s)
+				elseif tier >= 4 and dist > reach * 1.3 and dist < reach * 4.5 and now >= sk.dashReadyAt and r < 0.55 + aggr * 0.3 then
+					sk.dashReadyAt = now + 0.5
+					local side = Vector3.new(-dir.Z, 0, dir.X) * (if math.random() < 0.5 then 1 else -1)
+					local zig = math.random() < 0.45
+					sk.dashDir = if zig then (dir * 0.8 + side * 0.6).Unit else dir
+					play(e, if zig then (if side:Dot(flat(e.root.CFrame.RightVector)) > 0 then "DashR" else "DashL") else "DashF", 1)
+					sk.nextThink = now + 0.08
+					if dist < reach * 2.2 and now >= sk.attackReadyAt then
+						sk.chain = pickChain(e) -- chega atacando
+					end
+				-- 7) ataque em investida / salto para encurtar distancia
+				elseif dist > reach * 1.5 and dist < reach * 3.6 and now >= sk.gapReadyAt and now >= sk.attackReadyAt and r < ai.gap and crowd < maxCrowd then
+					sk.gapReadyAt = now + 5.5 - aggr * 2
 					faceTo(e, tpos)
-					play(e, ai.gapCloser or "DashStrike", 1)
-				-- 6) dash para frente quando longe
+					play(e, if tier >= 4 and math.random() < 0.35 then "JumpSlash" else (ai.gapCloser or "DashStrike"), 1)
+					claimAttack(target, e, now, 1.5)
+				-- 8) dash para frente quando longe
 				elseif dist > reach * 2.2 and now >= sk.dashReadyAt and r < ai.dashIn * 0.6 then
-					sk.dashReadyAt = now + 2.5
+					sk.dashReadyAt = now + (if tier >= 4 then 0.5 else 2.5)
 					sk.dashDir = dir
 					play(e, "DashF", 1)
 				end
 			end
 			if not sk.move then
-				-- movimento continuo entre decisoes
-				if dist > reach * 1.15 then
+				if sk.flying then
+					-- voo: persegue ou recua pelo ar mantendo altura, inclinando nas curvas (cliente)
+					local want = if dist > reach * 1.4 then dir else (if dist < reach * 0.8 then -dir else Vector3.zero)
+					if want.Magnitude > 0 then
+						slide(e, want, spec.chaseSpeed * spd * 1.25 * dt)
+						e.moveSpeedNorm = 1
+					end
+					faceTo(e, tpos, dt * 6)
+				elseif dist > reach * 1.15 then
 					local run = dist > reach * 2 and 1 or 0.65
 					local weave = Vector3.new(-dir.Z, 0, dir.X) * math.sin(now * 1.3 + e.seedIdx) * 0.25
 					api.moveWithObstacleAvoidance(e, (dir + weave).Unit, spec.chaseSpeed * spd * run, dt)
 					faceTo(e, tpos, dt * 9)
 				else
-					-- circula em guarda mantendo a distancia preferida
 					if now >= sk.strafeFlipAt then
 						sk.strafeFlipAt = now + 1.6 + math.random() * 2.4
 						if math.random() < 0.45 then
@@ -384,7 +588,9 @@ function AI.step(e, dt, now)
 						end
 					end
 					local tang = Vector3.new(-dir.Z, 0, dir.X) * e.strafeSign
-					local radial = dir * math.clamp((dist - ai.pref) / math.max(1, ai.pref), -1, 1)
+					-- espera a vez (outros ja atacando) mantendo uma distancia um pouco maior
+					local pref = ai.pref * (if attackerCount(target, e, now) >= 2 and tier < 4 then 1.5 else 1)
+					local radial = dir * math.clamp((dist - pref) / math.max(1, pref), -1, 1)
 					local mdir = tang * 0.8 + radial
 					if mdir.Magnitude > 0.05 then
 						local yawKeep = e.targetYaw
@@ -400,9 +606,14 @@ function AI.step(e, dt, now)
 				sk.wasAttacking = true
 			end
 		else
-			-- patrulha calma pelo territorio
 			sk.engaged = false
 			table.clear(sk.chain)
+			if sk.flying then
+				sk.flying = false
+				sk.flyTarget = 0
+				e.model:SetAttribute("Flying", false)
+				play(e, "Land", 1)
+			end
 			if now < sk.pauseUntil then
 				-- observa
 			else
@@ -412,19 +623,19 @@ function AI.step(e, dt, now)
 						sk.pauseUntil = now + 1.5 + math.random() * 2.5
 					else
 						local a = math.random() * math.pi * 2
-						local r = 6 + math.random() * 12
-						sk.patrolGoal = e.homePos + Vector3.new(math.cos(a) * r, 0, math.sin(a) * r)
+						local rr = 6 + math.random() * 12
+						sk.patrolGoal = e.homePos + Vector3.new(math.cos(a) * rr, 0, math.sin(a) * rr)
 					end
 				else
 					local d = flat(sk.patrolGoal - e.pos)
 					api.moveWithObstacleAvoidance(e, d.Unit, spec.walkSpeed * 0.45, dt)
+					e.moveSpeedNorm = 0.3
 				end
 			end
 		end
 	end
 
-	-- salto de obstaculo pedido pelo desvio
-	if e.airVelY > 0 and not sk.move then
+	if e.airVelY > 0 and not sk.move and not sk.flying then
 		e.airVelY = 0
 		play(e, "Jump", 1)
 	end
@@ -438,9 +649,15 @@ function AI.step(e, dt, now)
 		e.moveSpeedNorm = 1
 	end
 
-	-- transformacao da raiz
+	-- altura de voo suave (sobe/desce com inercia)
+	local flyGoal = if sk.flying then sk.flyTarget else 0
+	sk.flyH += (flyGoal - sk.flyH) * math.clamp(dt * 2.2, 0, 1)
+	if sk.flyH < 0.05 then
+		sk.flyH = 0
+	end
 	local gy = api.groundYAt(e.pos.X, e.pos.Z)
-	e.airHeight = sk.jumpH or 0
+	e.airHeight = (sk.jumpH or 0) + sk.flyH
+	e.model:SetAttribute("FlyH", sk.flyH / math.max(1, e.H))
 	e.yaw += ((e.targetYaw - e.yaw + math.pi) % (math.pi * 2) - math.pi) * math.clamp(dt * 9, 0, 1)
 	e.root.CFrame = CFrame.new(e.pos.X, gy + e.hipOffset + e.airHeight, e.pos.Z) * CFrame.Angles(0, e.yaw, 0)
 	e.model:SetAttribute("MoveSpeedNorm", e.moveSpeedNorm)
@@ -451,6 +668,8 @@ function AI.reset(e)
 	e.iframeUntil = 0
 	e.model:SetAttribute("Act", "")
 	e.model:SetAttribute("Engaged", false)
+	e.model:SetAttribute("Flying", false)
+	e.model:SetAttribute("FlyH", 0)
 end
 
 return AI

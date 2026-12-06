@@ -256,8 +256,8 @@ local function swingFX(st, moveName, hitIdx)
 	elseif base == "Reap" then
 		VFXKit.crescent(flatCF(cf.Position + U * H * 0.3 + F * reach * 0.3, -6), reach * 0.85, colA, { sweep = 1, brightness = 3, duration = 0.42 })
 		VFXKit.crescent(flatCF(cf.Position + U * H * 0.34 + F * reach * 0.3, -2), reach * 0.7, fx.core, { sweep = 1, brightness = 4, duration = 0.32 })
-	elseif base == "Spin" then
-		VFXKit.crescent(flatCF(cf.Position + U * H * 0.5, 0), reach * 0.75, colA, { sweep = -1, brightness = 2.6, duration = 0.4 })
+	elseif base == "Spin" or base == "SpinRev" then
+		VFXKit.crescent(flatCF(cf.Position + U * H * 0.5, 0), reach * 0.75, colA, { sweep = if base == "SpinRev" then 1 else -1, brightness = 2.6, duration = 0.4 })
 		VFXKit.shockRing(cf.Position + U * 0.4, reach * 1.1, colA, 0.45)
 	elseif base == "DualCross" then
 		VFXKit.crescent(vertCF(center, 40), radius, colA, { sweep = 1, brightness = 3 })
@@ -373,7 +373,11 @@ local function attachWeapon(st, side, wname, len)
 	local blade = (down * cos(rad(50)) + fwd * sin(rad(50))).Unit
 	local side3 = blade:Cross(down).Unit
 	local palm = hp + down * st.H * 0.035
-	local grip = CFrame.fromMatrix(palm, side3, blade) -- Y local = lamina
+	-- X local (largura da lamina) = direcao do gume: nos golpes horizontais e verticais o gume lidera, nunca a face chata
+	local edge = side3:Cross(blade).Unit
+	local wcfg = st.style.weapon or {}
+	local roll = (if side == "L" then (wcfg.rollL or wcfg.roll) else wcfg.roll) or 0
+	local grip = CFrame.fromMatrix(palm, edge, blade) * CFrame.Angles(0, rad(roll), 0) -- Y local = lamina
 	local partRest = grip * CFrame.new(0, -gripY, 0)
 	st.weaponRel = st.weaponRel or {}
 	local rel = st.restModel[hand.Name]:Inverse() * partRest
@@ -399,6 +403,229 @@ local function attachWeapon(st, side, wname, len)
 	w.Parent = st.visual
 	table.insert(st.weapons, { part = w, hand = hand, rel = rel, trail = trail, glow = pe })
 	return w
+end
+
+---------------------------------------------------------------------------
+-- olhos brilhantes (dentro do globo ocular), aura de furia e escurecimento da aurora
+---------------------------------------------------------------------------
+local fxHost = Instance.new("Part") -- ancora invisivel para os attachments que seguem ossos animados
+fxHost.Name = "SkinnedFXHost"
+fxHost.Anchored = true
+fxHost.CanCollide = false
+fxHost.CanQuery = false
+fxHost.CanTouch = false
+fxHost.Transparency = 1
+fxHost.Size = Vector3.new(0.2, 0.2, 0.2)
+fxHost.CFrame = CFrame.new(0, -500, 0)
+fxHost.Parent = Workspace
+
+local function makeEyes(st)
+	local e = EnemyStyles.EYES and EnemyStyles.EYES[st.model:GetAttribute("Skin")]
+	local head = st.bones.Head
+	local hRest = st.restModel.Head
+	if not e or not head or not hRest then
+		return
+	end
+	local H = st.H
+	local isBoss = (st.style.tier or 0) >= 5 or st.style.title == "BOSS"
+	st.eyes = {}
+	for i = 1, 2 do
+		local o = e[i]
+		-- a medida fica logo abaixo da superficie; o centro avanca meio raio para o brilho aflorar no globo ocular
+		local pM = hRest.Position + Vector3.new(o[1], o[2], o[3] - (e.size or 0.02) * 0.3) * H
+		local rel = hRest:Inverse() * CFrame.new(pM)
+		local p = Instance.new("Part")
+		p.Name = "EyeGlow"
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.CastShadow = false
+		p.Material = Enum.Material.Neon
+		p.Shape = Enum.PartType.Ball
+		local d = (e.size or 0.02) * H
+		p.Size = Vector3.new(d, d, d)
+		p.Transparency = 1
+		p.Parent = st.model -- fora do visual: o Highlight escurece o corpo, nunca o olho
+		local a = Instance.new("Attachment")
+		a.Parent = p
+		local glow = emitter(a, {
+			Name = "EyeBloom", Texture = TEX.Glow, LightEmission = 1, Brightness = 5, LockedToPart = true,
+			Size = ns(d * 2.6, d * 3.2, 0), Transparency = ns(0.15, 0.4, 1), Lifetime = NumberRange.new(0.12, 0.2),
+			Rate = 0, Speed = NumberRange.new(0), ZOffset = 0.2,
+		})
+		local streak = emitter(a, {
+			-- fiapo de luz que nasce do olho e escorre para tras com o movimento da cabeca
+			Name = "EyeStreak", Texture = TEX.Glow, LightEmission = 1, Brightness = 4,
+			Size = ns(d * 1.1, d * 0.5, 0), Transparency = ns(0.2, 0.55, 1), Lifetime = NumberRange.new(0.18, 0.32),
+			Rate = 0, Speed = NumberRange.new(0), VelocityInheritance = 0, Drag = 0, ZOffset = 0.1,
+		})
+		table.insert(st.eyes, { part = p, rel = rel, glow = glow, streak = streak, d = d })
+	end
+	st.eyeBoss = isBoss
+end
+
+local FURY = EnemyStyles.FURY or {}
+local FURY_BONES = {
+	"Head", "Chest", "Spine", "Hips", "RightUpperArm", "RightLowerArm", "RightHand", "LeftUpperArm", "LeftLowerArm",
+	"LeftHand", "RightUpperLeg", "RightLowerLeg", "LeftUpperLeg", "LeftLowerLeg",
+}
+
+local function buildFury(st)
+	local cfg = FURY[st.model:GetAttribute("Skin")]
+	if not cfg or st.fury then
+		return
+	end
+	local H = st.H
+	local f = { cfg = cfg, atts = {}, emitters = {} }
+	local flameTex = TEX.AuraFlame or TEX.Flame
+	local wispTex = TEX.AuraWisp or TEX.Flame
+	local dark = cfg.kind == "abyss"
+	for _, bn in ipairs(FURY_BONES) do
+		local b = st.bones[bn]
+		if b then
+			local att = Instance.new("Attachment")
+			att.Name = "Fury_" .. bn
+			att.Parent = fxHost
+			local big = bn == "Chest" or bn == "Spine" or bn == "Hips" or bn == "Head"
+			local sz = H * (if big then 0.13 else 0.085)
+			-- chama principal: flipbook de lingua de fogo que sobe e escorre para tras com o movimento (fluida, nunca fumaca)
+			table.insert(f.emitters, emitter(att, {
+				Name = "FuryFlame", Texture = if dark then wispTex else flameTex,
+				FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4, FlipbookMode = Enum.ParticleFlipbookMode.Loop,
+				FlipbookFramerate = NumberRange.new(20, 28), FlipbookStartRandom = true,
+				LightEmission = if dark then 0 else 1, Brightness = if dark then 1 else 3.2,
+				Color = if dark then ColorSequence.new(cfg.b, Color3.fromRGB(30, 0, 8)) else ColorSequence.new({
+					ColorSequenceKeypoint.new(0, cfg.core), ColorSequenceKeypoint.new(0.25, cfg.a), ColorSequenceKeypoint.new(1, cfg.b) }),
+				Size = ns(sz * 0.8, sz * 1.15, sz * 0.3), Transparency = ns(if dark then 0.15 else 0.25, if dark then 0.35 else 0.45, 1),
+				Lifetime = NumberRange.new(0.32, 0.55), Rate = if big then 16 else 11, Speed = NumberRange.new(H * 0.04, H * 0.1),
+				SpreadAngle = Vector2.new(25, 25), Acceleration = Vector3.new(0, H * 0.9, 0), VelocityInheritance = 0.35,
+				Rotation = NumberRange.new(-12, 12), RotSpeed = NumberRange.new(-25, 25), EmissionDirection = Enum.NormalId.Top,
+				ZOffset = if dark then -0.2 else 0.3, Enabled = false,
+			}))
+			if dark then
+				-- borda vermelha luminosa por dentro das trevas
+				table.insert(f.emitters, emitter(att, {
+					Name = "FuryRim", Texture = flameTex,
+					FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4, FlipbookMode = Enum.ParticleFlipbookMode.Loop,
+					FlipbookFramerate = NumberRange.new(22, 30), FlipbookStartRandom = true, LightEmission = 1, Brightness = 2.6,
+					Color = ColorSequence.new(Color3.fromRGB(255, 120, 110), cfg.a),
+					Size = ns(sz * 0.45, sz * 0.65, 0), Transparency = ns(0.35, 0.55, 1), Lifetime = NumberRange.new(0.25, 0.4),
+					Rate = if big then 9 else 6, Speed = NumberRange.new(H * 0.03, H * 0.07), SpreadAngle = Vector2.new(30, 30),
+					Acceleration = Vector3.new(0, H * 0.8, 0), VelocityInheritance = 0.3, ZOffset = 0.4, Enabled = false,
+				}))
+			end
+			table.insert(f.atts, { att = att, bone = b })
+		end
+	end
+	-- arma em chamas ao longo de toda a lamina
+	for _, w in ipairs(st.weapons) do
+		local pe = emitter(w.part, {
+			Name = "FuryBlade", Texture = flameTex,
+			FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4, FlipbookMode = Enum.ParticleFlipbookMode.Loop,
+			FlipbookFramerate = NumberRange.new(22, 30), FlipbookStartRandom = true, LightEmission = 1, Brightness = 3.4,
+			Color = if dark then ColorSequence.new(Color3.fromRGB(255, 90, 80), cfg.a) else ColorSequence.new({
+				ColorSequenceKeypoint.new(0, cfg.core), ColorSequenceKeypoint.new(0.3, cfg.a), ColorSequenceKeypoint.new(1, cfg.b) }),
+			Size = ns(H * 0.05, H * 0.075, 0), Transparency = ns(0.2, 0.45, 1), Lifetime = NumberRange.new(0.22, 0.38), Rate = 34,
+			Speed = NumberRange.new(H * 0.02, H * 0.05), Acceleration = Vector3.new(0, H * 0.7, 0), VelocityInheritance = 0.25,
+			Shape = Enum.ParticleEmitterShape.Box, ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume, ZOffset = 0.3, Enabled = false,
+		})
+		table.insert(f.emitters, pe)
+	end
+	local hl = Instance.new("Highlight")
+	hl.Name = "FuryRimLight"
+	hl.DepthMode = Enum.HighlightDepthMode.Occluded
+	hl.FillColor = if dark then Color3.fromRGB(6, 0, 4) else Color3.fromRGB(60, 0, 0)
+	hl.FillTransparency = if dark then 0.55 else 0.75
+	hl.OutlineColor = cfg.a
+	hl.OutlineTransparency = 0.25
+	hl.Enabled = false
+	hl.Adornee = st.visual
+	hl.Parent = st.visual
+	f.hl = hl
+	f.on = false
+	st.fury = f
+end
+
+local auroraHL = 0 -- quantos Highlights de aurora estao ligados (limite do motor ~31)
+
+local function setFury(st, on)
+	local f = st.fury
+	if not f or f.on == on then
+		return
+	end
+	f.on = on
+	for _, pe in ipairs(f.emitters) do
+		pe.Enabled = on
+	end
+	f.hl.Enabled = on
+end
+
+local function updateEyesAndFury(st, dt, dist)
+	local aurora = ReplicatedStorage:GetAttribute("AuroraEventActive") == true
+	local furyOn = st.model:GetAttribute("BossFury") == true and not st.hidden and st.model:GetAttribute("ActionState") ~= "Defeated"
+	if furyOn and not st.fury then
+		buildFury(st)
+	end
+	if st.fury then
+		setFury(st, furyOn and dist < 400)
+		if st.fury.on then
+			for _, a in ipairs(st.fury.atts) do
+				a.att.WorldCFrame = a.bone.TransformedWorldCFrame
+			end
+		end
+	end
+	-- escurecimento do corpo na aurora (rosto mais sombrio, so os olhos acendem)
+	local wantDark = aurora and dist < 150 and not st.hidden and not (st.fury and st.fury.on)
+	if wantDark and not st.darkHL and auroraHL < 14 then
+		local hl = Instance.new("Highlight")
+		hl.Name = "AuroraShade"
+		hl.DepthMode = Enum.HighlightDepthMode.Occluded
+		hl.FillColor = Color3.fromRGB(8, 4, 18)
+		hl.FillTransparency = 0.62
+		hl.OutlineColor = st.style.fx.a
+		hl.OutlineTransparency = 0.82
+		hl.Adornee = st.visual
+		hl.Parent = st.visual
+		st.darkHL = hl
+		auroraHL += 1
+	elseif not wantDark and st.darkHL then
+		st.darkHL:Destroy()
+		st.darkHL = nil
+		auroraHL -= 1
+	end
+	if not st.eyes then
+		return
+	end
+	local cfg = FURY[st.model:GetAttribute("Skin")]
+	local lit = (aurora or furyOn) and not st.hidden and st.model:GetAttribute("ActionState") ~= "Defeated" and dist < 260
+	local head = st.bones.Head
+	local col = if furyOn and cfg then cfg.eye else (st.style.fx.core or Color3.new(1, 1, 1))
+	local tint = if furyOn and cfg then cfg.a else st.style.fx.a
+	local boss = st.eyeBoss or furyOn
+	local pulse = 0.85 + 0.15 * sin(st.t * 7.3)
+	for _, eye in ipairs(st.eyes) do
+		local p = eye.part
+		if lit then
+			p.CFrame = head.TransformedWorldCFrame * eye.rel
+			if p.Transparency ~= 0 then
+				p.Transparency = 0
+				p.Color = col
+				eye.glow.Color = ColorSequence.new(col, tint)
+				eye.streak.Color = ColorSequence.new(col, tint)
+				eye.glow.Rate = if boss then 70 else 34
+				eye.glow.Brightness = if boss then 9 else 5
+				eye.streak.Rate = if boss then 46 else 18
+			end
+			-- o bloom mora no proprio olho (LockedToPart); o rastro escorre com o giro da cabeca
+			local s = eye.d * (if boss then 1.0 else 0.85) * pulse
+			p.Size = Vector3.new(s, s, s)
+		elseif p.Transparency ~= 1 then
+			p.Transparency = 1
+			eye.glow.Rate = 0
+			eye.streak.Rate = 0
+		end
+	end
 end
 
 local function setup(model)
@@ -429,6 +656,21 @@ local function setup(model)
 	if #parts == 0 then
 		visual:Destroy()
 		return
+	end
+	-- escala o visual para a altura de jogo (corpos 25% maiores sem reexportar as skins)
+	do
+		local H = tonumber(model:GetAttribute("SkinH")) or style.height
+		local lo, hi = math.huge, -math.huge
+		for _, p in ipairs(parts) do
+			lo = math.min(lo, p.Position.Y - p.Size.Y * 0.5)
+			hi = math.max(hi, p.Position.Y + p.Size.Y * 0.5)
+		end
+		local h0 = hi - lo
+		if h0 > 0.5 and math.abs(H / h0 - 1) > 0.03 and visual:IsA("Model") then
+			pcall(function()
+				visual:ScaleTo(visual:GetScale() * H / h0)
+			end)
+		end
 	end
 	local bones = findBones(visual)
 	local main = parts[1]
@@ -501,9 +743,24 @@ local function setup(model)
 		end
 	end
 	st.aura = buildAura(st)
+	makeEyes(st)
 	live[model] = st
 	model.AncestryChanged:Connect(function(_, parent)
 		if not parent then
+			if st.darkHL then
+				st.darkHL = nil
+				auroraHL -= 1
+			end
+			if st.fury then
+				for _, a in ipairs(st.fury.atts) do
+					a.att:Destroy()
+				end
+			end
+			if st.eyes then
+				for _, eye in ipairs(st.eyes) do
+					eye.part:Destroy()
+				end
+			end
 			if st.visual then
 				st.visual:Destroy()
 			end
@@ -533,29 +790,55 @@ local function basePose(st, dt, pose)
 	st.phase += dt * freq * math.pi * 2
 	local ph = st.phase
 	local t = st.t
-	local amp = (6 + 34 * v) * (g.swing or 1)
+	-- passada: coxa avanca, joelho dobra so na fase de balanco (pe saindo do chao), pe compensa para pisar plano
+	local amp = (5 + 30 * v) * (g.swing or 1)
 	local fwdAmp = amp * (1 - abs(strafe) * 0.6)
 	local s1, s2 = sin(ph), sin(ph + math.pi)
-	-- pernas
-	setPose(pose, "RightUpperLeg", fwdAmp * s1, 0, 4 + strafe * 10 * s1)
-	setPose(pose, "LeftUpperLeg", fwdAmp * s2, 0, -4 + strafe * 10 * s2)
-	setPose(pose, "RightLowerLeg", -(4 + 46 * v) * (0.5 + 0.5 * sin(ph - 1.2)), 0, 0)
-	setPose(pose, "LeftLowerLeg", -(4 + 46 * v) * (0.5 + 0.5 * sin(ph + math.pi - 1.2)), 0, 0)
-	setPose(pose, "RightFoot", 8 * v * sin(ph - 0.6), 0, 0)
-	setPose(pose, "LeftFoot", 8 * v * sin(ph + math.pi - 0.6), 0, 0)
-	-- bracos em contraponto + respiracao
+	local c1, c2 = cos(ph), cos(ph + math.pi)
+	local kneeR = (6 + 58 * v) * math.max(0, sin(ph - 0.9)) ^ 1.4 + 4 + 6 * v
+	local kneeL = (6 + 58 * v) * math.max(0, sin(ph + math.pi - 0.9)) ^ 1.4 + 4 + 6 * v
+	setPose(pose, "RightUpperLeg", fwdAmp * s1 + 3 * v, 0, 3 + strafe * 10 * s1)
+	setPose(pose, "LeftUpperLeg", fwdAmp * s2 + 3 * v, 0, -3 + strafe * 10 * s2)
+	setPose(pose, "RightLowerLeg", -kneeR, 0, 0)
+	setPose(pose, "LeftLowerLeg", -kneeL, 0, 0)
+	setPose(pose, "RightFoot", (-fwdAmp * s1 + kneeR) * 0.45 * v, 0, 0)
+	setPose(pose, "LeftFoot", (-fwdAmp * s2 + kneeL) * 0.45 * v, 0, 0)
+	-- quadril gira/inclina com o passo e o tronco contra-gira (marcha natural, sem robo)
 	local breath = sin(t * 1.7)
-	setPose(pose, "RightUpperArm", -amp * 0.55 * s1 + 2 * breath, 0, 3 + breath)
-	setPose(pose, "LeftUpperArm", -amp * 0.55 * s2 + 2 * breath, 0, -3 - breath)
-	setPose(pose, "RightLowerArm", 14 + 12 * v, 0, 0)
-	setPose(pose, "LeftLowerArm", 14 + 12 * v, 0, 0)
-	setPose(pose, "Spine", -(2 + 10 * v) - stc.lean * ek * 0.6, 5 * v * s1, 0)
-	setPose(pose, "Chest", 1.5 * breath - stc.lean * ek * 0.4, -4 * v * s1, 0)
-	setPose(pose, "Neck", (2 + 8 * v) * 0.5 + stc.lean * ek * 0.5, 0, 0)
-	setPose(pose, "Head", stc.lean * ek * 0.4 + 2 * sin(t * 0.7), 6 * sin(t * 0.43) * (1 - ek), 0)
+	local sway = sin(t * 0.9) * (1 - v)
+	setPose(pose, "Hips", 0, 7 * v * s1, 3 * v * c1 + 1.6 * sway)
+	setPose(pose, "Spine", -(3 + 9 * v) - stc.lean * ek * 0.6, -9 * v * s1, -2.2 * v * c1 - 1.2 * sway)
+	setPose(pose, "Chest", 1.8 * breath - stc.lean * ek * 0.4, -3 * v * s1, 0)
+	setPose(pose, "Neck", (2 + 8 * v) * 0.5 + stc.lean * ek * 0.5, 2 * v * s1, 0)
+	-- cabeca estabilizada: compensa quadril/tronco e so olha ao redor quando parado e fora de combate
+	setPose(pose, "Head", stc.lean * ek * 0.4 + 1.5 * sin(t * 0.7), 3 * sin(t * 0.37) * (1 - ek) * (1 - v), 0)
 	setPose(pose, "Jaw", -1.5 * (0.5 + 0.5 * breath), 0, 0)
+	-- bracos: o braco da arma balanca pouco e mantem a lamina pronta; o livre faz o contraponto
+	local armedR = style.hands ~= "C"
+	local armedL = style.hands == "B"
+	local kR = if armedR then 0.22 else 0.6
+	local kL = if armedL then 0.22 else 0.6
+	setPose(pose, "RightUpperArm", -amp * kR * s1 + 1.5 * breath + (if armedR then 10 else 0), 0, 4 + breath)
+	setPose(pose, "LeftUpperArm", -amp * kL * s2 + 1.5 * breath + (if armedL then 10 else 0), 0, -4 - breath)
+	setPose(pose, "RightLowerArm", (if armedR then 26 else 14) + 10 * v, 0, 0)
+	setPose(pose, "LeftLowerArm", (if armedL then 26 else 14) + 10 * v, 0, 0)
+	-- voo: pernas recolhidas para tras, tronco inclinado para a frente
+	local flyTarget = clamp((tonumber(m:GetAttribute("FlyH")) or 0) * 3, 0, 1)
+	st.flyK = (st.flyK or 0) + (flyTarget - (st.flyK or 0)) * clamp(dt * 3, 0, 1)
+	local fk = st.flyK
+	if fk > 0.01 then
+		local glide = sin(t * 2.1)
+		for n, val in pairs({ RightUpperLeg = -22 - 4 * glide, LeftUpperLeg = -14 + 4 * glide, RightLowerLeg = -38, LeftLowerLeg = -30,
+			RightFoot = 25, LeftFoot = 22, Spine = -14, Chest = -6, Neck = 14, Head = 6 }) do
+			local p = pose[n]
+			if p then
+				p[1] += (val - p[1]) * fk
+				p[2] *= 1 - fk
+			end
+		end
+	end
 	-- guarda de combate
-	local c = stc.crouch * ek
+	local c = stc.crouch * ek * (1 - fk)
 	setPose(pose, "RightUpperLeg", c, 0, 3 * ek)
 	setPose(pose, "LeftUpperLeg", c * 0.6, 0, -3 * ek)
 	setPose(pose, "RightLowerLeg", -c * 1.8, 0, 0)
@@ -582,7 +865,7 @@ local function basePose(st, dt, pose)
 	local H = st.H
 	local bob = (0.5 - 0.5 * cos(ph * 2)) * 0.022 * (g.bounce or 1) * v
 	local hover = (g.hover or 0) * (0.05 + 0.02 * sin(t * 1.3))
-	return { 0, (-bob - c / 520 + hover), 0, 0 }
+	return { 0.004 * sway, (-bob - c / 520 + hover), 0, 0 }
 end
 
 local function extras(st, pose, actK)
@@ -591,18 +874,24 @@ local function extras(st, pose, actK)
 	local actName = st.actName
 	local dashing = actName:sub(1, 4) == "Dash" and actK > 0.3
 	-- asas (ate 3 pares): bater lento parado, mais amplo andando/atacando, recolhidas no dash
-	local wingAmp = 7 + 10 * v + 14 * actK
-	local wingF = 1.3 + 1.4 * v + 1.2 * actK
+	-- no voo: batida forte e assimetrica (desce rapido, sobe devagar) e a asa externa sobe na curva
+	local fk = st.flyK or 0
+	local wingAmp = (7 + 10 * v + 14 * actK) * (1 - fk) + 40 * fk
+	local wingF = (1.3 + 1.4 * v + 1.2 * actK) * (1 - fk) + 2.3 * fk
+	st.wingPh = (st.wingPh or 0) + (st.lastDt or 0) * wingF * math.pi
+	local bankDeg = math.deg(st.bank or 0)
 	for pi, pre in ipairs({ "Wing", "WingB", "WingC" }) do
 		for _, sd in ipairs({ { "Right", 1 }, { "Left", -1 } }) do
 			local base = sd[1] .. pre
 			if st.bones[base .. "1"] then
-				local f = sin(t * wingF * 2 * math.pi * 0.5 + pi * 0.6)
-				local sweepBack = if dashing then -28 else -4 * v
+				local ph0 = st.wingPh + pi * 0.6
+				local f = sin(ph0 + 0.45 * sin(ph0) * fk)
+				local sweepBack = if dashing then -28 else -4 * v - 10 * fk
+				local lift = 8 * fk + sd[2] * bankDeg * 0.5
 				for k = 1, 3 do
-					local lag = sin(t * wingF * math.pi + pi * 0.6 - k * 0.55)
+					local lag = sin(ph0 - k * 0.55 + 0.45 * sin(ph0 - k * 0.55) * fk)
 					local a = wingAmp * (if k == 1 then 1 else (if k == 2 then 0.55 else 0.35)) * (if k == 1 then f else lag)
-					setPose(pose, base .. k, 0, sd[2] * (sweepBack * (if k == 1 then 1 else 0.3)), sd[2] * a)
+					setPose(pose, base .. k, 0, sd[2] * (sweepBack * (if k == 1 then 1 else 0.3)), sd[2] * (a + (if k == 1 then lift else 0)))
 				end
 			end
 		end
@@ -667,6 +956,7 @@ local function updateEnemy(st, dt, camPos)
 				st.light.Enabled = false
 			end
 		end
+		updateEyesAndFury(st, dt, 1e9)
 		return
 	elseif st.hidden then
 		st.hidden = false
@@ -688,6 +978,8 @@ local function updateEnemy(st, dt, camPos)
 		VFXKit.impact(root.Position, st.style.fx.a, 1.2)
 	end
 	st.t += dt
+	st.lastDt = dt
+	local d = (root.Position - camPos).Magnitude
 	-- raiz suavizada (o servidor publica a 20 Hz)
 	local H = st.H
 	local target = root.CFrame * CFrame.new(0, -root.Size.Y * 0.5, 0)
@@ -714,6 +1006,15 @@ local function updateEnemy(st, dt, camPos)
 	if mv then
 		local tt = if act == "Death" then (st.t - st.deadT) else (serverNow() - actT) * actS
 		if act ~= st.actName or actT ~= st.actT then
+			-- encadeamento de golpes: mistura a pose anterior por 0.12 s (sem estalo entre golpes do combo)
+			if st.lastPose and st.actName ~= "" and act ~= "Death" then
+				st.blendFrom = st.blendFrom or {}
+				table.clear(st.blendFrom)
+				for n, p in pairs(st.lastPose) do
+					st.blendFrom[n] = { p[1], p[2], p[3] }
+				end
+				st.blendT = 0
+			end
 			st.actName = act
 			st.actT = actT
 			table.clear(st.fxHits)
@@ -815,10 +1116,45 @@ local function updateEnemy(st, dt, camPos)
 			end
 		end
 	end
+	-- inclinacao lateral nas curvas durante o voo (a partir da taxa de giro)
+	local look = st.smoothCF.LookVector
+	local yaw = math.atan2(-look.X, -look.Z)
+	local dYaw = (yaw - (st.lastYaw or yaw) + math.pi) % (2 * math.pi) - math.pi
+	st.lastYaw = yaw
+	local fk = st.flyK or 0
+	local bankT = clamp(dYaw / math.max(dt, 1 / 240) * 0.22, -0.55, 0.55) * fk
+	st.bank = (st.bank or 0) + (bankT - (st.bank or 0)) * clamp(dt * 5, 0, 1)
 	extras(st, pose, actK)
+	-- mistura de transicao entre golpes encadeados
+	if st.blendT and st.blendFrom then
+		st.blendT += dt
+		local k = clamp(st.blendT / 0.12, 0, 1)
+		k = k * k * (3 - 2 * k)
+		if k >= 1 then
+			st.blendT = nil
+		else
+			for n, a in pairs(st.blendFrom) do
+				local b = pose[n] or { 0, 0, 0 }
+				pose[n] = { a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, a[3] + (b[3] - a[3]) * k }
+			end
+		end
+	end
+	if d < 120 then
+		st.lastPose = st.lastPose or {}
+		table.clear(st.lastPose)
+		for n, p in pairs(pose) do
+			st.lastPose[n] = p
+		end
+	else
+		st.lastPose = nil
+	end
 	-- posiciona o visual
 	local scale = H
 	local vcf = st.smoothCF * CFrame.new(rootOff[1] * scale, rootOff[2] * scale, rootOff[3] * scale) * CFrame.Angles(0, rad(rootOff[4]), 0)
+	if fk > 0.01 then
+		local pitch = -0.28 * fk * clamp(st.vS or 0, 0.3, 1)
+		vcf = vcf * CFrame.new(0, H * 0.5, 0) * CFrame.Angles(pitch, 0, st.bank) * CFrame.new(0, -H * 0.5, 0)
+	end
 	st.visualCF = vcf
 	for p, off in pairs(st.parts) do
 		p.CFrame = vcf * off
@@ -834,6 +1170,7 @@ local function updateEnemy(st, dt, camPos)
 	if st.halo then
 		st.halo.Rotation = (st.t * 12) % 360
 	end
+	updateEyesAndFury(st, dt, d)
 end
 
 ---------------------------------------------------------------------------

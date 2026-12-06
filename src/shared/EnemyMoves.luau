@@ -396,6 +396,110 @@ Mv.Jump = {
 		K(0.9, { S = { -14, 0, 0 }, rUL = { 40, 0, 8 }, rLL = { -70, 0, 0 }, lUL = { 40, 0, -8 }, lLL = { -70, 0, 0 } }, { 0, -0.1, 0, 0 }, "in") },
 }
 
+-- ===================== MOVIMENTO AEREO / ATAQUES COM SALTO =====================
+-- Salto com corte horizontal no ponto mais alto (pega o jogador que pulou; tambem abre combos)
+Mv.JumpSlash = {
+	dur = 1.15, hits = { { 0.55, 0.68 } }, reach = 1.1, arc = 180, dmg = 1.3, weapon = "R", trail = { 0.48, 0.72 },
+	lunge = { 0.2, 0.62, 0.7 }, jump = { 0.18, 0.95, 0.7 },
+	keys = {
+		K(0, {}),
+		K(0.16, { S = { -20, 0, 0 }, C = { -14, 0, 0 }, rUA = { -30, 0, 30 }, lUA = { -30, 0, -30 }, rUL = { 50, 0, 6 }, rLL = { -90, 0, 0 },
+			lUL = { 50, 0, -6 }, lLL = { -90, 0, 0 }, rF = { 25, 0, 0 }, lF = { 25, 0, 0 } }, { 0, -0.18, 0, 0 }, "io"),
+		K(0.45, { C = { -6, -40, 0 }, S = { -4, -14, 0 }, rUA = { 10, -55, 82 }, rLA = { 40, 0, 0 }, rH = { 0, 0, -20 }, lUA = { 25, 0, -30 },
+			lLA = { 50, 0, 0 }, rUL = { 60, 0, 6 }, rLL = { -100, 0, 0 }, lUL = { 40, 0, -6 }, lLL = { -80, 0, 0 }, J = { -8, 0, 0 } }, { 0, 0, 0, -12 }, "out"),
+		K(0.62, { C = { -10, 34, 0 }, S = { -6, 15, 0 }, rUA = { 15, 92, 80 }, rLA = { 8, 0, 0 }, rH = { 0, 0, 10 }, lUA = { -10, 0, -40 },
+			lLA = { 30, 0, 0 }, rUL = { 40, 0, 6 }, rLL = { -70, 0, 0 }, lUL = { 20, 0, -6 }, lLL = { -50, 0, 0 }, J = { -16, 0, 0 } }, { 0, 0, -0.02, 16 }, "out"),
+		K(0.95, { S = { -16, 10, 0 }, C = { -10, 12, 0 }, rUA = { 30, 40, 50 }, lUA = { 10, 0, -30 }, rUL = { 45, 0, 8 }, rLL = { -70, 0, 0 },
+			lUL = { 45, 0, -8 }, lLL = { -70, 0, 0 } }, { 0, -0.14, 0, 10 }, "in"),
+		K(1.15, {}, nil, "io"),
+	},
+}
+
+-- Ceifada reversa (foice/lamina com gancho): da esquerda para a direita, baixa e larga, ponta na frente
+Mv.ReapBack = {
+	dur = 1.05, hits = { { 0.4, 0.56 } }, reach = 1.3, arc = 200, dmg = 1.2, weapon = "R", trail = { 0.34, 0.6 },
+	lunge = { 0.38, 0.54, 0.2 },
+	keys = {
+		K(0, { C = { -10, 30, 0 }, rUA = { 42, 98, 78 }, rLA = { 15, 0, 0 } }),
+		K(0.34, { C = { -8, 46, 0 }, S = { -6, 16, 0 }, rUA = { 35, 105, 72 }, rLA = { 35, 0, 0 }, rH = { 0, 0, 25 }, lUA = { 60, 40, -10 },
+			lLA = { 40, 0, 0 }, lUL = { 30, 0, -10 }, lLL = { -40, 0, 0 }, rUL = { 10, 0, 8 }, J = { -10, 0, 0 } }, { 0, -0.07, 0, 22 }, "io"),
+		K(0.54, { C = { -16, -40, 0 }, S = { -14, -18, 0 }, rUA = { 5, 70, 85 }, rLA = { 6, 0, 0 }, rH = { 0, 0, -15 }, lUA = { 70, -40, 10 },
+			lLA = { 20, 0, 0 }, rUL = { 40, 0, 10 }, rLL = { -55, 0, 0 }, lUL = { -14, 0, -10 }, lLL = { -16, 0, 0 }, J = { -22, 0, 0 } },
+			{ 0, -0.15, -0.03, -24 }, "out"),
+		K(0.8, { C = { -10, -30, 0 }, S = { -8, -12, 0 }, rUA = { 10, 60, 82 }, lUA = { 60, -30, 10 }, rUL = { 26, 0, 10 }, rLL = { -36, 0, 0 } },
+			{ 0, -0.09, -0.02, -14 }),
+		K(1.05, {}, nil, "io"),
+	},
+}
+
+-- Mergulho em voo: o corpo inclina, a arma desce com tudo e o inimigo pousa no impacto
+Mv.DiveStrike = {
+	dur = 1.0, hits = { { 0.5, 0.64 } }, reach = 1.2, arc = 120, dmg = 1.5, heavy = true, weapon = "R", trail = { 0.42, 0.7 },
+	lunge = { 0.08, 0.6, 1.6 },
+	keys = {
+		K(0, {}),
+		K(0.3, { S = { -30, 0, 0 }, C = { -20, 0, 0 }, N = { 22, 0, 0 }, rUA = { 152, 0, 18 }, rLA = { 60, 0, 0 }, lUA = { 140, 0, -10 },
+			lLA = { 60, 0, 0 }, rUL = { -30, 0, 6 }, lUL = { -20, 0, -6 }, rLL = { -40, 0, 0 }, lLL = { -30, 0, 0 }, J = { -20, 0, 0 } }, nil, "io"),
+		K(0.56, { S = { -26, 0, 0 }, C = { -24, 6, 0 }, N = { 14, 0, 0 }, rUA = { 62, 10, 10 }, rLA = { 4, 0, 0 }, lUA = { 58, -8, 18 },
+			lLA = { 10, 0, 0 }, rUL = { -10, 0, 6 }, lUL = { 52, 0, -6 }, lLL = { -60, 0, 0 }, rLL = { -20, 0, 0 }, J = { -24, 0, 0 } },
+			{ 0, -0.12, -0.08, 0 }, "out"),
+		K(0.8, { S = { -18, 0, 0 }, C = { -14, 0, 0 }, rUA = { 50, 0, 10 }, lUA = { 46, 0, 14 }, lUL = { 46, 0, -6 }, lLL = { -54, 0, 0 },
+			rLL = { -16, 0, 0 } }, { 0, -0.1, -0.08, 0 }),
+		K(1.0, {}, nil, "io"),
+	},
+}
+
+-- Decolagem (agacha e impulsiona com as asas) e pouso (amortece)
+Mv.TakeOff = {
+	dur = 0.6,
+	keys = {
+		K(0, {}),
+		K(0.22, { S = { -22, 0, 0 }, C = { -14, 0, 0 }, rUA = { -20, 0, 40 }, lUA = { -20, 0, -40 }, rUL = { 55, 0, 6 }, rLL = { -95, 0, 0 },
+			lUL = { 55, 0, -6 }, lLL = { -95, 0, 0 }, rF = { 30, 0, 0 }, lF = { 30, 0, 0 } }, { 0, -0.16, 0, 0 }, "io"),
+		K(0.42, { S = { 8, 0, 0 }, C = { 10, 0, 0 }, N = { -10, 0, 0 }, rUA = { 20, 0, 60 }, lUA = { 20, 0, -60 }, rUL = { -6, 0, 4 },
+			lUL = { -10, 0, -4 }, rF = { -30, 0, 0 }, lF = { -30, 0, 0 } }, { 0, 0.04, 0, 0 }, "out"),
+		K(0.6, {}, nil, "io"),
+	},
+}
+Mv.Land = {
+	dur = 0.45,
+	keys = {
+		K(0, { rUL = { 20, 0, 6 }, lUL = { 20, 0, -6 }, rF = { -20, 0, 0 }, lF = { -20, 0, 0 } }),
+		K(0.12, { S = { -18, 0, 0 }, C = { -10, 0, 0 }, rUA = { 10, 0, 40 }, lUA = { 10, 0, -40 }, rUL = { 50, 0, 8 }, rLL = { -85, 0, 0 },
+			lUL = { 50, 0, -8 }, lLL = { -85, 0, 0 }, rF = { 30, 0, 0 }, lF = { 30, 0, 0 } }, { 0, -0.14, 0, 0 }, "out"),
+		K(0.45, {}, nil, "io"),
+	},
+}
+
+-- Salto evasivo para tras (mini boss / boss): sai do alcance e cai em guarda
+Mv.DashJumpB = {
+	dur = 0.62, jump = { 0.06, 0.56, 0.42 },
+	keys = {
+		K(0, {}),
+		K(0.14, { S = { 14, 0, 0 }, C = { 12, 0, 0 }, N = { -8, 0, 0 }, rUA = { 30, 0, 40 }, lUA = { 30, 0, -40 }, rUL = { 60, 0, 8 },
+			rLL = { -100, 0, 0 }, lUL = { 60, 0, -8 }, lLL = { -100, 0, 0 } }, { 0, 0, 0.02, 0 }, "out"),
+		K(0.46, { S = { -6, 0, 0 }, rUA = { 20, 0, 30 }, lUA = { 20, 0, -30 }, rUL = { 40, 0, 8 }, rLL = { -60, 0, 0 }, lUL = { 30, 0, -8 },
+			lLL = { -50, 0, 0 } }),
+		K(0.62, { S = { -14, 0, 0 }, rUL = { 40, 0, 8 }, rLL = { -66, 0, 0 }, lUL = { 40, 0, -8 }, lLL = { -66, 0, 0 } }, { 0, -0.1, 0, 0 }, "in"),
+	},
+}
+
+-- Giro no sentido oposto (foice: a ponta da lamina lidera o giro, nunca as costas da lamina)
+do
+	local keys = {}
+	for _, k in ipairs(Mv.Spin.keys) do
+		local p = {}
+		for n, v in pairs(k.p) do
+			p[n] = { v[1], -v[2], v[3] }
+		end
+		local r = k.root
+		table.insert(keys, { t = k.t, e = k.e, p = p, root = if r then { r[1], r[2], r[3], -(r[4] or 0) } else nil })
+	end
+	local c = table.clone(Mv.Spin)
+	c.keys = keys
+	Mv.SpinRev = c
+end
+
 -- Golpes da mao esquerda (espelhos automaticos)
 for _, n in ipairs({ "Cleave", "Backhand", "Thrust", "Rising", "ClawR", "Fencer" }) do
 	local mv = M.mirror(Mv[n])

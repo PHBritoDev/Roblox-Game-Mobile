@@ -36,6 +36,8 @@ local canDoubleJump = false
 local jumpCount = 0
 local lastDashAt = 0
 local lastAttackAt = 0
+-- ritmo de ataque do jogador (-30%): os clipes tocam mais devagar e o cooldown/impacto acompanham (CombatConfig)
+local ATK_SPEED = CombatConfig.PLAYER.AttackSpeed or 1
 local lastSpecialAt = 0
 local swingAnimTimer = 0
 local swingAnimDuration = 0.28
@@ -188,6 +190,17 @@ local function applyDirectionalImpulse(root, dir, speed, duration)
 		if lv and lv.Parent then
 			lv:Destroy()
 		end
+		-- sem atrito no ar, dash + pulo + ataque somavam impulsos e o personagem ficava cada vez mais rapido:
+		-- ao fim de cada impulso a velocidade horizontal volta ao teto de corrida
+		if root.Parent then
+			local v = root.AssemblyLinearVelocity
+			local h = Vector3.new(v.X, 0, v.Z)
+			local cap = CombatConfig.PLAYER.RunSpeed
+			if h.Magnitude > cap then
+				h = h.Unit * cap
+				root.AssemblyLinearVelocity = Vector3.new(h.X, v.Y, h.Z)
+			end
+		end
 	end)
 end
 
@@ -256,7 +269,7 @@ local function triggerAttack()
 	-- Cancelamento: o proximo golpe so entra depois do quadro de impacto do atual (com buffer de entrada)
 	local clipNow = CombatClips.find("PlayerTungTung", "Strike", animStepOverride or math.max(1, swingComboIdx))
 	local elapsed = swingAnimDuration - swingAnimTimer
-	local cancelAt = if swingAnimTimer > 0 and not swingIsSpecial and clipNow then clipNow.duration * 0.55 else 0
+	local cancelAt = if swingAnimTimer > 0 and not swingIsSpecial and clipNow then clipNow.duration / ATK_SPEED * 0.55 else 0
 	if now - lastAttackAt < CombatConfig.PLAYER.ComboCooldown or (swingAnimTimer > 0 and elapsed < cancelAt) or (swingIsSpecial and swingAnimTimer > 0) then
 		queuedAttackAt = now
 		return
@@ -273,12 +286,31 @@ local function triggerAttack()
 	local humState = hum:GetState()
 	local airborne = (humState == Enum.HumanoidStateType.Freefall or humState == Enum.HumanoidStateType.Jumping)
 	local variant = nil
-	if airborne and (root.Position.Y - (lastGroundY or root.Position.Y)) > 2.5 then
+	-- Combate aereo: no ar com um inimigo proximo (no ar ou abaixo), a mira trava nele e o golpe avanca em 3D
+	local airTarget = nil
+	if airborne then
+		local near = findBestTarget(22)
+		local nr = near and near:FindFirstChild("HumanoidRootPart")
+		if nr and math.abs(nr.Position.Y - root.Position.Y) < 15 then
+			airTarget = nr
+		end
+	end
+	if airTarget then
+		variant = "AirSlash"
+	elseif airborne and (root.Position.Y - (lastGroundY or root.Position.Y)) > 2.5 then
 		variant = "Plunge"
 	elseif now < dashActiveUntil + 0.12 then
 		variant = "DashSlash"
 	end
-	if variant then
+	if variant == "AirSlash" then
+		-- combo aereo: segue a sequencia normal de golpes, mira direto no alvo e avanca em 3D
+		animStepOverride = nil
+		if now - lastAttackAt > CombatConfig.PLAYER.ComboHitWindow then
+			swingComboIdx = 1
+		else
+			swingComboIdx = (swingComboIdx % COMBO_LEN) + 1
+		end
+	elseif variant then
 		animStepOverride = if variant == "Plunge" then 6 else 7
 	else
 		animStepOverride = nil
@@ -291,15 +323,35 @@ local function triggerAttack()
 	lastAttackAt = now
 	swingIsSpecial = false
 	local clip = CombatClips.find("PlayerTungTung", "Strike", animStepOverride or swingComboIdx)
-	swingAnimDuration = if clip then clip.duration else 0.4
+	swingAnimDuration = if clip then clip.duration / ATK_SPEED else 0.4 / ATK_SPEED
 	swingAnimTimer = swingAnimDuration
 	swingRecoverTimer = 0.16
 
 	local aimDir = getCombatAimDir(root)
+	if airTarget then
+		local d = airTarget.Position - root.Position
+		local fl = Vector3.new(d.X, 0, d.Z)
+		if fl.Magnitude > 0.1 then
+			aimDir = fl.Unit
+		end
+		root.CFrame = CFrame.lookAt(root.Position, root.Position + aimDir)
+		-- investida 3D ate ~4 studs do alvo e flutua um instante para encadear o proximo golpe no ar
+		local gap = math.max(0, d.Magnitude - (airTarget.Size.X * 0.5 + 3.5))
+		local spd = math.min(62, gap / 0.14)
+		root.AssemblyLinearVelocity = if d.Magnitude > 0.1 then d.Unit * spd else Vector3.zero
+		task.delay(0.14, function()
+			if root.Parent then
+				local v = root.AssemblyLinearVelocity
+				root.AssemblyLinearVelocity = Vector3.new(v.X * 0.15, 7, v.Z * 0.15)
+			end
+		end)
+		CombatAction:FireServer("Attack", aimDir, variant)
+		return
+	end
 	root.CFrame = CFrame.lookAt(root.Position, root.Position + aimDir)
 	-- Avanco direcional por golpe (o 3o e o 5o sao saltos curtos, o 4o e um giro deslizando)
 	local lunge = if animStepOverride == 6 then { 6, 0.1 }
-		elseif animStepOverride == 7 then { 46, 0.16 }
+		elseif animStepOverride == 7 then { 32, 0.16 }
 		else ({ { 20, 0.12 }, { 22, 0.12 }, { 16, 0.14 }, { 12, 0.24 }, { 20, 0.2 } })[swingComboIdx] or { 20, 0.12 }
 	if animStepOverride == 6 then
 		-- mergulho: pausa no ar e despenca no quadro do golpe
@@ -344,7 +396,7 @@ local function triggerSpecial()
 	animStepOverride = nil
 	swingComboIdx = 5
 	local spClip = CombatClips.find("PlayerTungTung", "Special", 5)
-	swingAnimDuration = if spClip then spClip.duration else 0.6
+	swingAnimDuration = if spClip then spClip.duration / ATK_SPEED else 0.6 / ATK_SPEED
 	swingAnimTimer = swingAnimDuration
 	swingRecoverTimer = 0.22
 
@@ -874,7 +926,7 @@ RunService.RenderStepped:Connect(function(dt)
 		-- Executa o golpe guardado no buffer assim que a janela de cancelamento abrir
 		if queuedAttackAt > 0 and now - queuedAttackAt < 0.45 and not swingIsSpecial then
 			local clipNow = CombatClips.find("PlayerTungTung", "Strike", animStepOverride or swingComboIdx)
-			if clipNow and (swingAnimDuration - swingAnimTimer) >= clipNow.duration * 0.55 and now - lastAttackAt >= CombatConfig.PLAYER.ComboCooldown then
+			if clipNow and (swingAnimDuration - swingAnimTimer) >= clipNow.duration / ATK_SPEED * 0.55 and now - lastAttackAt >= CombatConfig.PLAYER.ComboCooldown then
 				task.defer(triggerAttack)
 			end
 		end

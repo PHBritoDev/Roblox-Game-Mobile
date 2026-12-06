@@ -28,7 +28,7 @@ pill.Name = "AuroraPill"
 -- base central inferior: nao disputa espaco com o cartao de status, barra do chefe nem botoes de combate
 pill.AnchorPoint = Vector2.new(0.5, 1)
 pill.Position = UDim2.new(0.5, 0, 1, -14)
-pill.Size = UDim2.fromOffset(300, 30)
+pill.Size = UDim2.fromOffset(330, 40)
 pill.BackgroundColor3 = Color3.fromRGB(20, 12, 36)
 pill.BackgroundTransparency = 0.22
 pill.Visible = false
@@ -45,7 +45,9 @@ local pillText = Instance.new("TextLabel")
 pillText.BackgroundTransparency = 1
 pillText.Size = UDim2.fromScale(1, 1)
 pillText.Font = Enum.Font.GothamBold
-pillText.TextSize = 13
+pillText.TextSize = 12
+pillText.TextWrapped = true
+pillText.LineHeight = 0.95
 pillText.TextColor3 = Color3.fromRGB(246, 232, 255)
 pillText.Parent = pill
 
@@ -129,6 +131,13 @@ local function showBanner(subtitle, weight)
 	end)
 end
 
+-- reforco real dos inimigos durante a aurora (lido do mesmo CombatConfig do servidor)
+local EVT = require(ReplicatedStorage:WaitForChild("CombatConfig")).AURORA_EVENT
+local function buffText()
+	return string.format("(+%d%% vida, +%d%% dano, +%d%% velocidade)", math.floor((EVT.HealthMult - 1) * 100 + 0.5),
+		math.floor((EVT.DamageMult - 1) * 100 + 0.5), math.floor((EVT.SpeedMult - 1) * 100 + 0.5))
+end
+
 local function fmt(sec)
 	sec = math.max(0, math.floor(sec))
 	return string.format("%d:%02d", math.floor(sec / 60), sec % 60)
@@ -147,7 +156,7 @@ if announce then
 				showBanner(string.format("A aurora desperta em %d segundos!", secs), 1)
 			end
 		elseif kind == "Begin" then
-			showBanner(string.format("A noite caiu. Criaturas fortalecidas — Essencia x%s enquanto durar.", tostring(mult)), 2)
+			showBanner(string.format("A noite caiu! Inimigos mais fortes %s · Experiência %sx por 5 min.", buffText(), tostring(mult)), 2)
 		elseif kind == "EndingSoon" then
 			showBanner("A aurora esta se dissipando (1 min).", 0)
 		elseif kind == "End" then
@@ -160,15 +169,22 @@ task.spawn(function()
 	while true do
 		local state = ReplicatedStorage:GetAttribute("AuroraEventState")
 		local now = Workspace:GetServerTimeNow()
+		local mult = tonumber(ReplicatedStorage:GetAttribute("AuroraRewardMult")) or 2
 		if state == "Warning" then
 			pill.Visible = true
-			pillText.Text = "Aurora Sakura em " .. fmt((tonumber(ReplicatedStorage:GetAttribute("AuroraEventStartsAt")) or now) - now)
+			pillText.Text = string.format("Experiência %sx neste servidor em %s", tostring(mult),
+				fmt((tonumber(ReplicatedStorage:GetAttribute("AuroraEventStartsAt")) or now) - now))
 		elseif state == "Rising" or state == "Active" then
 			pill.Visible = true
-			local mult = tonumber(ReplicatedStorage:GetAttribute("AuroraRewardMult")) or 2
-			pillText.Text = string.format("Aurora Sakura ativa · Essencia x%s · %s", tostring(mult), fmt((tonumber(ReplicatedStorage:GetAttribute("AuroraEventEndsAt")) or now) - now))
+			pillText.Text = string.format("AURORA · Experiência %sx · %s\nInimigos mais fortes %s", tostring(mult),
+				fmt((tonumber(ReplicatedStorage:GetAttribute("AuroraEventEndsAt")) or now) - now), buffText())
 		else
-			pill.Visible = false
+			-- contagem permanente ate o proximo modo 2x deste servidor
+			local nextAt = tonumber(ReplicatedStorage:GetAttribute("AuroraNextEventAt"))
+			pill.Visible = nextAt ~= nil
+			if nextAt then
+				pillText.Text = string.format("Próxima Experiência %sx em %s", tostring(mult), fmt(nextAt - now))
+			end
 		end
 		pillGrad.Rotation = (os.clock() * 30) % 360
 		task.wait(0.5)

@@ -178,7 +178,7 @@ CombatConfig.ENEMIES = {
 	},
 	FinalBoss_N5 = {
 		tier = 5,
-		displayName = "Soberano da Sakura Eterna — Boss Final (N.5)",
+		displayName = "Rei Sakura",
 		assetKey = "FinalBoss_N5",
 		weaponKey = "WeaponTriBladeHalberd_N8",
 		weaponScale = 1.32,
@@ -203,7 +203,7 @@ CombatConfig.ENEMIES = {
 		vfxColor = Color3.fromRGB(255, 86, 198),
 		grab = { cooldown = 16, range = 19, windup = 1.0, hold = 0.9, damage = 30, throwSpeed = 96, throwUp = 40, impactBonusDamage = 20 },
 		aerial = { followThreshold = 10, maxAir = 34, climbRate = 4.2, cooldown = 5 },
-		fury = { threshold = 0.25, damageMult = 1.3, cooldownMult = 0.75, speedMult = 1.15, transformTime = 1.6 },
+		fury = { threshold = 0.5, damageMult = 1.3, cooldownMult = 0.75, speedMult = 1.15, transformTime = 1.6 },
 	},
 }
 
@@ -213,7 +213,7 @@ CombatConfig.AURORA_EVENT = {
 	Interval = 2700,          -- depois, a cada ~45 min (inicio a inicio)
 	WarnLead = 600,           -- aviso antecipado de 10 min
 	WarnMarks = { 600, 300, 60, 10 }, -- avisos hierarquicos (sem spam)
-	Duration = 420,           -- 7 min de evento
+	Duration = 300,           -- 5 min de evento
 	Transition = 12,          -- dia -> noite (as cortinas surgem em 5-8 s logo depois)
 	FadeOut = 10,             -- noite -> dia ao encerrar
 	ColorPeriod = 14,         -- segundos por cor do ciclo (mesmo relogio do servidor em todos os clientes)
@@ -264,7 +264,7 @@ CombatConfig.QUESTS = {
 	{
 		id = 4,
 		title = "O Soberano da Lua Rosa",
-		dialogue = "Os tres Santuarios distantes (Zona D) aguardam. Enfrente o Soberano da Sakura Eterna em campo aberto e quebre o selo.",
+		dialogue = "Os tres Santuarios distantes (Zona D) aguardam. Enfrente o Rei Sakura em campo aberto e quebre o selo.",
 		targetTier = 5,
 		required = 1,
 		rewardEssence = 750,
@@ -323,7 +323,7 @@ CombatConfig.ENEMY_VARIANTS = {
 	LavaStrong_N3b = { base = "EnemyStrong_N3", name = "Cinzeiro Carbonizado", hp = 3.4, dmg = 2.3, reward = 3.3, color = Color3.fromRGB(255, 60, 20), bodyTint = Color3.fromRGB(150, 96, 84), biome = "Lava" },
 	LavaMini_Chains = { base = "MiniBoss_N4", name = "Carcereiro das Correntes — Mini Boss", hp = 3.6, dmg = 2.3, reward = 3.5, color = Color3.fromRGB(255, 110, 30), bodyTint = Color3.fromRGB(170, 120, 110), biome = "Lava" },
 	LavaMini_Cauldron = { base = "MiniBoss_N4", name = "Matriarca do Caldeirao — Mini Boss", hp = 3.8, dmg = 2.4, reward = 3.6, color = Color3.fromRGB(255, 70, 20), bodyTint = Color3.fromRGB(190, 110, 90), biome = "Lava" },
-	LavaBoss = { base = "FinalBoss_N5", name = "Ignivar, Imperador do Vulcao — Boss Final", hp = 4.2, dmg = 2.6, reward = 4.5, color = Color3.fromRGB(255, 80, 10), bodyTint = Color3.fromRGB(180, 110, 90), biome = "Lava" },
+	LavaBoss = { base = "FinalBoss_N5", name = "Ignivar, o Vulcânico", hp = 4.2, dmg = 2.6, reward = 4.5, color = Color3.fromRGB(255, 80, 10), bodyTint = Color3.fromRGB(180, 110, 90), biome = "Lava" },
 	-- Abismo de Malakar
 	InfernoWeak_N2 = { base = "EnemyWeak_N2", name = "Alma Penitente", hp = 4.6, dmg = 3.0, reward = 4.6, color = Color3.fromRGB(190, 70, 255), bodyTint = Color3.fromRGB(150, 90, 110), biome = "Inferno" },
 	InfernoWeak_N2b = { base = "EnemyWeak_N2", name = "Alma Penitente Acorrentada", hp = 5.3, dmg = 3.3, reward = 5.2, color = Color3.fromRGB(170, 50, 255), bodyTint = Color3.fromRGB(130, 70, 96), biome = "Inferno" },
@@ -331,7 +331,7 @@ CombatConfig.ENEMY_VARIANTS = {
 	InfernoStrong_N3b = { base = "EnemyStrong_N3", name = "Sentinela Carmesim", hp = 5.8, dmg = 3.6, reward = 5.8, color = Color3.fromRGB(255, 30, 40), bodyTint = Color3.fromRGB(120, 60, 66), biome = "Inferno" },
 	InfernoMini_Skulls = { base = "MiniBoss_N4", name = "Guardiao dos Cranios Gemeos — Mini Boss", hp = 6.6, dmg = 3.9, reward = 6.5, color = Color3.fromRGB(180, 60, 255), bodyTint = Color3.fromRGB(150, 120, 120), biome = "Inferno" },
 	InfernoMini_Pinnacle = { base = "MiniBoss_N4", name = "Arauto da Chama Rubra — Mini Boss", hp = 6.9, dmg = 4.0, reward = 6.8, color = Color3.fromRGB(255, 50, 40), bodyTint = Color3.fromRGB(140, 70, 70), biome = "Inferno" },
-	InfernoBoss = { base = "FinalBoss_N5", name = "Malakar, Soberano do Abismo — Boss Final", hp = 8.0, dmg = 4.4, reward = 8.5, color = Color3.fromRGB(255, 30, 40), bodyTint = Color3.fromRGB(110, 60, 70), biome = "Inferno" },
+	InfernoBoss = { base = "FinalBoss_N5", name = "Malakar, o Rei Infernal", hp = 8.0, dmg = 4.4, reward = 8.5, color = Color3.fromRGB(255, 30, 40), bodyTint = Color3.fromRGB(110, 60, 70), biome = "Inferno" },
 	-- Arquipelago de Aurelion
 	SkyWeak_N2 = { base = "EnemyWeak_N2", name = "Fada do Vento", hp = 9.0, dmg = 5.0, reward = 9.0, color = Color3.fromRGB(150, 210, 255), bodyTint = Color3.fromRGB(236, 230, 255), biome = "Sky" },
 	SkyWeak_N2b = { base = "EnemyWeak_N2", name = "Fada da Tempestade", hp = 10.2, dmg = 5.5, reward = 10, color = Color3.fromRGB(120, 180, 255), bodyTint = Color3.fromRGB(210, 214, 255), biome = "Sky" },
@@ -339,7 +339,7 @@ CombatConfig.ENEMY_VARIANTS = {
 	SkyStrong_N3b = { base = "EnemyStrong_N3", name = "Paladino Celeste", hp = 11.2, dmg = 6.0, reward = 11, color = Color3.fromRGB(255, 200, 110), bodyTint = Color3.fromRGB(230, 220, 200), biome = "Sky" },
 	SkyMini_Seraphel = { base = "MiniBoss_N4", name = "Seraphel, Jardineira dos Ventos — Mini Boss", hp = 12.5, dmg = 6.6, reward = 12.5, color = Color3.fromRGB(160, 220, 255), bodyTint = Color3.fromRGB(240, 240, 255), biome = "Sky" },
 	SkyMini_Observatory = { base = "MiniBoss_N4", name = "Oraculo Estelar — Mini Boss", hp = 13, dmg = 6.8, reward = 13, color = Color3.fromRGB(200, 160, 255), bodyTint = Color3.fromRGB(226, 214, 255), biome = "Sky" },
-	SkyBoss = { base = "FinalBoss_N5", name = "Aurelion, Imperador do Ceu Partido — Boss Final", hp = 15, dmg = 7.4, reward = 15, color = Color3.fromRGB(255, 220, 130), bodyTint = Color3.fromRGB(250, 240, 220), biome = "Sky" },
+	SkyBoss = { base = "FinalBoss_N5", name = "Aurelion, a Divindade Suprema", hp = 15, dmg = 7.4, reward = 15, color = Color3.fromRGB(255, 220, 130), bodyTint = Color3.fromRGB(250, 240, 220), biome = "Sky" },
 }
 
 for key, v in pairs(CombatConfig.ENEMY_VARIANTS) do
@@ -367,5 +367,27 @@ for key, v in pairs(CombatConfig.ENEMY_VARIANTS) do
 		CombatConfig.ENEMIES[key] = spec
 	end
 end
+
+-- Corpos 25% maiores (CharacterRigBuilder.BODY_SCALE): alcance dos golpes acompanha o tamanho
+CombatConfig.BODY_SCALE = 1.25
+for _, spec in pairs(CombatConfig.ENEMIES) do
+	if spec.attackRange then
+		spec.attackRange *= CombatConfig.BODY_SCALE
+	end
+end
+CombatConfig.PLAYER.WalkSpeed = math.floor(CombatConfig.PLAYER.WalkSpeed * 1.1 + 0.5) -- passada maior
+CombatConfig.PLAYER.AttackRange *= CombatConfig.BODY_SCALE
+-- Ritmo de ataque do jogador 30% mais lento (pedido do criador): cooldown, quadro de impacto e clipes
+CombatConfig.PLAYER.AttackSpeed = 0.7
+do
+	local P = CombatConfig.PLAYER
+	P.ComboCooldown /= P.AttackSpeed
+	P.SpecialImpactDelay /= P.AttackSpeed
+	for i, d in ipairs(P.ComboImpactDelay) do
+		P.ComboImpactDelay[i] = d / P.AttackSpeed
+	end
+	P.ComboHitWindow = math.max(P.ComboHitWindow, 1.35 / P.AttackSpeed * 0.85)
+end
+CombatConfig.PLAYER.JumpPower = math.floor(CombatConfig.PLAYER.JumpPower * 1.08 + 0.5)
 
 return CombatConfig

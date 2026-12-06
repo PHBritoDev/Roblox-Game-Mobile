@@ -95,6 +95,14 @@ local RIVERS = {
 local BASINS = {
 	{ name = "PocoDoVeio", at = Vector2.new(-1320, 465), r = 22 },
 	{ name = "OlhoDeObsidiana", at = Vector2.new(-190, 470), r = 17 },
+	-- v46: pocos de lava nos vazios entre os grupos (marcos visuais e perigo a contornar, longe do spawn e das trilhas)
+	{ name = "PocoDasCinzas", at = Vector2.new(-560, 1210), r = 18 },
+	{ name = "PocoDoMirante", at = Vector2.new(190, 1140), r = 15 },
+	{ name = "PocoDaEscoria", at = Vector2.new(-170, 640), r = 19 },
+	{ name = "PocoDoCanionLeste", at = Vector2.new(740, 430), r = 22 },
+	{ name = "PocoDoSopeOeste", at = Vector2.new(-760, 160), r = 20 },
+	{ name = "PocoDoSopeLeste", at = Vector2.new(760, 120), r = 20 },
+	{ name = "OlhoDoVulcao", at = Vector2.new(-240, 90), r = 16 },
 }
 
 -- Corridas de lava nas encostas: nascem na borda da cratera e descem pelas ravinas

@@ -40,6 +40,50 @@ for _, p in ipairs(Players:GetPlayers()) do
 	p:SetAttribute("IsAdmin", AdminAllowlist.isAdmin(p))
 end
 
+-- Regeneracao infinita do admin: cura instantanea a cada dano e a cada quadro (lava, golpes, quedas).
+-- O atributo so e ligado pelo remoto acima (checado na allowlist); aqui confirmamos de novo antes de curar.
+local regenConns = {}
+local function watchRegen(p)
+	local function bind(ch)
+		local hum = ch:WaitForChild("Humanoid", 10)
+		if not hum then
+			return
+		end
+		if regenConns[p] then
+			regenConns[p]:Disconnect()
+		end
+		regenConns[p] = hum.HealthChanged:Connect(function(h)
+			if p:GetAttribute("AdminInfiniteRegen") == true and h < hum.MaxHealth and h > 0 and AdminAllowlist.isAdmin(p) then
+				hum.Health = hum.MaxHealth
+			end
+		end)
+	end
+	p.CharacterAdded:Connect(bind)
+	if p.Character then
+		task.spawn(bind, p.Character)
+	end
+end
+Players.PlayerAdded:Connect(watchRegen)
+for _, p in ipairs(Players:GetPlayers()) do
+	watchRegen(p)
+end
+Players.PlayerRemoving:Connect(function(p)
+	if regenConns[p] then
+		regenConns[p]:Disconnect()
+		regenConns[p] = nil
+	end
+end)
+game:GetService("RunService").Heartbeat:Connect(function()
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p:GetAttribute("AdminInfiniteRegen") == true then
+			local hum = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+			if hum and hum.Health > 0 and hum.Health < hum.MaxHealth then
+				hum.Health = hum.MaxHealth
+			end
+		end
+	end
+end)
+
 local function auroraStatus()
 	local st = ReplicatedStorage:GetAttribute("AuroraEventState") or "Idle"
 	return { state = st, on = st ~= "Idle" and st ~= "Fading" }
@@ -53,6 +97,11 @@ adminAurora.OnServerInvoke = function(player, action)
 		local s = auroraStatus()
 		s.ok = true
 		return s
+	end
+	if action == "ToggleRegen" then
+		local on = not (player:GetAttribute("AdminInfiniteRegen") == true)
+		player:SetAttribute("AdminInfiniteRegen", on)
+		return { ok = true, regen = on }
 	end
 	if action ~= "Toggle" then
 		return { ok = false, err = "acao invalida" }

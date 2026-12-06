@@ -5,6 +5,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
+local CollectionService = game:GetService("CollectionService")
 
 local CombatConfig = require(ReplicatedStorage:WaitForChild("CombatConfig"))
 local CharacterRigBuilder = require(ReplicatedStorage:WaitForChild("CharacterRigBuilder"))
@@ -59,7 +60,8 @@ end
 local function getPlayerCombat(player)
 	local pc = playerCombat[player]
 	if not pc then
-		pc = { lastAttackAt = 0, chain = 0, lastLandedAt = 0, finisherReadyAt = 0, wavesReadyAt = 0, thrownUntil = 0 }
+		pc = { lastAttackAt = 0, chain = 0, lastLandedAt = 0, finisherReadyAt = 0, wavesReadyAt = 0, thrownUntil = 0,
+			lastDashAt = 0, atkLog = {}, dashLog = {} } -- logs: a IA estuda o ritmo do jogador
 		playerCombat[player] = pc
 	end
 	return pc
@@ -167,7 +169,8 @@ local function createEnemyModel(specKey, homePos, zoneName, arenaIdx)
 	end
 	local style = skin and EnemyStyles[skin]
 	local model = Instance.new("Model")
-	model.Name = if style then style.name else spec.displayName
+	local styleName = style and ((EnemyStyles.NAME_BY_VARIANT or {})[specKey] or style.name)
+	model.Name = if style then styleName else spec.displayName
 	model:SetAttribute("EnemyKey", spec.assetKey or specKey)
 	model:SetAttribute("VariantKey", specKey)
 	if spec.biome then
@@ -277,6 +280,46 @@ local function createEnemyModel(specKey, homePos, zoneName, arenaIdx)
 		end
 	end
 
+	-- Placa alta "BOSS / MINI BOSS + nome" visivel de longe (tamanho em studs: legivel a distancia sem cobrir a tela)
+	if spec.tier >= 4 then
+		local isBoss = spec.tier >= 5
+		local topY = (if rigData then rigData.highestY else rootSize.Y * 0.5)
+		local tag = Instance.new("BillboardGui")
+		tag.Name = "BossNameTag"
+		tag.Size = if isBoss then UDim2.fromScale(34, 9) else UDim2.fromScale(24, 6)
+		tag.StudsOffset = Vector3.new(0, topY + (if isBoss then 9 else 6), 0)
+		tag.MaxDistance = if isBoss then 900 else 600
+		tag.AlwaysOnTop = true -- visivel de longe mesmo atras do relevo (arenas em fossos/plataformas)
+		tag.LightInfluence = 0
+		tag.Brightness = 1.6
+		tag.Parent = root
+		local accent = if spec.vfxColor then spec.vfxColor else Color3.fromRGB(255, 120, 180)
+		local t1 = Instance.new("TextLabel")
+		t1.BackgroundTransparency = 1
+		t1.Size = UDim2.fromScale(1, 0.46)
+		t1.Font = Enum.Font.GothamBlack
+		t1.TextScaled = true
+		t1.Text = if isBoss then "BOSS" else "MINI BOSS"
+		t1.TextColor3 = if isBoss then Color3.fromRGB(255, 70, 70) else Color3.fromRGB(255, 190, 90)
+		t1.TextStrokeTransparency = 0.1
+		t1.TextStrokeColor3 = Color3.fromRGB(20, 0, 0)
+		t1.Parent = tag
+		local t2 = Instance.new("TextLabel")
+		t2.BackgroundTransparency = 1
+		t2.Position = UDim2.fromScale(0, 0.48)
+		t2.Size = UDim2.fromScale(1, 0.4)
+		t2.Font = Enum.Font.GothamBold
+		t2.TextScaled = true
+		t2.Text = if style then styleName else spec.displayName
+		t2.TextColor3 = Color3.fromRGB(255, 244, 232)
+		t2.TextStrokeTransparency = 0.15
+		t2.TextStrokeColor3 = accent:Lerp(Color3.new(0, 0, 0), 0.6)
+		t2.Parent = tag
+		local grad = Instance.new("UIGradient")
+		grad.Color = ColorSequence.new(Color3.new(1, 1, 1), accent:Lerp(Color3.new(1, 1, 1), 0.45))
+		grad.Rotation = 90
+		grad.Parent = t2
+	end
 	-- Barra de vida discreta acima de inimigos comuns (Mini Boss e Boss Final usam Boss Bar no topo da UI)
 	if spec.tier <= 3 then
 		local bb = Instance.new("BillboardGui")
@@ -389,7 +432,12 @@ local function damagePlayer(player, amount, knockDir, heavy)
 		return false
 	end
 	amount = math.floor(amount + 0.5)
-	hum:TakeDamage(amount)
+	if player:GetAttribute("AdminInfiniteRegen") == true then
+		-- admin com regeneracao infinita: o numero de dano aparece, mas nunca mata (GameServices cura na hora)
+		hum:TakeDamage(math.min(amount, math.max(0, hum.Health - 1)))
+	else
+		hum:TakeDamage(amount)
+	end
 	-- Dispara animacao real de reacao a impacto no jogador (leve ou pesada)
 	local prevNonce = tonumber(player.Character:GetAttribute("HitReactNonce")) or 0
 	player.Character:SetAttribute("HitReactHeavy", heavy == true)
@@ -522,6 +570,15 @@ local function applyHitToEnemy(player, e, rawDmg, isCrit, heavyHit, pushDir)
 		CombatVFXEvent:FireAllClients("BossFury", e.root.Position, Color3.fromRGB(200, 20, 60), e.spec.fury.transformTime)
 	end
 
+	-- Chefes rigados: modo furia na metade da vida (aura propria no cliente, mais agressivo e mais combos)
+	if e.skin and e.spec.tier >= 5 and e.spec.fury and not e.furyDone and e.health > 0 and e.health <= maxH * 0.5 then
+		e.furyDone = true
+		e.fury = true
+		e.model:SetAttribute("BossFury", true)
+		CombatVFXEvent:FireAllClients("BossFury", e.root.Position, e.style.fx.a, 1.2)
+		SkinnedAI.enterFury(e)
+	end
+
 	if pushDir and e.spec.tier <= 3 and not e.skin and pushDir.Magnitude > 0.1 then
 		local push = pushDir.Unit * 6.0
 		e.pos = Vector3.new(e.pos.X + push.X, e.pos.Y, e.pos.Z + push.Z)
@@ -605,6 +662,10 @@ CombatAction.OnServerEvent:Connect(function(player, actionType, payload, variant
 			return
 		end
 		cd.dash = now + dashCD
+		local pcD = getPlayerCombat(player)
+		pcD.lastDashAt = now
+		table.insert(pcD.dashLog, now)
+		if #pcD.dashLog > 8 then table.remove(pcD.dashLog, 1) end
 		playerIFrames[player] = now + CombatConfig.PLAYER.DashIFrameDuration
 		-- Escapa de agarroes se o dash acontecer durante a preparacao
 		CombatVFXEvent:FireAllClients("PlayerDash", root.Position, Color3.fromRGB(255, 214, 160), 1.0, aimLook)
@@ -664,12 +725,14 @@ CombatAction.OnServerEvent:Connect(function(player, actionType, payload, variant
 		return
 	end
 	pc.lastAttackAt = now
+	table.insert(pc.atkLog, now)
+	if #pc.atkLog > 12 then table.remove(pc.atkLog, 1) end
 	pc.lastAttackPos = root.Position
 
 	-- V41: o dano acontece no QUADRO de impacto da animacao (sincronizado com os marcadores do clip)
 	local comboAtSwing = cd.combo
 	-- Variantes de golpe: mergulho aereo (Plunge) e corte em investida (DashSlash)
-	local variantKind = if (not isSpecial) and (variant == "Plunge" or variant == "DashSlash") then variant else nil
+	local variantKind = if (not isSpecial) and (variant == "Plunge" or variant == "DashSlash" or variant == "AirSlash") then variant else nil
 	local impactDelay = if isSpecial then (CombatConfig.PLAYER.SpecialImpactDelay or 0.16)
 		elseif variantKind == "Plunge" then 0.30
 		elseif variantKind == "DashSlash" then 0.11
@@ -685,6 +748,7 @@ CombatAction.OnServerEvent:Connect(function(player, actionType, payload, variant
 	local range = if isSpecial then CombatConfig.PLAYER.SpecialRange
 		elseif variantKind == "Plunge" then CombatConfig.PLAYER.AttackRange + 3
 		elseif variantKind == "DashSlash" then CombatConfig.PLAYER.AttackRange + 2
+		elseif variantKind == "AirSlash" then CombatConfig.PLAYER.AttackRange + 3
 		else CombatConfig.PLAYER.AttackRange
 	local mult = if isSpecial then CombatConfig.PLAYER.SpecialDamageMultiplier
 		elseif variantKind == "Plunge" then 1.7
@@ -692,7 +756,7 @@ CombatAction.OnServerEvent:Connect(function(player, actionType, payload, variant
 		else (CombatConfig.PLAYER.ComboMultipliers[comboAtSwing] or 1.0)
 	local landed = false
 	local firstTarget = nil
-	for _, info in ipairs(enemiesInArc(root.Position, aimLook, range, if isSpecial or comboAtSwing == 4 or variantKind == "Plunge" then -2 else -0.2)) do
+	for _, info in ipairs(enemiesInArc(root.Position, aimLook, range, if isSpecial or comboAtSwing == 4 or variantKind == "Plunge" then -2 elseif variantKind == "AirSlash" then -0.5 else -0.2)) do
 		local e = info.e
 		local isCrit = math.random() < CombatConfig.PLAYER.CritChance or (comboAtSwing == 5 and not isSpecial)
 		local dmg = math.floor(baseDmg * mult * (if isCrit then CombatConfig.PLAYER.CritMultiplier else 1) + 0.5)
@@ -1469,13 +1533,13 @@ task.spawn(function()
 	for _, zA in ipairs(CombatConfig.ZONES.ZoneA) do
 		for i = 1, zA.count do
 			local ang = (i / zA.count) * math.pi * 2
-			createEnemyModel("EnemyWeak_N2", zA.center + Vector3.new(math.cos(ang) * 14, 0, math.sin(ang) * 14), zA.name, 0)
+			createEnemyModel("EnemyWeak_N2", zA.center + Vector3.new(math.cos(ang) * zA.radius * 0.6, 0, math.sin(ang) * zA.radius * 0.6), zA.name, 0)
 		end
 	end
 	for _, zB in ipairs(CombatConfig.ZONES.ZoneB) do
 		for i = 1, zB.count do
 			local ang = (i / zB.count) * math.pi * 2
-			createEnemyModel("EnemyStrong_N3", zB.center + Vector3.new(math.cos(ang) * 18, 0, math.sin(ang) * 18), zB.name, 0)
+			createEnemyModel("EnemyStrong_N3", zB.center + Vector3.new(math.cos(ang) * zB.radius * 0.6, 0, math.sin(ang) * zB.radius * 0.6), zB.name, 0)
 		end
 	end
 	for idx, zC in ipairs(CombatConfig.ZONES.ZoneC) do
@@ -1503,12 +1567,50 @@ task.spawn(function()
 				task.wait(1)
 			end
 			if ReplicatedStorage:GetAttribute(attr) == "Ready" then
+				-- Espalha cada grupo pelo territorio (nada grudado): amostragem com distancia minima por nivel,
+				-- fora da lava e de degraus fortes; mesma especie por grupo, grupos separados.
+				local lavaParams = OverlapParams.new()
+				lavaParams.FilterType = Enum.RaycastFilterType.Include
+				lavaParams.FilterDescendantsInstances = CollectionService:GetTagged("Lava")
+				local function goodSpot(p)
+					local gy = groundYAt(p.X, p.Z)
+					for _, o in ipairs({ Vector3.new(5, 0, 0), Vector3.new(-5, 0, 0), Vector3.new(0, 0, 5), Vector3.new(0, 0, -5) }) do
+						if math.abs(groundYAt(p.X + o.X, p.Z + o.Z) - gy) > 4 then
+							return false
+						end
+					end
+					local hits = Workspace:GetPartBoundsInBox(CFrame.new(p.X, gy + 1, p.Z), Vector3.new(12, 6, 12), lavaParams)
+					return #hits == 0
+				end
 				for _, z in ipairs(region.enemyZones) do
-					if CombatConfig.ENEMIES[z.key] then
-						for i = 1, z.count do
-							local ang = (i / z.count) * math.pi * 2 + (#z.name % 7)
-							local p = region.origin + z.at + Vector3.new(math.cos(ang) * z.radius * 0.55, 0, math.sin(ang) * z.radius * 0.55)
-							createEnemyModel(z.key, p, region.displayName .. " — " .. z.name, 0)
+					local spec = CombatConfig.ENEMIES[z.key]
+					if spec then
+						local rng = Random.new(#z.name * 7919 + math.floor(z.at.X))
+						local minSep = if spec.tier >= 3 then 30 else 22
+						local spread = z.radius * 1.6
+						local placed = {}
+						for _ = 1, z.count do
+							local best = nil
+							for _try = 1, 40 do
+								local a = rng:NextNumber() * math.pi * 2
+								local r = spread * math.sqrt(rng:NextNumber())
+								local p = region.origin + z.at + Vector3.new(math.cos(a) * r, 0, math.sin(a) * r)
+								local ok = true
+								for _, q in ipairs(placed) do
+									if (Vector3.new(q.X - p.X, 0, q.Z - p.Z)).Magnitude < minSep then
+										ok = false
+										break
+									end
+								end
+								if ok and goodSpot(p) then
+									best = p
+									break
+								end
+							end
+							if best then
+								table.insert(placed, best)
+								createEnemyModel(z.key, best, region.displayName .. " — " .. z.name, 0)
+							end
 						end
 					end
 				end

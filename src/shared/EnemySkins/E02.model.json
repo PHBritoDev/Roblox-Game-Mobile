@@ -61,7 +61,7 @@
      "Bool": false
     },
     "DoubleSided": {
-     "Bool": false
+     "Bool": true
     },
     "HasSkinnedMesh": {
      "Bool": true

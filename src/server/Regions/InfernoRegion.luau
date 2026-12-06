@@ -369,6 +369,40 @@ function M.build(region, parentFolder, setStage)
 	add(Kit.cluster("CharredTree", BONEFIELD.X + 170, BONEFIELD.Y - 40, 4, 80, { off = O, scaleMax = 1.4, scaleMin = 0.8 }, props, ok))
 	root:SetAttribute("PropCount", placed)
 
+	-- Fendas de fogo vivo nos vazios entre os grupos de inimigos: marcos que guiam o olhar e dividem os territorios
+	-- (fora de trilhas, rios e arenas; chama fluida com nucleo claro, poucas luzes)
+	local vents = Kit.folder(structures, "FendasDeFogo")
+	local VENTS = {
+		{ -200, 1100 }, { 190, 1060 }, { -560, 860 }, { 560, 900 }, { -600, 300 }, { 600, 240 }, { 0, 560 },
+		{ -170, 190 }, { 190, 170 }, { -680, -240 }, { 690, -260 }, { -280, -560 }, { 280, -600 }, { -160, -1180 }, { 160, -1180 },
+	}
+	local nVents = 0
+	for i, v in ipairs(VENTS) do
+		local x, z = v[1], v[2]
+		if blocked(x, z, 6) then
+			continue
+		end
+		local wx, wz = x + O.X, z + O.Z
+		local gy = Kit.groundAt(wx, wz, 700)
+		if not gy then
+			continue
+		end
+		nVents += 1
+		local yaw = (math.noise(i * 3.1, 0.5, 9.1) + 1) * 0.5 * math.pi
+		for k = -1, 1 do
+			local len = if k == 0 then 16 else 10
+			local cf = CFrame.new(wx, gy + 0.2, wz) * CFrame.Angles(0, yaw + k * 0.55, 0) * CFrame.new(0, 0, k * 9)
+			local slab = Kit.lavaSlab(cf, Vector3.new(2.8, 0.6, len), vents, { flow = 1.6, damage = 16, color = Color3.fromRGB(255, 70, 24) })
+			slab.Name = "FendaDeFogo"
+			for s = -1, 1, 2 do
+				Kit.part(vents, "LabioDaFenda", Vector3.new(1.4, 1.8, len + 1), cf * CFrame.new(s * 2, -0.2, 0) * CFrame.Angles(0, 0, s * math.rad(-12)), Color3.fromRGB(36, 26, 30), Enum.Material.Basalt, { CastShadow = false })
+			end
+			Kit.fire(slab, Vector3.new(0, 0.5, 0), if k == 0 then 2.6 else 1.7, Color3.fromRGB(255, 90, 28), if k == 0 and i % 2 == 1 then 24 else nil)
+		end
+		task.wait()
+	end
+	root:SetAttribute("FireVentCount", nVents)
+
 	setStage("Inferno:FogoEterno")
 	M.eternalFire(region, structures)
 

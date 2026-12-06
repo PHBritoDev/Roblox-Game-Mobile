@@ -346,6 +346,10 @@ local adminBtn = button(column, "Auroras", UDim2.fromOffset(104, 34))
 adminBtn.LayoutOrder = 3
 adminBtn.Visible = false
 adminBtn.TextSize = 11
+local regenBtn = button(column, "Regen ∞: OFF", UDim2.fromOffset(104, 34))
+regenBtn.LayoutOrder = 4
+regenBtn.Visible = false
+regenBtn.TextSize = 11
 
 local function panel(title, w, h)
 	local p = Instance.new("Frame")
@@ -578,12 +582,17 @@ end
 ---------------------------------------------------------------------------
 local function refreshAdmin()
 	adminBtn.Visible = player:GetAttribute("IsAdmin") == true and adminFn ~= nil
+	regenBtn.Visible = adminBtn.Visible
+	local rg = player:GetAttribute("AdminInfiniteRegen") == true
+	regenBtn.Text = if rg then "Regen ∞: ON" else "Regen ∞: OFF"
+	regenBtn.TextColor3 = if rg then THEME.on else THEME.text
 	local st = ReplicatedStorage:GetAttribute("AuroraEventState") or "Idle"
 	local on = st ~= "Idle" and st ~= "Fading"
 	adminBtn.Text = if on then "Auroras: ON" else "Auroras: OFF"
 	adminBtn.TextColor3 = if on then THEME.on else THEME.text
 end
 player:GetAttributeChangedSignal("IsAdmin"):Connect(refreshAdmin)
+player:GetAttributeChangedSignal("AdminInfiniteRegen"):Connect(refreshAdmin)
 ReplicatedStorage:GetAttributeChangedSignal("AuroraEventState"):Connect(refreshAdmin)
 refreshAdmin()
 local adminBusy = false
@@ -604,6 +613,26 @@ adminBtn.Activated:Connect(function()
 	refreshAdmin()
 	task.wait(1.2)
 	adminBusy = false
+end)
+
+-- Admin: regeneracao infinita (vida volta ao maximo mesmo tomando dano; validado no servidor)
+local regenBusy = false
+regenBtn.Activated:Connect(function()
+	if regenBusy or not adminFn then
+		return
+	end
+	regenBusy = true
+	local ok, res = pcall(function()
+		return adminFn:InvokeServer("ToggleRegen")
+	end)
+	if not ok or type(res) ~= "table" or not res.ok then
+		showToast("Regeneração: " .. tostring(ok and type(res) == "table" and res.err or "falhou"))
+	else
+		showToast(if res.regen then "Regeneração infinita: ATIVADA" else "Regeneração infinita: desativada")
+	end
+	refreshAdmin()
+	task.wait(0.6)
+	regenBusy = false
 end)
 
 tpBtn.Activated:Connect(function()

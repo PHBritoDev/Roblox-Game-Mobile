@@ -627,13 +627,48 @@ local function ensureAura(model, kind, tier)
 			pl.Parent = holder
 		end
 	else
-		-- Furia: brasas escuras ascendentes + nucleo carmesim (diferente da aura Aurora)
-		pe.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 40, 70)), ColorSequenceKeypoint.new(1, Color3.fromRGB(30, 0, 10)) })
-		pe.Rate = if lowQ then 14 else 26
-		pe.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1.6), NumberSequenceKeypoint.new(1, 0.2) })
+		-- Furia HD: chamas em flipbook envolvendo todo o corpo (bracos, pernas, cabeca e arma), fluidas e sem fumaca.
+		-- Divindade Suprema: luz celeste branco-dourada; Rei Sakura: chama rosa-carmesim.
+		local sky = model:GetAttribute("Biome") == "Sky"
+		local cCore = if sky then Color3.fromRGB(255, 255, 255) else Color3.fromRGB(255, 220, 236)
+		local cA = if sky then Color3.fromRGB(255, 236, 190) else Color3.fromRGB(255, 50, 120)
+		local cB = if sky then Color3.fromRGB(255, 196, 110) else Color3.fromRGB(120, 0, 40)
+		for _, part in ipairs(model:GetDescendants()) do
+			if part:IsA("BasePart") and part.Name:sub(1, 4) == "Rig_" and part.Transparency < 0.9 then
+				local big = part.Name == "Rig_Torso" or part.Name == "Rig_Head"
+				local fl = Instance.new("ParticleEmitter")
+				fl.Name = "FuryFlameHD"
+				fl.Texture = if sky then "rbxassetid://122886822363630" else "rbxassetid://76209386335632"
+				fl.FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4
+				fl.FlipbookMode = Enum.ParticleFlipbookMode.Loop
+				fl.FlipbookFramerate = NumberRange.new(20, 28)
+				fl.FlipbookStartRandom = true
+				fl.LightEmission = 1
+				fl.LightInfluence = 0
+				fl.Brightness = if sky then 5 else 3
+				fl.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, cCore), ColorSequenceKeypoint.new(0.3, cA), ColorSequenceKeypoint.new(1, cB) })
+				local s = math.clamp(part.Size.Magnitude * (if big then 0.45 else 0.55), 1.2, 4.5)
+				fl.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, s * 0.7), NumberSequenceKeypoint.new(0.5, s), NumberSequenceKeypoint.new(1, s * 0.25) })
+				fl.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.3), NumberSequenceKeypoint.new(0.6, 0.5), NumberSequenceKeypoint.new(1, 1) })
+				fl.Lifetime = NumberRange.new(0.3, 0.55)
+				fl.Rate = (if big then 18 else 10) * (if lowQ then 0.5 else 1)
+				fl.Speed = NumberRange.new(0.5, 1.5)
+				fl.Acceleration = Vector3.new(0, 9, 0)
+				fl.VelocityInheritance = 0.35
+				fl.Rotation = NumberRange.new(-12, 12)
+				fl.RotSpeed = NumberRange.new(-25, 25)
+				fl.Shape = Enum.ParticleEmitterShape.Box
+				fl.ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume
+				fl.Parent = part
+			end
+		end
+		pe.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, cA), ColorSequenceKeypoint.new(1, cB) })
+		pe.LightEmission = 1
+		pe.Rate = if lowQ then 8 else 14
+		pe.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.6), NumberSequenceKeypoint.new(1, 0) })
 		pe.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.15), NumberSequenceKeypoint.new(1, 1) })
 		local pl = Instance.new("PointLight")
-		pl.Color = Color3.fromRGB(255, 30, 60)
+		pl.Color = cA
 		pl.Range = 22
 		pl.Brightness = 1.8
 		pl.Parent = holder
@@ -641,11 +676,11 @@ local function ensureAura(model, kind, tier)
 		local head = model:FindFirstChild("Rig_Head", true)
 		if head then
 			for _, sx in ipairs({ -0.32, 0.32 }) do
-				local eye = basePart(Enum.PartType.Ball, Color3.fromRGB(255, 60, 90), Enum.Material.Neon, 0)
+				local eye = basePart(Enum.PartType.Ball, if sky then Color3.fromRGB(255, 255, 255) else Color3.fromRGB(255, 60, 90), Enum.Material.Neon, 0)
 				eye.Name = "FuryEye"
 				eye.Size = Vector3.new(0.38, 0.22, 0.2)
 				eye.Massless = true
-				eye.CFrame = head.CFrame * CFrame.new(sx * head.Size.X, head.Size.Y * 0.08, -head.Size.Z * 0.5)
+				eye.CFrame = head.CFrame * CFrame.new(sx * head.Size.X, head.Size.Y * 0.08, -head.Size.Z * 0.44) -- embutido no rosto, nao flutuando
 				local w = Instance.new("WeldConstraint")
 				w.Part0 = head
 				w.Part1 = eye
@@ -665,7 +700,7 @@ local function removeAura(model, kind)
 		st[kind] = nil
 		if kind == "Fury" then
 			for _, d in ipairs(model:GetDescendants()) do
-				if d.Name == "FuryEye" then d:Destroy() end
+				if d.Name == "FuryEye" or d.Name == "FuryFlameHD" then d:Destroy() end
 			end
 		end
 	end

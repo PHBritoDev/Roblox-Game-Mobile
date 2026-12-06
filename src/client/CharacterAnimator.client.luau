@@ -134,18 +134,42 @@ local function ensureEntry(model, rigKey)
 			table.insert(rec.attachments, { kind = "TailPair", side = side, segA = segA, segB = segB })
 		end
 	elseif rigKey == "FinalBoss_N5" then
-		if wingTmpl and wingTmpl.template then
-			local rw = wingTmpl.template:Clone()
-			rw.Name = "FinalBossRightWing3D"
-			rw.Size = wingTmpl.size * 1.48
-			rw.Color = Color3.fromRGB(255, 174, 232)
-			rw.Parent = attachFolder
-			local lw = wingTmpl.template:Clone()
-			lw.Name = "FinalBossLeftWing3D"
-			lw.Size = wingTmpl.size * 1.48
-			lw.Color = Color3.fromRGB(255, 174, 232)
-			lw.Parent = attachFolder
-			table.insert(rec.attachments, { kind = "Wings", rightWing = rw, leftWing = lw })
+		-- asas so na Divindade Suprema (celeste); o Rei Sakura nao tem mais as asas genericas
+		local celestial = model:GetAttribute("VariantKey") == "SkyBoss" or model:GetAttribute("Biome") == "Sky"
+		if celestial and wingTmpl and wingTmpl.template then
+			local function wing(name)
+				local w = wingTmpl.template:Clone()
+				w.Name = name
+				w.Size = wingTmpl.size * 1.7
+				w.Color = Color3.fromRGB(255, 244, 222)
+				w.Parent = attachFolder
+				-- plumas de luz ao longo da asa (ligadas forte na furia)
+				local pe = Instance.new("ParticleEmitter")
+				pe.Name = "CelestialPlumes"
+				pe.Texture = "rbxassetid://122886822363630"
+				pe.FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4
+				pe.FlipbookMode = Enum.ParticleFlipbookMode.Loop
+				pe.FlipbookFramerate = NumberRange.new(18, 26)
+				pe.FlipbookStartRandom = true
+				pe.LightEmission = 1
+				pe.LightInfluence = 0
+				pe.Brightness = 4
+				pe.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(255, 214, 140))
+				pe.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1.6), NumberSequenceKeypoint.new(0.5, 2.4), NumberSequenceKeypoint.new(1, 0) })
+				pe.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.25), NumberSequenceKeypoint.new(0.6, 0.5), NumberSequenceKeypoint.new(1, 1) })
+				pe.Lifetime = NumberRange.new(0.4, 0.75)
+				pe.Rate = 6
+				pe.Speed = NumberRange.new(0.5, 2)
+				pe.Acceleration = Vector3.new(0, 4, 0)
+				pe.VelocityInheritance = 0.3
+				pe.Shape = Enum.ParticleEmitterShape.Box
+				pe.ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume
+				pe.Parent = w
+				return w, pe
+			end
+			local rw, rpe = wing("FinalBossRightWing3D")
+			local lw, lpe = wing("FinalBossLeftWing3D")
+			table.insert(rec.attachments, { kind = "Wings", rightWing = rw, leftWing = lw, plumes = { rpe, lpe }, celestial = true })
 		end
 		if haloTmpl and haloTmpl.template then
 			local halo = haloTmpl.template:Clone()
@@ -345,12 +369,25 @@ local function updateSpecialAttachments(model, motors, rec, state, clock, isVisi
 			if not isVisible then
 				att.rightWing.Transparency = 1
 				att.leftWing.Transparency = 1
+				for _, pe in ipairs(att.plumes or {}) do
+					pe.Rate = 0
+				end
 			else
 				att.rightWing.Transparency = 0.05
 				att.leftWing.Transparency = 0.05
-				local wingColor = if model:GetAttribute("BossFury") == true then Color3.fromRGB(120, 18, 48) else Color3.fromRGB(255, 174, 232)
+				local fury = model:GetAttribute("BossFury") == true
+				-- celeste: branco perolado; na furia, branco ofuscante pulsando com plumas de luz densas
+				local pulse = 0.5 + 0.5 * math.sin(clock * 3.1)
+				local wingColor = if fury then Color3.fromRGB(255, 255, 255):Lerp(Color3.fromRGB(255, 226, 160), pulse * 0.35)
+					else Color3.fromRGB(255, 244, 222)
 				att.rightWing.Color = wingColor
 				att.leftWing.Color = wingColor
+				if att.plumes then
+					for _, pe in ipairs(att.plumes) do
+						pe.Rate = if fury then 42 else 6
+						pe.Brightness = if fury then 7 else 3
+					end
+				end
 				local flapSpeed = if state == "FuryTransform" then 11 elseif phase >= 2 or airH > 2 then 6.5 elseif state == "Strike" then 8.4 elseif state == "Windup" then 4.6 else 2.2
 				local flapAmp = if phase == 2 or airH > 2 then 0.58 elseif state == "Strike" then 0.70 else 0.25
 				local spread = if state == "FuryTransform" or phase == 3 then 1.34 elseif phase == 2 then 1.24 elseif state == "Windup" then 1.15 else 1.0
