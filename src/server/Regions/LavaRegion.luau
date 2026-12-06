@@ -998,6 +998,16 @@ function M.buildCauldron(region, parent)
 	Kit.place("RunePillar", cx + 30, cz - 30, { y = topY, scale = 1.3, yaw = 2.1 }, caul)
 	local glow = Kit.part(caul, "BrilhoDoLago", Vector3.new(1, 1, 1), CFrame.new(cx, CAUL_LAVA + 18, cz), Color3.new(), Enum.Material.SmoothPlastic, { Transparency = 1, CanCollide = false, CanQuery = false })
 	Kit.pointLight(glow, Color3.fromRGB(255, 110, 40), 60, 2.2, false)
+	-- farol: a ilha fica 66 studs abaixo da borda da cratera; a coluna de luz mostra de longe onde esta o mini boss
+	local beaconH = 190
+	local noHit = { CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Shape = Enum.PartType.Cylinder }
+	local core = Kit.part(caul, "FarolDoCaldeirao", Vector3.new(beaconH, 5, 5), CFrame.new(cx, topY + beaconH * 0.5, cz) * CFrame.Angles(0, 0, math.rad(90)),
+		Color3.fromRGB(255, 150, 70), Enum.Material.Neon, noHit)
+	core.Transparency = 0.35
+	local halo = Kit.part(caul, "FarolDoCaldeiraoHalo", Vector3.new(beaconH * 0.8, 12, 12), CFrame.new(cx, topY + beaconH * 0.4, cz) * CFrame.Angles(0, 0, math.rad(90)),
+		Color3.fromRGB(255, 80, 20), Enum.Material.Neon, noHit)
+	halo.Transparency = 0.8
+	Kit.glowBillboard(core, Vector3.new(beaconH * 0.5, 0, 0), 60, Color3.fromRGB(255, 130, 50), 0.5)
 end
 
 function M.buildCrater(region, parent, rampDir, spiralPath)

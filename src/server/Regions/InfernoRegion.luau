@@ -65,8 +65,9 @@ function M.build(region, parentFolder, setStage)
 	local O = region.origin
 	local root = Kit.folder(parentFolder, "Regiao_" .. region.id)
 	local terrain = Workspace.Terrain
-	terrain:SetMaterialColor(MAT.dust, Color3.fromRGB(62, 44, 44))
-	terrain:SetMaterialColor(MAT.road, Color3.fromRGB(64, 50, 54))
+	-- v60: um pouco mais claros para o chao nao virar preto chapado sob a luz vermelha
+	terrain:SetMaterialColor(MAT.dust, Color3.fromRGB(84, 62, 62))
+	terrain:SetMaterialColor(MAT.road, Color3.fromRGB(90, 74, 78))
 	terrain:SetMaterialColor(MAT.bone, Color3.fromRGB(88, 74, 70))
 
 	-- mundo continuo: vales compartilhados (mundo -> local) + vale do Mirante Celeste
