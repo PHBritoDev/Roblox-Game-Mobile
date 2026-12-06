@@ -1258,7 +1258,27 @@ local function stepEnemy(e, dt, now, clock)
 	elseif e.state == "Strike" then
 		e.stateTimer -= dt
 		if e.stateTimer <= 0 then
-			setEnemyState(e, "Recover", if spec.tier >= 4 then 0.56 else 0.38)
+			-- combo encadeado: emenda o proximo golpe sem voltar a perseguir (nunca um golpe so)
+			local inReach = targetRoot and targetDist <= spec.attackRange * 1.35
+			if (e.comboLeft or 0) > 0 and inReach then
+				e.comboLeft -= 1
+				e.attackPattern = (e.attackPattern % 3) + 1
+				local finisher = e.comboLeft == 0 and spec.tier >= 3
+				e.model:SetAttribute("ComboFinisher", finisher)
+				if finisher and e.airHeight <= 0.1 then
+					e.airVelY = 22 -- finalizador com salto + giro
+				end
+				faceTarget()
+				local cw = if e.fury or auroraActive() then 0.16 else 0.22
+				e.model:SetAttribute("WindupDur", cw)
+				setEnemyState(e, "Windup", cw)
+				e.model:SetAttribute("AttackPattern", e.attackPattern)
+			else
+				e.comboLeft = 0
+				e.model:SetAttribute("ComboFinisher", false)
+				e.nextAttackAt = math.max(e.nextAttackAt, now + spec.attackCooldown * 0.8 * cdm)
+				setEnemyState(e, "Recover", if spec.tier >= 4 then 0.56 else 0.38)
+			end
 		end
 
 	elseif e.state == "Recover" then
@@ -1374,7 +1394,12 @@ local function stepEnemy(e, dt, now, clock)
 				CombatVFXEvent:FireAllClients("EnemyDash", e.root.Position, spec.vfxColor, spec.tier, dashDir)
 			elseif targetDist <= spec.attackRange and now >= e.nextAttackAt then
 				e.attackPattern = (e.attackPattern % 3) + 1
+				-- tamanho do combo por nivel (furia/aurora: +1 golpe)
+				e.comboLeft = (if spec.tier >= 5 then 3 elseif spec.tier == 4 then 3 elseif spec.tier == 3 then 2 else 1)
+					+ (if e.fury or auroraActive() then 1 else 0)
+				e.model:SetAttribute("ComboFinisher", false)
 				local windup = spec.attackWindup * (if e.fury then 0.85 else 1)
+				e.model:SetAttribute("WindupDur", windup)
 				setEnemyState(e, "Windup", windup)
 				e.nextAttackAt = now + (spec.attackCooldown + windup) * cdm
 				faceTarget()

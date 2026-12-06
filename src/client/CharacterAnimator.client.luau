@@ -264,6 +264,12 @@ local function applyMotors(motors, rec, dt, state, clock, speedNorm, comboStep, 
 				m.Transform = CFrame.identity
 			end
 		end
+		-- finalizador do combo: giro completo (eixo Y do proprio root)
+		local rj = motors.RootJoint
+		if state == "Strike" and rj and rec.model and rec.model:GetAttribute("ComboFinisher") == true then
+			local k = 1 - (1 - math.clamp(actionAlpha * 1.15, 0, 1)) ^ 3
+			rj.C0 = CFrame.Angles(0, -2 * math.pi * k, 0) * rj.C0
+		end
 		return
 	end
 	rec.clipId = nil
@@ -654,14 +660,14 @@ RunService.RenderStepped:Connect(function(dt)
 				elseif animState == "FuryTransform" then 1.6
 				elseif animState == "Stunned" then 1.4
 				elseif animState == "Strike" then 0.36
-				elseif animState == "Windup" then 0.52
+				elseif animState == "Windup" then (tonumber(model:GetAttribute("WindupDur")) or 0.52)
 				elseif animState == "Recover" then 0.45
 				elseif animState == "HitReactHeavy" then 0.36
 				elseif animState == "HitReactLight" then 0.22
 				else 0.40
 			local eClip = if CLIP_STATES[animState] then CombatClips.find(rigKey, animState, comboStep) else nil
 			if eClip then
-				dur = if animState == "Windup" then 0.52 else eClip.duration
+				dur = if animState == "Windup" then (tonumber(model:GetAttribute("WindupDur")) or 0.52) else eClip.duration
 			end
 			local actionAlpha = math.clamp(rec.stateElapsed / dur, 0, 1)
 

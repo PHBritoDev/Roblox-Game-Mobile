@@ -89,9 +89,9 @@ local function buildAura(st)
 	end
 	-- nucleo: brilho concentrado no peito (nunca so fumaca)
 	local core = emitter(chest, {
-		Name = "AuraCore", Texture = TEX.Glow, LightEmission = 1, Brightness = 4,
-		Color = ColorSequence.new(fx.core, fx.a), Size = ns(H * 0.16, H * 0.22, 0),
-		Transparency = ns(0.35, 0.55, 1), Lifetime = NumberRange.new(0.35, 0.6), Rate = 9, Speed = NumberRange.new(0, 0.3),
+		Name = "AuraCore", Texture = TEX.Glow, LightEmission = 1, Brightness = 2.4,
+		Color = ColorSequence.new(fx.a, fx.core), Size = ns(H * 0.09, H * 0.13, 0),
+		Transparency = ns(0.55, 0.7, 1), Lifetime = NumberRange.new(0.35, 0.6), Rate = 9, Speed = NumberRange.new(0, 0.3),
 		LockedToPart = true, ZOffset = 0.4,
 	})
 	table.insert(list, core)
@@ -241,8 +241,14 @@ local function swingFX(st, moveName, hitIdx)
 	local function vertCF(pos, tiltDeg)
 		return CFrame.fromMatrix(pos, -U, R) * CFrame.Angles(0, 0, rad(tiltDeg or 0))
 	end
-	local radius = reach * 0.62
+	local radius = reach * 0.82
 	local base = moveName:gsub("_L$", "")
+	-- inimigos grandes: segunda lamina de nucleo claro por dentro do arco (corte mais legivel e vistoso)
+	if H >= 10 and (base == "Cleave" or base == "Backhand" or base == "Overhead" or base == "Rising") and fx.core then
+		local s = if base == "Backhand" then -sweep else sweep
+		local ccf = if base == "Overhead" or base == "Rising" then vertCF(center, 0) else flatCF(center - U * 0.3, -8 * s)
+		VFXKit.crescent(ccf, radius * 0.72, fx.core, { sweep = if base == "Rising" then -1 else s, brightness = 4, duration = 0.24 })
+	end
 	if base == "Cleave" or base == "Backhand" or base == "DashStrike" then
 		local s = if base == "Backhand" then -sweep else sweep
 		VFXKit.crescent(flatCF(center, -14 * s), radius, colA, { sweep = s, brightness = 2.6, line = sig == "fang" })
@@ -1187,8 +1193,9 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 		local d = (st.root.Position - camPos).Magnitude
 		-- LOD: perto = todo quadro; medio = a cada 2; longe = a cada 4; muito longe = congelado
-		local every = if d < 90 then 1 elseif d < 180 then 2 elseif d < 320 then 4 else 0
-		if every > 0 and (frame + (st.model:GetAttribute("SeedOffset") or 0)) % every == 0 then
+		-- longe = a cada 24 quadros (nunca congelar: o visual nasce na origem e ficaria empilhado la)
+		local every = if d < 90 then 1 elseif d < 180 then 2 elseif d < 320 then 4 else 24
+		if not st.smoothCF or (frame + (st.model:GetAttribute("SeedOffset") or 0)) % every == 0 then
 			local ok, err = pcall(updateEnemy, st, dt * every, camPos)
 			if not ok then
 				warn("[SkinnedEnemies]", model.Name, err)
