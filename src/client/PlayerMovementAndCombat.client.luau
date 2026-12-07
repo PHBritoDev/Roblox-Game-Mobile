@@ -17,6 +17,28 @@ local CombatVFXEvent = remotes:WaitForChild("CombatVFXEvent")
 local ABILITY = CombatConfig.PLAYER_ABILITY
 local CombatClips = require(ReplicatedStorage:WaitForChild("CombatClips"))
 local VFXKit = require(ReplicatedStorage:WaitForChild("VFXKit"))
+local Evolutions = require(ReplicatedStorage:WaitForChild("Evolutions"))
+local EnemyMoves = require(ReplicatedStorage:WaitForChild("EnemyMoves"))
+
+-- Evolucoes: o visual do proprio jogador toca o golpe localmente (sem esperar a rede), com o mesmo
+-- mapeamento do servidor (moves[combo], especial = moves[5], mergulho/investida/aereo)
+local function playLocalEvoMove(kind, comboIdx)
+	local char = localPlayer.Character
+	local ev = Evolutions.LIST[localPlayer:GetAttribute("Evo") or 0]
+	if not char or not ev or not char:GetAttribute("Skin") then
+		return
+	end
+	local mvName = if kind == "Special" then ev.moves[5]
+		elseif kind == "Plunge" then ev.plunge
+		elseif kind == "DashSlash" then ev.dash
+		elseif kind == "AirSlash" then ev.air
+		else ev.moves[comboIdx or 1]
+	if mvName and EnemyMoves.Moves[mvName] then
+		char:SetAttribute("LAct", mvName)
+		char:SetAttribute("LActS", (ev.tempo or 1) * (localPlayer:GetAttribute("AttackSpeedMult") or 1))
+		char:SetAttribute("LActT", Workspace:GetServerTimeNow())
+	end
+end
 local COMBO_LEN = 5
 local queuedAttackAt = 0
 local animStepOverride = nil
@@ -254,6 +276,12 @@ local function triggerDash()
 	if not root or not hum or hum.Health <= 0 or now < grabHoldUntil then
 		return
 	end
+	-- barra de energia (dash e voo): sem energia nao ha esquiva (o servidor valida de novo)
+	local energy = localPlayer:GetAttribute("Energy")
+	if energy ~= nil and energy < Evolutions.ENERGY.DashCost then
+		VFXKit.speedLines(Color3.fromRGB(120, 160, 255), 0.12, 0.2)
+		return
+	end
 	lastDashAt = now
 	dashActiveUntil = now + CombatConfig.PLAYER.DashDuration
 
@@ -352,6 +380,7 @@ local function triggerAttack()
 				root.AssemblyLinearVelocity = Vector3.new(v.X * 0.15, 7, v.Z * 0.15)
 			end
 		end)
+		playLocalEvoMove(variant, swingComboIdx)
 		CombatAction:FireServer("Attack", aimDir, variant)
 		return
 	end
@@ -384,6 +413,7 @@ local function triggerAttack()
 		applyDirectionalImpulse(root, aimDir, lunge[1] * lungeScale, lunge[2])
 	end
 
+	playLocalEvoMove(variant, swingComboIdx)
 	CombatAction:FireServer("Attack", aimDir, variant)
 end
 
@@ -411,6 +441,7 @@ local function triggerSpecial()
 	root.CFrame = CFrame.lookAt(root.Position, root.Position + aimDir)
 	applyDirectionalImpulse(root, aimDir, 34, 0.24)
 	VFXKit.speedLines(Color3.fromRGB(255, 236, 214), 0.35, 0.5)
+	playLocalEvoMove("Special", 5)
 	CombatAction:FireServer("Special", aimDir)
 end
 

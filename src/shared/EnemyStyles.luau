@@ -211,7 +211,6 @@ S.EYES = {
 	E12 = { { 0.0275, 0.0384, -0.0978 }, { -0.0275, 0.0384, -0.0989 }, size = 0.025, style = "slit", cols = { GOLD, GOLD } },
 	E13 = { { 0.0165, 0.0081, -0.0259 }, { -0.022, 0.0081, -0.0251 }, size = 0.019, style = "slitflare", cols = { WHITE, GOLD } },
 	E14 = { { 0.0096, 0.0562, -0.0486 }, { -0.0137, 0.0562, -0.0484 }, size = 0.014, style = "star", cols = { WHITE, WHITE } },
-	E15 = { { 0.0099, -0.0184, -0.0168 }, { -0.003, -0.0184, -0.0168 }, size = 0.006, style = "star", cols = { GOLD, WHITE } },
 }
 
 -- Aura de furia dos chefes (metade da vida): Ignivar = chama carmesim; Malakar = trevas com veios vermelhos e olhos brancos
@@ -255,6 +254,40 @@ S.HANDS = {
 	E13 = { R = { -0.0402, 0.05, -0.025 }, L = { 0.055, -0.0209, 0.0254 } },
 	E14 = { R = { -0.0085, 0.0864, 0.0179 }, L = { 0.0316, -0.0163, 0.0034 } },
 }
+
+-- Evolucoes do jogador (TT1..TT8): mesmo motor de skin/pose/VFX dos inimigos, numeros vindos de Evolutions.
+-- Sem IA: o cliente do proprio jogador publica o golpe localmente (LAct) e o servidor replica (Act) para os outros.
+do
+	local ok, Evolutions = pcall(function()
+		return require(script.Parent:WaitForChild("Evolutions", 10))
+	end)
+	if ok and Evolutions then
+		local AURA_KIND = {
+			sakuraBreeze = "sakuraBreeze", petalStorm = "petalStorm", magmaDrip = "magma", magmaWings = "magmaWings",
+			shadowFlow = "shadowFlow", abyssFlow = "abyss", celestial = "celestial", radiant = "radiant",
+		}
+		local SIG = { "sakura", "sakura", "magma", "fang", "blood", "dual_abyss", "holy", "judgment" }
+		for i, ev in ipairs(Evolutions.LIST) do
+			local w = ev.weapon
+			S[ev.skin] = {
+				name = ev.name, height = ev.height / (ev.bodyFrac or 1), player = true, evo = i,
+				weapon = w and { R = w.R, L = w.L, len = w.len } or nil, hands = ev.hands,
+				gait = ev.gait, stance = ev.stance,
+				fly = ev.fly ~= nil,
+				ai = { reach = (w and w.len or 4) + 5, pref = 6 },
+				fx = { core = ev.fx.core, a = ev.fx.a, a2 = ev.fx.a2, b = ev.fx.b, aura = AURA_KIND[ev.aura] or ev.aura, sig = SIG[i] },
+			}
+		end
+	end
+end
+-- punho medido na malha das evolucoes (centro da palma, fracoes da altura total)
+S.HANDS.TT1 = { R = { -0.0526, -0.0659, 0.0124 }, L = { 0.0577, -0.0682, 0.014 } }
+S.HANDS.TT2 = { R = { -0.0464, -0.0549, 0.0126 }, L = { 0.0464, -0.0549, 0.0126 } }
+S.HANDS.TT3 = { R = { -0.0472, -0.0637, 0.0241 }, L = { 0.0484, -0.0661, 0.0261 } }
+S.HANDS.TT5 = { R = { 0.0069, -0.0777, 0.0201 }, L = { -0.0054, -0.0808, 0.0249 } }
+S.HANDS.TT6 = { R = { 0.008, -0.0792, 0.0155 }, L = { -0.008, -0.0792, 0.0155 } }
+S.HANDS.TT7 = { R = { -0.0006, -0.0522, 0.0145 }, L = { 0.0011, -0.0513, 0.0155 } }
+S.HANDS.TT8 = { R = { -0.03, -0.055, 0.01 }, L = { 0.03, -0.055, 0.01 } }
 
 -- So ativa a skin se o modelo ja estiver em ReplicatedStorage.EnemySkins (fallback seguro para o rig antigo)
 function S.available(skin)

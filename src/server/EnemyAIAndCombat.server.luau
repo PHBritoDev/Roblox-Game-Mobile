@@ -11,6 +11,9 @@ local CombatConfig = require(ReplicatedStorage:WaitForChild("CombatConfig"))
 local CharacterRigBuilder = require(ReplicatedStorage:WaitForChild("CharacterRigBuilder"))
 local EnemyStyles = require(ReplicatedStorage:WaitForChild("EnemyStyles"))
 local SkinnedAI = require(script.Parent:WaitForChild("SkinnedEnemyAI"))
+local Progression = require(script.Parent:WaitForChild("Progression"))
+local Evolutions = require(ReplicatedStorage:WaitForChild("Evolutions"))
+local EnemyMoves = require(ReplicatedStorage:WaitForChild("EnemyMoves"))
 
 local remotes = ReplicatedStorage:WaitForChild("RPGRemotes", 20)
 local CombatAction = remotes:WaitForChild("CombatAction")
@@ -140,6 +143,7 @@ local function creditKill(player, enemySpec)
 		reward = math.floor(reward * EVT.RewardMult + 0.5)
 	end
 	player:SetAttribute("Essence", essence + reward)
+	Progression.addXP(player, enemySpec.essenceReward * Evolutions.XP_PER_ESSENCE)
 
 	local activeId = tonumber(player:GetAttribute("ActiveQuestId")) or 0
 	if activeId > 0 then
@@ -171,10 +175,10 @@ task.spawn(function()
 					marker:Destroy()
 				end
 			else
-				local tag = marker:FindFirstChild("BossNameTag")
+				-- visibilidade decidida no cliente (so o mapa atual do jogador); aqui so publica se esta vivo
 				local alive = m:GetAttribute("ActionState") ~= "Defeated" and m:GetAttribute("ActionState") ~= "Hidden"
-				if tag then
-					tag.Enabled = alive
+				if marker:GetAttribute("Alive") ~= alive then
+					marker:SetAttribute("Alive", alive)
 				end
 				marker.CFrame = CFrame.new(r.Position + Vector3.new(0, m:GetAttribute("BeaconLift") or 60, 0))
 			end
@@ -327,6 +331,14 @@ local function createEnemyModel(specKey, homePos, zoneName, arenaIdx)
 		marker.Transparency = 1
 		marker.Size = Vector3.new(1, 1, 1)
 		marker.CFrame = CFrame.new(root.Position + Vector3.new(0, lift, 0))
+		do
+			local okR, WR = pcall(function()
+				return require(ReplicatedStorage:WaitForChild("WorldRegions", 10))
+			end)
+			local reg = okR and WR and WR.regionAt(root.Position)
+			marker:SetAttribute("Region", if reg then reg.id else "Sakura")
+			marker:SetAttribute("Alive", true)
+		end
 		marker.Parent = beacons
 		model:SetAttribute("BeaconLift", lift)
 		bossBeacons[model] = marker
@@ -338,6 +350,7 @@ local function createEnemyModel(specKey, homePos, zoneName, arenaIdx)
 		tag.LightInfluence = 0
 		tag.Brightness = 1.6
 		tag.Adornee = marker
+		tag.Enabled = false -- o cliente liga somente para chefes do mapa onde o jogador esta
 		tag.Parent = marker
 		local accent = if spec.vfxColor then spec.vfxColor else Color3.fromRGB(255, 120, 180)
 		local t1 = Instance.new("TextLabel")
@@ -691,7 +704,9 @@ CombatAction.OnServerEvent:Connect(function(player, actionType, payload, variant
 
 	local dmgLvl = tonumber(player:GetAttribute("Upgrade_Damage")) or 0
 	local dashLvl = tonumber(player:GetAttribute("Upgrade_Dash")) or 0
-	local baseDmg = CombatConfig.PLAYER.BaseDamage + dmgLvl * CombatConfig.UPGRADES.Damage.bonusPerLevel
+	local baseDmg = (CombatConfig.PLAYER.BaseDamage + dmgLvl * CombatConfig.UPGRADES.Damage.bonusPerLevel) * Progression.dmgMult(player)
+	local evo = Progression.evoOf(player)
+	local atkSpeed = Progression.attackSpeedMult(player)
 
 	local aimLook = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
 	aimLook = if aimLook.Magnitude > 0.05 then aimLook.Unit else Vector3.new(0, 0, -1)
@@ -705,6 +720,10 @@ CombatAction.OnServerEvent:Connect(function(player, actionType, payload, variant
 	if actionType == "Dash" then
 		local dashCD = math.max(CombatConfig.PLAYER.DashCooldownFloor, CombatConfig.PLAYER.DashCooldown - dashLvl * CombatConfig.UPGRADES.Dash.bonusPerLevel)
 		if now < cd.dash - 0.08 then
+			return
+		end
+		-- dash consome energia (barra unica de dash/voo); sem energia, nao ha esquiva
+		if not Progression.spendEnergy(player, Evolutions.ENERGY.DashCost) then
 			return
 		end
 		cd.dash = now + dashCD
@@ -758,7 +777,7 @@ CombatAction.OnServerEvent:Connect(function(player, actionType, payload, variant
 		if now < cd.attack then
 			return
 		end
-		cd.attack = now + CombatConfig.PLAYER.ComboCooldown
+		cd.attack = now + CombatConfig.PLAYER.ComboCooldown / atkSpeed
 		if now - cd.lastHit > CombatConfig.PLAYER.ComboHitWindow then
 			cd.combo = 1
 		else
@@ -784,6 +803,49 @@ CombatAction.OnServerEvent:Connect(function(player, actionType, payload, variant
 		elseif variantKind == "DashSlash" then 0.11
 		elseif variantKind == "AirSlash" then 0.17 -- chega na investida aerea antes do corte
 		else ((CombatConfig.PLAYER.ComboImpactDelay or {})[comboAtSwing] or 0.08)
+	impactDelay /= atkSpeed
+	-- Evolucoes: cada forma tem seus proprios golpes (EnemyMoves). O servidor publica o golpe no personagem
+	-- (Act/ActT/ActS) para os outros jogadores verem, e o dano cai no quadro de impacto do proprio golpe.
+	if evo then
+		local mvName = if isSpecial then evo.moves[5]
+			elseif variantKind == "Plunge" then evo.plunge
+			elseif variantKind == "DashSlash" then evo.dash
+			elseif variantKind == "AirSlash" then evo.air
+			else evo.moves[comboAtSwing]
+		local mv = mvName and EnemyMoves.Moves[mvName]
+		if mv then
+			local spd = evo.tempo * atkSpeed
+			char:SetAttribute("Act", mvName)
+			char:SetAttribute("ActS", spd)
+			char:SetAttribute("ActT", Workspace:GetServerTimeNow())
+			if mv.hits and not isSpecial then
+				impactDelay = mv.hits[1][1] / spd
+				-- golpes com varias janelas (giros, rajadas, garras): cada janela acerta de novo com dano menor
+				for hi = 2, #mv.hits do
+					task.delay(mv.hits[hi][1] / spd, function()
+						local r2 = char.Parent and char:FindFirstChild("HumanoidRootPart")
+						local h2 = char:FindFirstChildOfClass("Humanoid")
+						if not r2 or not h2 or h2.Health <= 0 then
+							return
+						end
+						local arcDot = if (mv.arc or 120) >= 300 then -2 else math.cos(math.rad((mv.arc or 120) * 0.5))
+						local look = Vector3.new(r2.CFrame.LookVector.X, 0, r2.CFrame.LookVector.Z)
+						look = if look.Magnitude > 0.05 then look.Unit else aimLook
+						local hitAny = false
+						for _, info in ipairs(enemiesInArc(r2.Position, look, CombatConfig.PLAYER.AttackRange * (mv.reach or 1), arcDot)) do
+							local dmgX = math.floor(baseDmg * (mv.dmg or 0.7) * 0.9 + 0.5)
+							if applyHitToEnemy(player, info.e, dmgX, false, mv.heavy == true, nil) > 0 then
+								hitAny = true
+							end
+						end
+						if hitAny then
+							Progression.gainEnergy(player, Evolutions.ENERGY.HitRegen * 0.5)
+						end
+					end)
+				end
+			end
+		end
+	end
 	task.delay(impactDelay, function()
 	if not player.Parent or not root.Parent then
 		return
@@ -815,6 +877,9 @@ CombatAction.OnServerEvent:Connect(function(player, actionType, payload, variant
 		end
 	end
 
+	if landed then
+		Progression.gainEnergy(player, Evolutions.ENERGY.HitRegen)
+	end
 	-- Cadeia de combo: conta apenas golpes que realmente acertaram dentro da janela
 	if not isSpecial then
 		if landed then

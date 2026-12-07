@@ -36,7 +36,8 @@ local function applyPlayerStats(player, character)
 	end
 	local hpLvl = tonumber(player:GetAttribute("Upgrade_Health")) or 0
 	local spdLvl = tonumber(player:GetAttribute("Upgrade_Speed")) or 0
-	local newMax = CombatConfig.PLAYER.BaseMaxHealth + hpLvl * CombatConfig.UPGRADES.Health.bonusPerLevel
+	-- evolucao ativa multiplica a vida maxima (Evolutions.LIST[i].hp, publicado pelo servidor em EvoHP)
+	local newMax = math.floor((CombatConfig.PLAYER.BaseMaxHealth + hpLvl * CombatConfig.UPGRADES.Health.bonusPerLevel) * (tonumber(player:GetAttribute("EvoHP")) or 1) + 0.5)
 	local ratio = if hum.MaxHealth > 0 then math.clamp(hum.Health / hum.MaxHealth, 0.2, 1) else 1
 	hum.MaxHealth = newMax
 	hum.Health = math.max(hum.Health, math.floor(newMax * ratio))
@@ -177,7 +178,9 @@ local function initPlayerData(player)
 	player.DevEnableMouseLock = false
 	player.CameraMinZoomDistance = CAMERA_MIN_ZOOM
 	player.CameraMaxZoomDistance = CAMERA_MAX_ZOOM
-	player:SetAttribute("Essence", 60)
+	if player:GetAttribute("Essence") == nil then
+		player:SetAttribute("Essence", 60) -- o progresso salvo (Progression) pode sobrescrever ao carregar
+	end
 	player:SetAttribute("Upgrade_Damage", 0)
 	player:SetAttribute("Upgrade_Health", 0)
 	player:SetAttribute("Upgrade_Speed", 0)
@@ -187,6 +190,11 @@ local function initPlayerData(player)
 	player:SetAttribute("CompletedQuests", 0)
 	player:SetAttribute("ComboStep", 0)
 
+	player:GetAttributeChangedSignal("EvoHP"):Connect(function()
+		if player.Character then
+			applyPlayerStats(player, player.Character)
+		end
+	end)
 	player.CharacterAdded:Connect(function(character)
 		task.spawn(function()
 			equipTungTungAppearance(player, character)

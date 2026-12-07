@@ -313,6 +313,23 @@ function Kit.place(key, x, z, opts, parent)
 	local scale = opts.scale or 1
 	local native = entry.part.Size
 	local size = native * (spec.size.Y / native.Y) * scale
+	-- encostas: apoia a peca no ponto MAIS BAIXO da base (nunca fica flutuando no lado de baixo do declive);
+	-- em penhascos (desnivel maior que ~45% da altura) a peca nao e colocada
+	if not opts.y and not opts.allowFloat then
+		local rr = math.max(size.X, size.Z) * 0.36
+		local lowest = y
+		for k = 0, 5 do
+			local a = k * math.pi / 3
+			local gy2 = Kit.groundAt(x + math.cos(a) * rr, z + math.sin(a) * rr, opts.rayFrom)
+			if gy2 and gy2 < lowest then
+				lowest = gy2
+			end
+		end
+		if y - lowest > size.Y * 0.45 then
+			return nil
+		end
+		y = lowest
+	end
 	local mp = entry.part:Clone()
 	mp.Size = size
 	if opts.tint then

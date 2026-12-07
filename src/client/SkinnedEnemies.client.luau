@@ -16,17 +16,31 @@ local Moves = EnemyMoves.Moves
 local rad = math.rad
 local sin, cos, abs, clamp = math.sin, math.cos, math.abs, math.clamp
 
-local enemiesFolder = Workspace:WaitForChild("DreamcoreRPGEnemies", 120)
 local skinsFolder = ReplicatedStorage:WaitForChild("EnemySkins", 120)
-if not enemiesFolder or not skinsFolder then
+if not skinsFolder then
 	return
 end
+local enemiesFolder = Workspace:FindFirstChild("DreamcoreRPGEnemies")
+local localPlayer = Players.LocalPlayer
+-- visuais das evolucoes dos jogadores ficam fora do personagem (nunca entram na fisica/colisao do Humanoid)
+local playerVisuals = Instance.new("Folder")
+playerVisuals.Name = "PlayerSkinVisuals"
+playerVisuals.Parent = Workspace
 
 local function serverNow()
 	return Workspace:GetServerTimeNow()
 end
 
 local live = {} -- [model] = state
+
+-- inimigos: atributos publicados pelo servidor; jogadores: valores calculados a cada quadro (st.pv)
+local function A(st, name)
+	local pv = st.pv
+	if pv then
+		return pv[name]
+	end
+	return st.model:GetAttribute(name)
+end
 
 ---------------------------------------------------------------------------
 -- utilidades
@@ -103,7 +117,7 @@ local function buildAura(st)
 	light.Parent = chest
 	st.light = light
 	local kind = fx.aura
-	if kind == "ember" or kind == "magma" or kind == "eruption" or kind == "inferno_lord" then
+	if kind == "ember" or kind == "magma" or kind == "magmaWings" or kind == "eruption" or kind == "inferno_lord" then
 		table.insert(list, emitter(chest, {
 			Name = "Embers", Texture = TEX.Spark, Orientation = Enum.ParticleOrientation.VelocityParallel,
 			LightEmission = 1, Brightness = 3, Color = ColorSequence.new(fx.core, fx.a),
@@ -111,7 +125,7 @@ local function buildAura(st)
 			Speed = NumberRange.new(H * 0.2, H * 0.5), SpreadAngle = Vector2.new(60, 60), Acceleration = Vector3.new(0, H * 0.4, 0),
 			Drag = 1.2, Shape = Enum.ParticleEmitterShape.Sphere, ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume,
 		}))
-		if kind == "magma" then
+		if kind == "magma" or kind == "magmaWings" then
 			for _, hn in ipairs({ "RightHand", "LeftHand" }) do
 				local b = st.bones[hn]
 				if b then
@@ -179,7 +193,7 @@ local function buildAura(st)
 			SpreadAngle = Vector2.new(180, 180), Acceleration = Vector3.new(0, H * 0.12, 0), Shape = Enum.ParticleEmitterShape.Sphere,
 			ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface, RotSpeed = NumberRange.new(-90, 90),
 		}))
-	elseif kind == "holy" or kind == "judgment" or kind == "radiant" then
+	elseif kind == "holy" or kind == "judgment" or kind == "radiant" or kind == "celestial" then
 		table.insert(list, emitter(chest, {
 			Name = "HolyMotes", Texture = TEX.Glow, LightEmission = 1, Brightness = 3, Color = ColorSequence.new(fx.core, fx.a),
 			Size = ns(H * 0.025, H * 0.035, 0), Lifetime = NumberRange.new(1.5, 2.6), Rate = 7, Speed = NumberRange.new(0.3, 1.2),
@@ -206,7 +220,7 @@ local function buildAura(st)
 			bb.Parent = head
 			st.halo = img
 		end
-		if kind == "radiant" and fx.a2 then
+		if (kind == "radiant" or kind == "celestial") and fx.a2 then
 			table.insert(list, emitter(chest, {
 				Name = "Feathers", Texture = TEX.Petal, LightEmission = 0.6, Brightness = 2.2, Color = ColorSequence.new(fx.core, fx.a2),
 				Size = ns(H * 0.04, H * 0.03), Lifetime = NumberRange.new(1.5, 2.5), Rate = 3, Speed = NumberRange.new(1, 3),
@@ -214,6 +228,80 @@ local function buildAura(st)
 				Acceleration = Vector3.new(0, -H * 0.05, 0), Drag = 1,
 			}))
 		end
+	elseif kind == "sakuraBreeze" or kind == "petalStorm" then
+		-- aura rosa fluida (veu lento ao redor do corpo) + petalas na brisa
+		table.insert(list, emitter(chest, {
+			Name = "PinkFlow", Texture = TEX.AuraWisp, LightEmission = 0.7, Brightness = 1.8,
+			Color = ColorSequence.new(fx.a, fx.a2 or fx.a), Size = ns(H * 0.16, H * 0.26, H * 0.1),
+			Transparency = ns(0.82, 0.78, 1), Lifetime = NumberRange.new(0.9, 1.5), Rate = if kind == "petalStorm" then 7 else 5,
+			Speed = NumberRange.new(H * 0.02, H * 0.08), Rotation = NumberRange.new(0, 360), RotSpeed = NumberRange.new(-40, 40),
+			Acceleration = Vector3.new(0, H * 0.12, 0), Shape = Enum.ParticleEmitterShape.Sphere,
+			ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume, ZOffset = -0.5,
+		}))
+		if kind == "sakuraBreeze" then
+			table.insert(list, emitter(chest, {
+				Name = "BreezePetals", Texture = TEX.Petal, LightEmission = 0.3, Brightness = 1.6, Color = ColorSequence.new(fx.a2 or fx.a, fx.a),
+				Size = ns(H * 0.022, H * 0.016), Lifetime = NumberRange.new(1.8, 2.8), Rate = 2.5, Speed = NumberRange.new(H * 0.05, H * 0.12),
+				SpreadAngle = Vector2.new(180, 180), Rotation = NumberRange.new(0, 360), RotSpeed = NumberRange.new(-140, 140),
+				Acceleration = Vector3.new(H * 0.08, -H * 0.05, H * 0.03), Drag = 0.6,
+			}))
+		else
+			-- tempestade de petalas: sobem da cabeca e caem ao redor do corpo
+			table.insert(list, emitter(head or chest, {
+				Name = "PetalStorm", Texture = TEX.Petal, LightEmission = 0.35, Brightness = 1.8, Color = ColorSequence.new(fx.a2 or fx.a, fx.a),
+				Size = ns(H * 0.03, H * 0.022), Lifetime = NumberRange.new(1.8, 2.6), Rate = 9, Speed = NumberRange.new(H * 0.15, H * 0.3),
+				SpreadAngle = Vector2.new(70, 70), EmissionDirection = Enum.NormalId.Top, Rotation = NumberRange.new(0, 360),
+				RotSpeed = NumberRange.new(-200, 200), Acceleration = Vector3.new(H * 0.04, -H * 0.3, 0), Drag = 0.9,
+			}))
+		end
+	elseif kind == "shadowFlow" then
+		table.insert(list, emitter(chest, {
+			Name = "ShadowSmoke", Texture = TEX.Smoke, LightEmission = 0, Brightness = 1, Color = ColorSequence.new(fx.b, fx.a),
+			Size = ns(H * 0.14, H * 0.24, H * 0.1), Transparency = ns(0.55, 0.65, 1), Lifetime = NumberRange.new(0.8, 1.3), Rate = 9,
+			Speed = NumberRange.new(H * 0.04, H * 0.1), Rotation = NumberRange.new(0, 360), RotSpeed = NumberRange.new(-60, 60),
+			Acceleration = Vector3.new(0, H * 0.2, 0), Shape = Enum.ParticleEmitterShape.Sphere,
+			ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume, ZOffset = -0.4,
+		}))
+		table.insert(list, emitter(chest, {
+			Name = "ShadowEmbers", Texture = TEX.Glow, LightEmission = 1, Brightness = 2.4, Color = ColorSequence.new(fx.core, fx.a),
+			Size = ns(H * 0.018, 0), Lifetime = NumberRange.new(0.8, 1.4), Rate = 4, Speed = NumberRange.new(H * 0.1, H * 0.25),
+			SpreadAngle = Vector2.new(180, 180), Acceleration = Vector3.new(0, H * 0.15, 0),
+		}))
+	end
+	-- jogador com aura do abismo: fumaca negra extra (aura preta da evolucao 6)
+	if kind == "abyss" and st.pv then
+		table.insert(list, emitter(chest, {
+			Name = "BlackAura", Texture = TEX.Smoke, LightEmission = 0, Brightness = 1, Color = ColorSequence.new(Color3.new(0.02, 0, 0.02), fx.b),
+			Size = ns(H * 0.16, H * 0.26, H * 0.1), Transparency = ns(0.5, 0.62, 1), Lifetime = NumberRange.new(0.8, 1.2), Rate = 8,
+			Speed = NumberRange.new(H * 0.04, H * 0.1), Rotation = NumberRange.new(0, 360), Acceleration = Vector3.new(0, H * 0.22, 0),
+			Shape = Enum.ParticleEmitterShape.Sphere, ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume, ZOffset = -0.4,
+		}))
+	end
+	-- asas de magma: fagulhas nas pontas das asas
+	if kind == "magmaWings" then
+		for _, bn in ipairs({ "LeftWing3", "RightWing3" }) do
+			local b = st.bones[bn]
+			if b then
+				table.insert(list, emitter(b, {
+					Name = "WingEmbers", Texture = TEX.Flame, LightEmission = 1, Brightness = 2.6, Color = ColorSequence.new(fx.core, fx.a),
+					Size = ns(H * 0.04, 0), Transparency = ns(0.2, 1), Lifetime = NumberRange.new(0.3, 0.6), Rate = 10,
+					Speed = NumberRange.new(0.3, 1.5), Acceleration = Vector3.new(0, H * 0.3, 0),
+				}))
+			end
+		end
+	end
+	-- rastro de voo (penas nas evolucoes celestes; brasas/sombra nas outras); ligado so enquanto voa
+	if st.style.fly then
+		local feathers = kind == "celestial" or kind == "radiant"
+		local ff = emitter(chest, {
+			Name = "FlyTrail", Texture = if feathers then TEX.Petal else TEX.Spark, LightEmission = if feathers then 0.5 else 1,
+			Brightness = 2.2, Color = ColorSequence.new(fx.core, fx.a2 or fx.a), Size = ns(H * 0.035, H * 0.025),
+			Lifetime = NumberRange.new(1.2, 2), Rate = 10, Speed = NumberRange.new(1, 3), SpreadAngle = Vector2.new(180, 180),
+			Rotation = NumberRange.new(0, 360), RotSpeed = NumberRange.new(-160, 160), Acceleration = Vector3.new(0, -H * 0.06, 0), Drag = 1,
+		})
+		ff.Enabled = false
+		st.flyFx = ff
+		table.insert(list, ff)
 	end
 	return list
 end
@@ -461,7 +549,7 @@ local function makeEyes(st)
 		sm.Scale = MESH_SCALE[style] or Vector3.one
 		sm.Parent = p
 		p.Transparency = 1
-		p.Parent = st.model -- fora do visual: o Highlight escurece o corpo, nunca o olho
+		p.Parent = if st.pv then playerVisuals else st.model -- fora do visual: o Highlight escurece o corpo, nunca o olho
 		local a = Instance.new("Attachment")
 		a.Parent = p
 		local col = (e.cols and e.cols[i]) or st.style.fx.core or Color3.new(1, 1, 1)
@@ -587,7 +675,7 @@ end
 
 local function updateEyesAndFury(st, dt, dist)
 	local aurora = ReplicatedStorage:GetAttribute("AuroraEventActive") == true
-	local furyOn = st.model:GetAttribute("BossFury") == true and not st.hidden and st.model:GetAttribute("ActionState") ~= "Defeated"
+	local furyOn = st.model:GetAttribute("BossFury") == true and not st.hidden and A(st, "ActionState") ~= "Defeated"
 	if furyOn and not st.fury then
 		buildFury(st)
 	end
@@ -622,7 +710,7 @@ local function updateEyesAndFury(st, dt, dist)
 		return
 	end
 	local cfg = FURY[st.model:GetAttribute("Skin")]
-	local lit = (aurora or furyOn) and not st.hidden and st.model:GetAttribute("ActionState") ~= "Defeated" and dist < 260
+	local lit = (aurora or furyOn or st.eyesAlways) and not st.hidden and A(st, "ActionState") ~= "Defeated" and dist < 260
 	local head = st.bones.Head
 	local tint = if furyOn and cfg then cfg.a else st.style.fx.a
 	local boss = st.eyeBoss or furyOn
@@ -655,6 +743,226 @@ local function updateEyesAndFury(st, dt, dist)
 	end
 end
 
+---------------------------------------------------------------------------
+-- olhos das evolucoes: "living" piscam e acompanham o alvo; "glow" brilham sempre
+-- pontos medidos no Blender sobre a malha (coords M / altura do modelo; n = normal da superficie)
+---------------------------------------------------------------------------
+local V3 = Vector3.new
+local LIVING = {
+	TT2 = { { "Head", V3(0.0266, 0.832, -0.0634), V3(0.3, -0.1, -1), 0.011, "glow" }, { "Head", V3(-0.0172, 0.832, -0.0759), V3(-0.3, 0.1, -1), 0.011, "glow" } },
+	TT6 = { { "Spine", V3(0, 0.611, -0.0646), V3(0.025, 0.713, -0.701), 0.05, "living" } },
+	TT7 = { { "Head", V3(0.032, 0.7906, -0.0714), V3(0.4, 0, -1), 0.012, "glow" }, { "Head", V3(-0.0305, 0.7906, -0.0717), V3(-0.3, -0.1, -1), 0.012, "glow" } },
+	TT8 = {
+		{ "Head", V3(-0.0109, 0.8336, -0.1041), V3(0.335, 0.421, -0.843), 0.008, "glow" }, { "Head", V3(-0.0172, 0.7953, -0.1149), V3(-0.103, 0.304, -0.947), 0.008, "glow" },
+		{ "Head", V3(0.0125, 0.775, -0.1021), V3(0.123, 0.037, -0.992), 0.008, "glow" }, { "Head", V3(-0.0438, 0.775, -0.0937), V3(-0.415, -0.028, -0.909), 0.008, "glow" },
+		{ "LeftWing1", V3(-0.171, 0.7017, 0.1067), V3(0.499, 0.313, 0.808), 0.026, "living" }, { "LeftWing2", V3(-0.2809, 0.7904, 0.131), V3(0, 0, 1), 0.026, "living" },
+		{ "LeftWing3", V3(-0.3594, 0.8538, 0.1494), V3(0.244, -0.118, 0.963), 0.024, "living" }, { "RightWing1", V3(0.1976, 0.7087, 0.0506), V3(-0.291, 0.296, 0.91), 0.026, "living" },
+		{ "RightWing2", V3(0.3073, 0.8014, 0.0479), V3(0.005, -0.088, 0.996), 0.026, "living" }, { "RightWing3", V3(0.3856, 0.8677, 0.0352), V3(0.019, -0.091, 0.996), 0.024, "living" },
+	},
+}
+
+local function eyePart(name, size, color, mat, scale, parent)
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.Massless = true
+	p.Size = Vector3.one * math.max(0.02, size)
+	p.Color = color
+	p.Material = mat
+	local sm = Instance.new("SpecialMesh")
+	sm.MeshType = Enum.MeshType.Sphere
+	sm.Scale = scale
+	sm.Parent = p
+	p.Parent = parent
+	return p, sm
+end
+
+local function makeLivingEyes(st)
+	local spots = LIVING[st.skin]
+	if not spots then
+		return
+	end
+	local h = st.importH
+	local fx = st.style.fx
+	local parent = if st.pv then playerVisuals else st.model
+	st.living = {}
+	for _, s in ipairs(spots) do
+		local bn, rm = st.bones[s[1]], st.restModel[s[1]]
+		if bn and rm then
+			local size = s[4] * h
+			local n = s[3].Unit
+			local pM = s[2] * h + n * size * (if s[5] == "glow" then 0.25 else 0.1)
+			local e = { bone = bn, rel = rm:Inverse() * CFrame.lookAt(pM, pM + n), size = size, kind = s[5], blinkT = 1 + math.random() * 4, blink = 0, parts = {} }
+			if s[5] == "glow" then
+				local p = eyePart("EvoEyeGlow", size, fx.core:Lerp(fx.a2 or fx.a, 0.3), Enum.Material.Neon, V3(1, 0.6, 0.45), parent)
+				local bb = Instance.new("BillboardGui")
+				bb.Size = UDim2.fromScale(size * 5, size * 5)
+				bb.LightInfluence = 0
+				bb.Brightness = 2
+				local img = Instance.new("ImageLabel")
+				img.BackgroundTransparency = 1
+				img.Size = UDim2.fromScale(1, 1)
+				img.Image = TEX.Flare
+				img.ImageColor3 = fx.a2 or fx.a
+				img.ImageTransparency = 0.35
+				img.Parent = bb
+				bb.Parent = p
+				e.main, e.bb = p, bb
+				table.insert(e.parts, p)
+			else
+				local fxCol = fx.a2 or fx.a
+				e.white, e.whiteMesh = eyePart("EvoEyeWhite", size, Color3.fromRGB(246, 240, 228), Enum.Material.SmoothPlastic, V3(1, 1, 0.55), parent)
+				e.iris = eyePart("EvoEyeIris", size * 0.56, fxCol, Enum.Material.Neon, V3(1, 1, 0.4), parent)
+				e.pupil = eyePart("EvoEyePupil", size * 0.24, Color3.fromRGB(8, 4, 10), Enum.Material.SmoothPlastic, V3(1, 1, 0.4), parent)
+				table.insert(e.parts, e.white)
+				table.insert(e.parts, e.iris)
+				table.insert(e.parts, e.pupil)
+			end
+			table.insert(st.living, e)
+		end
+	end
+end
+
+local function updateLivingEyes(st, dt)
+	local L = st.living
+	if not L then
+		return
+	end
+	local hide = st.hidden or A(st, "ActionState") == "Defeated"
+	-- alvo: inimigo visivel mais proximo (reavaliado a cada 0.3 s) ou a camera
+	st.eyeTgtT = (st.eyeTgtT or 0) - dt
+	if st.eyeTgtT <= 0 then
+		st.eyeTgtT = 0.3
+		local best, bd = nil, 70
+		local myPos = st.root.Position
+		for _, s2 in pairs(live) do
+			if s2 ~= st and not s2.pv and not s2.hidden and s2.root.Parent then
+				local d = (s2.root.Position - myPos).Magnitude
+				if d < bd then
+					bd = d
+					best = s2
+				end
+			end
+		end
+		st.eyeTgt = best
+	end
+	local cam = Workspace.CurrentCamera
+	local tgt = nil
+	if st.eyeTgt and st.eyeTgt.root.Parent then
+		tgt = st.eyeTgt.root.Position + V3(0, st.eyeTgt.H * 0.3, 0)
+	elseif cam then
+		tgt = cam.CFrame.Position
+	end
+	for _, e in ipairs(L) do
+		local cf = e.bone.TransformedWorldCFrame * e.rel
+		if e.kind == "glow" then
+			e.main.CFrame = cf
+			e.main.Transparency = if hide then 1 else 0
+			e.bb.Enabled = not hide
+		else
+			e.blinkT -= dt
+			if e.blinkT <= 0 then
+				e.blink = 0.15
+				e.blinkT = 2 + math.random() * 4.5
+			end
+			local open = true
+			if e.blink > 0 then
+				e.blink -= dt
+				open = false
+			end
+			e.whiteMesh.Scale = V3(1, if open then 1 else 0.08, 0.55)
+			local lx, ly = 0, 0
+			if tgt then
+				local dir = cf:VectorToObjectSpace(tgt - cf.Position)
+				if dir.Magnitude > 1e-3 then
+					dir = dir.Unit
+					lx = clamp(dir.X, -0.7, 0.7)
+					ly = clamp(dir.Y, -0.6, 0.6)
+				end
+			end
+			local r = e.size * 0.2
+			e.white.CFrame = cf
+			e.iris.CFrame = cf * CFrame.new(lx * r, ly * r, -e.size * 0.2)
+			e.pupil.CFrame = cf * CFrame.new(lx * r * 1.1, ly * r * 1.1, -e.size * 0.3)
+			e.white.Transparency = if hide then 1 else 0
+			local ip = if hide or not open then 1 else 0
+			e.iris.Transparency = ip
+			e.pupil.Transparency = ip
+		end
+	end
+end
+
+local function updatePlayerValues(st)
+	local pv, m, hum, root = st.pv, st.model, st.hum, st.root
+	local vel = root.AssemblyLinearVelocity
+	local flat = V3(vel.X, 0, vel.Z)
+	local sp = flat.Magnitude
+	pv.MoveSpeedNorm = clamp(sp / 26, 0, 1)
+	pv.Strafe = if sp > 1 then clamp(flat:Dot(root.CFrame.RightVector) / math.max(10, sp), -1, 1) else 0
+	pv.FlyH = if m:GetAttribute("Flying") == true then 1 else 0
+	pv.ActionState = if hum.Health <= 0 then "Defeated" else nil
+	-- o proprio jogador usa a copia local do golpe (sem atraso de rede); os outros usam a replicada pelo servidor
+	local pre = if st.isLocal then "L" else ""
+	pv.Act = m:GetAttribute(pre .. "Act")
+	pv.ActT = m:GetAttribute(pre .. "ActT")
+	pv.ActS = m:GetAttribute(pre .. "ActS")
+	pv.Engaged = (serverNow() - (tonumber(pv.ActT) or -99)) < 4
+	st.hipH = hum.HipHeight
+	if st.hideParts then
+		for p in pairs(st.hideParts) do
+			p.LocalTransparencyModifier = 1
+		end
+	end
+end
+
+local function teardown(model)
+	local st = live[model]
+	if not st then
+		return
+	end
+	live[model] = nil
+	if st.conns then
+		for _, c in ipairs(st.conns) do
+			c:Disconnect()
+		end
+	end
+	if st.darkHL then
+		st.darkHL = nil
+		auroraHL -= 1
+	end
+	if st.fury then
+		for _, a in ipairs(st.fury.atts) do
+			a.att:Destroy()
+		end
+	end
+	if st.eyes then
+		for _, eye in ipairs(st.eyes) do
+			eye.part:Destroy()
+		end
+	end
+	if st.living then
+		for _, e in ipairs(st.living) do
+			for _, p in ipairs(e.parts) do
+				p:Destroy()
+			end
+		end
+	end
+	if st.visual then
+		st.visual:Destroy()
+	end
+	if st.hideParts then
+		for p in pairs(st.hideParts) do
+			if p.Parent then
+				p.LocalTransparencyModifier = 0
+			end
+		end
+	end
+end
+
 local function setup(model)
 	if live[model] then
 		return
@@ -664,6 +972,12 @@ local function setup(model)
 	local tpl = skin and skinsFolder:FindFirstChild(skin)
 	local root = model:FindFirstChild("HumanoidRootPart")
 	if not style or not tpl or not root then
+		return
+	end
+	-- personagem de jogador com evolucao ativa (Skin TT1..TT8)
+	local plr = Players:GetPlayerFromCharacter(model)
+	local hum = plr and model:FindFirstChildOfClass("Humanoid")
+	if plr and not hum then
 		return
 	end
 	local visual = tpl:Clone()
@@ -731,7 +1045,8 @@ local function setup(model)
 		visual = visual, parts = {}, bones = bones, restModel = {}, restRot = {}, corr = {}, weapons = {},
 		phase = (model:GetAttribute("SeedOffset") or 0) * 1.37, t = 0, act = nil, actT = 0, actName = "",
 		hurtT = 99, lastHitNonce = model:GetAttribute("HitReactNonce") or 0, deadT = nil, lastHitFx = -1, fxHits = {},
-		visualCF = nil, hidden = false,
+		visualCF = nil, hidden = false, skin = skin,
+		pv = if plr then {} else nil, isLocal = plr == localPlayer, hum = hum, eyesAlways = plr ~= nil,
 	}
 	-- escala real (o modelo pode ter sido importado em outra escala)
 	local hModel = 0
@@ -758,7 +1073,7 @@ local function setup(model)
 			end
 		end
 	end
-	visual.Parent = model
+	visual.Parent = if st.pv then playerVisuals else model
 	-- armas
 	local w = style.weapon
 	if w then
@@ -770,30 +1085,56 @@ local function setup(model)
 		end
 	end
 	st.aura = buildAura(st)
-	makeEyes(st)
-	live[model] = st
-	model.AncestryChanged:Connect(function(_, parent)
-		if not parent then
-			if st.darkHL then
-				st.darkHL = nil
-				auroraHL -= 1
-			end
-			if st.fury then
-				for _, a in ipairs(st.fury.atts) do
-					a.att:Destroy()
+	-- Eco Ancestral equipado: efeito extra na arma (cores da evolucao do Eco)
+	if plr and #st.weapons > 0 then
+		local ecId = plr:GetAttribute("EchoEquipped")
+		local okE, Evolutions = pcall(require, ReplicatedStorage:FindFirstChild("Evolutions"))
+		local ec = okE and Evolutions and ecId and Evolutions.ECHO_BY_ID[ecId]
+		local eev = ec and Evolutions.LIST[ec.evo]
+		if eev then
+			local efx = eev.fx
+			local tex = if ec.evo <= 2 then TEX.Petal elseif ec.evo <= 4 then TEX.Flame elseif ec.evo <= 6 then TEX.Smoke else TEX.Glow
+			for _, w in ipairs(st.weapons) do
+				local len = w.part.Size.Y
+				emitter(w.part, {
+					Name = "EchoFX", Texture = tex, LightEmission = if ec.evo == 5 or ec.evo == 6 then 0.2 else 0.9, Brightness = 2.2,
+					Color = ColorSequence.new(efx.core, efx.a2 or efx.a), Size = ns(len * 0.07, len * 0.03),
+					Transparency = ns(0.25, 1), Lifetime = NumberRange.new(0.5, 0.9), Rate = 9, Speed = NumberRange.new(0.2, 1),
+					Rotation = NumberRange.new(0, 360), RotSpeed = NumberRange.new(-90, 90), Shape = Enum.ParticleEmitterShape.Box,
+					ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume, Acceleration = Vector3.new(0, if ec.evo <= 2 then -1 else 1.5, 0),
+				})
+				if w.trail then
+					w.trail.Color = ColorSequence.new(efx.core, efx.a2 or efx.a)
 				end
 			end
-			if st.eyes then
-				for _, eye in ipairs(st.eyes) do
-					eye.part:Destroy()
-				end
-			end
-			if st.visual then
-				st.visual:Destroy()
-			end
-			live[model] = nil
 		end
-	end)
+	end
+	makeEyes(st)
+	makeLivingEyes(st)
+	live[model] = st
+	st.conns = {}
+	table.insert(st.conns, model.AncestryChanged:Connect(function(_, parent)
+		if not parent then
+			teardown(model)
+		end
+	end))
+	if st.pv then
+		-- o visual da evolucao substitui o corpo padrao do Tung Tung (so localmente; a fisica nao muda)
+		st.hideParts = {}
+		local function hidePart(d)
+			if d:IsA("BasePart") then
+				st.hideParts[d] = true
+			end
+		end
+		for _, d in ipairs(model:GetDescendants()) do
+			hidePart(d)
+		end
+		table.insert(st.conns, model.DescendantAdded:Connect(hidePart))
+		table.insert(st.conns, model.DescendantRemoving:Connect(function(d)
+			st.hideParts[d] = nil
+		end))
+		updatePlayerValues(st)
+	end
 end
 
 ---------------------------------------------------------------------------
@@ -806,9 +1147,9 @@ local function basePose(st, dt, pose)
 	local style = st.style
 	local g = style.gait
 	local stc = style.stance
-	local v = clamp(tonumber(m:GetAttribute("MoveSpeedNorm")) or 0, 0, 1)
-	local strafe = clamp(tonumber(m:GetAttribute("Strafe")) or 0, -1, 1)
-	local engaged = m:GetAttribute("Engaged") == true
+	local v = clamp(tonumber(A(st, "MoveSpeedNorm")) or 0, 0, 1)
+	local strafe = clamp(tonumber(A(st, "Strafe")) or 0, -1, 1)
+	local engaged = A(st, "Engaged") == true
 	st.engagedK = (st.engagedK or 0) + ((if engaged then 1 else 0) - (st.engagedK or 0)) * clamp(dt * 4, 0, 1)
 	st.vS = (st.vS or 0) + (v - (st.vS or 0)) * clamp(dt * 6, 0, 1)
 	v = st.vS
@@ -850,7 +1191,7 @@ local function basePose(st, dt, pose)
 	setPose(pose, "RightLowerArm", (if armedR then 26 else 14) + 10 * v, 0, 0)
 	setPose(pose, "LeftLowerArm", (if armedL then 26 else 14) + 10 * v, 0, 0)
 	-- voo: pernas recolhidas para tras, tronco inclinado para a frente
-	local flyTarget = clamp((tonumber(m:GetAttribute("FlyH")) or 0) * 3, 0, 1)
+	local flyTarget = clamp((tonumber(A(st, "FlyH")) or 0) * 3, 0, 1)
 	st.flyK = (st.flyK or 0) + (flyTarget - (st.flyK or 0)) * clamp(dt * 3, 0, 1)
 	local fk = st.flyK
 	if fk > 0.01 then
@@ -960,7 +1301,10 @@ local function updateEnemy(st, dt, camPos)
 	if not root.Parent then
 		return
 	end
-	local state = m:GetAttribute("ActionState")
+	if st.pv then
+		updatePlayerValues(st)
+	end
+	local state = A(st, "ActionState")
 	-- morto / escondido
 	if state == "Hidden" then
 		if not st.hidden then
@@ -1009,8 +1353,11 @@ local function updateEnemy(st, dt, camPos)
 	local d = (root.Position - camPos).Magnitude
 	-- raiz suavizada (o servidor publica a 20 Hz)
 	local H = st.H
-	local target = root.CFrame * CFrame.new(0, -root.Size.Y * 0.5, 0)
-	if not st.smoothCF or (st.smoothCF.Position - target.Position).Magnitude > 30 then
+	local target = root.CFrame * CFrame.new(0, -root.Size.Y * 0.5 - (st.hipH or 0), 0)
+	if st.pv then
+		-- jogador: fisica local/replicada ja e suave; segue a raiz sem atraso
+		st.smoothCF = target
+	elseif not st.smoothCF or (st.smoothCF.Position - target.Position).Magnitude > 30 then
 		st.smoothCF = target
 	else
 		st.smoothCF = st.smoothCF:Lerp(target, clamp(dt * 14, 0, 1))
@@ -1020,9 +1367,9 @@ local function updateEnemy(st, dt, camPos)
 	local rootOff = basePose(st, dt, pose)
 	-- golpe/acao atual
 	local actK = 0
-	local act = m:GetAttribute("Act")
-	local actT = tonumber(m:GetAttribute("ActT")) or 0
-	local actS = tonumber(m:GetAttribute("ActS")) or 1
+	local act = A(st, "Act")
+	local actT = tonumber(A(st, "ActT")) or 0
+	local actS = tonumber(A(st, "ActS")) or 1
 	if state == "Defeated" then
 		act = "Death"
 		if not st.deadT then
@@ -1125,7 +1472,7 @@ local function updateEnemy(st, dt, camPos)
 		end
 	end
 	-- reacao a dano (camada aditiva curta)
-	local nonce = m:GetAttribute("HitReactNonce") or 0
+	local nonce = A(st, "HitReactNonce") or 0
 	if nonce ~= st.lastHitNonce then
 		st.lastHitNonce = nonce
 		st.hurtT = 0
@@ -1197,7 +1544,11 @@ local function updateEnemy(st, dt, camPos)
 	if st.halo then
 		st.halo.Rotation = (st.t * 12) % 360
 	end
+	if st.flyFx then
+		st.flyFx.Enabled = (st.flyK or 0) > 0.3 and not st.hidden
+	end
 	updateEyesAndFury(st, dt, d)
+	updateLivingEyes(st, dt)
 end
 
 ---------------------------------------------------------------------------
@@ -1236,6 +1587,64 @@ local function consider(m)
 		end
 	end
 end
+-- personagens dos jogadores: visual da evolucao quando o servidor define Skin (e refaz ao trocar de evolucao)
+local function watchCharacter(char)
+	if not char then
+		return
+	end
+	local pending = false
+	local function refresh()
+		pending = false
+		teardown(char)
+		if char.Parent and char:GetAttribute("Skin") then
+			local ok, err = pcall(setup, char)
+			if not ok then
+				warn("[SkinnedEnemies] player setup", char.Name, err)
+			end
+		end
+	end
+	local function schedule()
+		if not pending then
+			pending = true
+			task.delay(0.1, refresh)
+		end
+	end
+	char:GetAttributeChangedSignal("Skin"):Connect(schedule)
+	char:GetAttributeChangedSignal("SkinH"):Connect(schedule)
+	local plr = Players:GetPlayerFromCharacter(char)
+	if plr then
+		local c
+		c = plr:GetAttributeChangedSignal("EchoEquipped"):Connect(function()
+			if plr.Character ~= char then
+				c:Disconnect()
+				return
+			end
+			schedule()
+		end)
+	end
+	task.spawn(function()
+		char:WaitForChild("HumanoidRootPart", 15)
+		char:WaitForChild("Humanoid", 15)
+		schedule()
+	end)
+end
+local function watchPlayer(p)
+	p.CharacterAdded:Connect(watchCharacter)
+	if p.Character then
+		watchCharacter(p.Character)
+	end
+end
+for _, p in ipairs(Players:GetPlayers()) do
+	watchPlayer(p)
+end
+Players.PlayerAdded:Connect(watchPlayer)
+
+if not enemiesFolder then
+	enemiesFolder = Workspace:WaitForChild("DreamcoreRPGEnemies", 600)
+	if not enemiesFolder then
+		return
+	end
+end
 for _, m in ipairs(enemiesFolder:GetChildren()) do
 	consider(m)
 end
@@ -1244,6 +1653,15 @@ enemiesFolder.ChildAdded:Connect(consider)
 task.spawn(function()
 	while true do
 		task.wait(2)
+		for m, st in pairs(live) do
+			if st.pv then
+				local r = m:FindFirstChild("HumanoidRootPart")
+				if r and st.root ~= r then
+					st.root = r
+					st.smoothCF = nil
+				end
+			end
+		end
 		for _, m in ipairs(enemiesFolder:GetChildren()) do
 			local r = m:FindFirstChild("HumanoidRootPart")
 			local st = live[m]

@@ -406,6 +406,18 @@ function M.build(region, parentFolder, setStage)
 		if not gy then
 			continue
 		end
+		-- fendas so em chao plano: em encosta as bordas ficavam no ar de um lado
+		local lo, hi = gy, gy
+		for k = 0, 7 do
+			local a = k * math.pi / 4
+			local g2 = Kit.groundAt(wx + math.cos(a) * 15, wz + math.sin(a) * 15, 700)
+			if g2 then
+				lo, hi = math.min(lo, g2), math.max(hi, g2)
+			end
+		end
+		if hi - lo > 3.5 then
+			continue
+		end
 		nVents += 1
 		local yaw = (math.noise(i * 3.1, 0.5, 9.1) + 1) * 0.5 * math.pi
 		for k = -1, 1 do
@@ -656,7 +668,12 @@ function M.buildCitadel(region, parent, stairPath)
 		if s.dist >= nextMark then
 			nextMark += 48
 			for side = -1, 1, 2 do
-				soulBrazier(s.x + O.X + side * 19, s.z + O.Z, f, s.y, 1.5)
+				-- apoia no relevo ao lado da escada; se o chao ali estiver longe da altura do degrau, nao coloca (evita braseiro no ar)
+				local bx, bz = s.x + O.X + side * 19, s.z + O.Z
+				local gy = Kit.groundAt(bx, bz, s.y + 30)
+				if gy and math.abs(gy - s.y) < 6 then
+					soulBrazier(bx, bz, f, nil, 1.5)
+				end
 			end
 		end
 	end
