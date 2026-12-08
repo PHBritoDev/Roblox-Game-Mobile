@@ -9,6 +9,7 @@ local SakuraMeshes = require(ReplicatedStorage:WaitForChild("SakuraMeshes"))
 local remotes = ReplicatedStorage:WaitForChild("RPGRemotes", 20)
 local CombatVFXEvent = remotes:WaitForChild("CombatVFXEvent")
 
+local InkDash = require(ReplicatedStorage:WaitForChild("InkDash"))
 local localSignal = ReplicatedStorage:FindFirstChild("LocalVFXSignal") or Instance.new("BindableEvent")
 localSignal.Name = "LocalVFXSignal"
 localSignal.Parent = ReplicatedStorage
@@ -323,7 +324,23 @@ CombatVFXEvent.OnClientEvent:Connect(function(kind, pos, color, arg1, arg2)
 		spawnPetalBurst(pos, Color3.fromRGB(255, 168, 234), 10, 24)
 
 	elseif kind == "EnemyDash" then
-		spawnDashStreak(pos, arg2, color, 0.9 + (tonumber(arg1) or 2) * 0.16)
+		-- inimigos com esqueleto: o dash de tinta e tocado pelo SkinnedEnemies (segue o corpo suavizado);
+		-- os demais (rig classico) usam o mesmo dash de tinta aqui
+		local m, md = nil, 8
+		local ef = Workspace:FindFirstChild("DreamcoreRPGEnemies")
+		for _, c in ipairs(if ef then ef:GetChildren() else {}) do
+			local cr = c:FindFirstChild("HumanoidRootPart")
+			if cr and (cr.Position - pos).Magnitude < md then
+				m, md = c, (cr.Position - pos).Magnitude
+			end
+		end
+		if m and not m:GetAttribute("Skin") then
+			local r = m:FindFirstChild("HumanoidRootPart")
+			if r then
+				InkDash.run({ getCF = function() return if r.Parent then r.CFrame * CFrame.new(0, -r.Size.Y * 0.5, 0) else nil end,
+					H = r.Size.Y * 1.6, dur = 0.3, setHidden = function(on) InkDash.hideClassic(m, on) end })
+			end
+		end
 
 	elseif kind == "EnemyTelegraph" then
 		local radius = tonumber(arg1) or 10

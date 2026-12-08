@@ -364,14 +364,15 @@ function M.build(region, parentFolder, setStage)
 	add(Kit.cluster("HellSpire", NEEDLES.X, NEEDLES.Y, 7, 170, { off = O, scaleMax = 1.9, scaleMin = 0.8, tilt = 0.12 }, props, ok))
 	add(Kit.cluster("ObsidianMonolith", NEEDLES.X + 40, NEEDLES.Y + 60, 3, 230, { off = O, hero = false, scaleMax = 1.8, scaleMin = 1.1, tilt = 0.2 }, props, ok))
 	-- Cemiterio das Espadas: tumulos em fileiras, todos voltados para a citadela
+	-- 08/12: sem grade de pecas iguais. Poucos tumulos espalhados de forma irregular, tamanhos e giros variados.
 	local gy0 = math.rad(180)
-	for row = 0, 3 do
-		for col = -3, 3 do
-			local x = GRAVES.X + col * 26 + (row % 2) * 9
-			local z = GRAVES.Y - 60 + row * 30
-			if ok(x, z) and Kit.place("SwordDebris", x + O.X, z + O.Z, { scale = 1.5 + ((col + row) % 3) * 0.2, yaw = gy0 + (col * 0.07), tilt = 0.6 }, props) then
-				placed += 1
-			end
+	local GRAVE_SPOTS = { { -70, -50 }, { -18, -78 }, { 44, -40 }, { 92, -70 }, { -96, 10 }, { 6, 4 }, { 70, 26 }, { -40, 58 }, { 34, 74 } }
+	for i, s in ipairs(GRAVE_SPOTS) do
+		local jx = math.noise(i * 1.7, 0.3) * 14
+		local jz = math.noise(0.6, i * 2.3) * 14
+		local x, z = GRAVES.X + s[1] + jx, GRAVES.Y + s[2] + jz
+		if ok(x, z) and Kit.place("SwordDebris", x + O.X, z + O.Z, { scale = 1.25 + (i % 4) * 0.22, yaw = gy0 + math.noise(i * 0.9, 4.2) * 1.4, tilt = 0.4 + (i % 3) * 0.15 }, props) then
+			placed += 1
 		end
 	end
 	for side = -1, 1, 2 do
@@ -384,7 +385,7 @@ function M.build(region, parentFolder, setStage)
 	if ok(BONEFIELD.X - 160, BONEFIELD.Y) and Kit.place("DemonSkull", BONEFIELD.X - 160 + O.X, BONEFIELD.Y + O.Z, { scale = 0.75, yaw = math.rad(35), sink = 0.35, tilt = 0.5 }, props) then
 		placed += 1
 	end
-	add(Kit.cluster("SkullPile", BONEFIELD.X - 160, BONEFIELD.Y, 6, 110, { off = O, hero = false, scaleMax = 2.2, scaleMin = 1, tilt = 0.8 }, props, ok))
+	add(Kit.cluster("SkullPile", BONEFIELD.X - 160, BONEFIELD.Y, 4, 130, { off = O, hero = false, scaleMax = 2.2, scaleMin = 1, tilt = 0.8 }, props, ok))
 	add(Kit.cluster("CharredTree", BONEFIELD.X + 170, BONEFIELD.Y - 40, 4, 80, { off = O, scaleMax = 1.4, scaleMin = 0.8 }, props, ok))
 	root:SetAttribute("PropCount", placed)
 
@@ -434,6 +435,55 @@ function M.build(region, parentFolder, setStage)
 	end
 	root:SetAttribute("FireVentCount", nVents)
 
+	-- 08/12: segundo poco de lava escura (sangue-fogo frio), escavado no proprio terreno em um vazio do abismo:
+	-- bordas irregulares de basalto afundadas, sem anel perfeito, brilho fraco vindo de baixo.
+	do
+		local PIT_SPOTS = { { -520, 700 }, { 480, 980 }, { -260, 760 }, { 300, 520 } }
+		local zones = {}
+		for _, z in ipairs(region.enemyZones or {}) do
+			table.insert(zones, Vector2.new(z.at.X, z.at.Z))
+		end
+		for _, s in ipairs(PIT_SPOTS) do
+			local x, z = s[1], s[2]
+			local free = not blocked(x, z, 40)
+			for _, zc in ipairs(zones) do
+				if free and dist(x, z, zc) < 110 then
+					free = false
+				end
+			end
+			local wx, wz = x + O.X, z + O.Z
+			local gy = free and Kit.groundAt(wx, wz, 700)
+			if gy then
+				local lo, hi = gy, gy
+				for k = 0, 7 do
+					local a = k * math.pi / 4
+					local g2 = Kit.groundAt(wx + math.cos(a) * 40, wz + math.sin(a) * 40, 700)
+					if g2 then
+						lo, hi = math.min(lo, g2), math.max(hi, g2)
+					end
+				end
+				if hi - lo < 7 then
+					local pitF = Kit.folder(structures, "PocoEscuro")
+					local R = 34
+					Kit.lavaBasin(Vector3.new(wx, 0, wz), R, lo, pitF, { name = "PocoDeLavaEscura", damage = 40, color = Color3.fromRGB(46, 8, 12),
+						veinColor = Color3.fromRGB(170, 46, 22), lightColor = Color3.fromRGB(150, 30, 20), flow = 0.6 })
+					-- borda organica: rochas de basalto de tamanhos diferentes meio enterradas (nao um anel uniforme)
+					for k = 0, 13 do
+						local a = k / 14 * math.pi * 2 + math.noise(k * 1.3, 2.2) * 0.25
+						local rr = R + 1.5 + math.noise(k * 0.7, 5.1) * 3
+						local sz = 4 + (k * 37 % 5)
+						local bx, bz = wx + math.cos(a) * rr, wz + math.sin(a) * rr
+						local by = Kit.groundAt(bx, bz, 700) or lo
+						Kit.part(pitF, "RochaDaBorda", Vector3.new(sz, sz * 0.7, sz * 1.3), CFrame.new(bx, by - sz * 0.25, bz) * CFrame.Angles(math.noise(k, 1) * 0.5, a, math.noise(k, 3) * 0.5),
+							Color3.fromRGB(34 + k % 3 * 4, 24, 28), Enum.Material.Basalt)
+					end
+					root:SetAttribute("DarkPit", Vector3.new(wx, lo, wz))
+					break
+				end
+			end
+		end
+	end
+
 	setStage("Inferno:FogoEterno")
 	M.eternalFire(region, structures)
 
@@ -454,7 +504,7 @@ function M.eternalFire(region, parent)
 	local f = Kit.folder(parent, "FogoEterno")
 	local FIRE = Color3.fromRGB(255, 92, 28)
 	local n = 0
-	for z = -340, -1000, -46 do
+	for z = -340, -1000, -92 do -- 08/12: metade das fendas (antes uma a cada 46 studs, repetitivo)
 		if z < -690 and z > -830 then
 			continue -- vao da ponte sobre o rio
 		end
@@ -642,7 +692,10 @@ function M.buildCitadel(region, parent, stairPath)
 	end
 	-- altar circular em degraus + runas
 	for i, r in ipairs({ 30, 22, 14 }) do
-		Kit.part(f, "Altar" .. i, Vector3.new(1.6, r * 2, r * 2), CFrame.new(cx, y + i * 1.5 - 0.6, cz - 6) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(40 + i * 6, 30, 36), Enum.Material.Basalt, { Shape = Enum.PartType.Cylinder })
+		-- 08/12: degraus mais grossos e embutidos no piso (antes o primeiro flutuava 0.1 stud e mostrava sombra por baixo)
+		local step = Kit.part(f, "Altar" .. i, Vector3.new(3.6, r * 2, r * 2), CFrame.new(cx, y + i * 1.5 - 1.6, cz - 6) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(40 + i * 6, 30, 36), Enum.Material.Basalt, { Shape = Enum.PartType.Cylinder })
+		-- o chefe pisa nos degraus: o servidor usa a tag para medir o chao (senao afundava no altar)
+		game:GetService("CollectionService"):AddTag(step, "EnemyFloor")
 	end
 	for ring, rr in ipairs({ 40, 62 }) do
 		local n = if ring == 1 then 24 else 36

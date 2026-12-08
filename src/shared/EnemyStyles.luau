@@ -163,7 +163,7 @@ S.E14 = {
 }
 S.E15 = {
 	name = "Aurelion, a Divindade Suprema", title = "BOSS", height = 26, biome = "Sky",
-	weapon = { R = "W_E14", len = 10 }, hands = "R",
+	weapon = { R = "W_E14", len = 15 }, hands = "R", -- 08/12: espada proporcional ao corpo (antes 10: parecia um palito)
 	fly = true, -- seis asas: decola com frequencia, recua pelo ar e mergulha
 	gait = { weight = 1.0, bounce = 0.3, swing = 0.5, hover = 1.0 }, stance = { crouch = 6, lean = 6, guard = 0.9 },
 	-- esgrima solar: estocadas em rajada, cortes ascendentes, giros e mergulho com salto
@@ -223,6 +223,97 @@ S.FURY = {
 		eye = Color3.fromRGB(255, 255, 255) },
 }
 
+-- =====================================================================================
+-- ESGRIMA PROPRIA POR INIMIGO (rodada 08/12): correntes novas, combos aereos (airCombos, so em voo),
+-- anti-aereo (antiAir: salto que alcanca quem voa) e assinaturas de VFX separadas das evolucoes do jogador.
+-- =====================================================================================
+-- Lava 1 — Ticao Rachado (o mais fraco): mais variedade, le melhor o jogador, golpes de clava pesados
+S.E01.combos = {
+	{ "Cleave", "Backhand", "T3_Uppercut" }, { "T5_Chop", "T5_Hook", "Overhead" }, { "Bash", "Cleave", "Backhand", "T3_Heave" },
+	{ "Rising", "Overhead", "Bash" }, { "Feint", "T5_Chop", "Backhand", "Overhead" },
+}
+S.E01.ai.think, S.E01.ai.evade, S.E01.ai.punish, S.E01.ai.feint, S.E01.ai.comboGap = 0.34, 0.26, 0.45, 0.12, 0.09
+-- Lava 2 — Brutamontes de Magma: esgrima pesada propria (estocada longa, contra-ataque, esmagamento)
+S.E02.combos = {
+	{ "T2_Lunge", "Cleave", "Backhand", "Overhead" }, { "Thrust", "T2_Riposte", "Overhead" }, { "Overhead", "Bash", "T3_Quake" },
+	{ "Cleave", "Backhand", "Rising", "LeapSlam" }, { "Feint", "T2_Lunge", "T3_Uppercut" },
+}
+S.E02.ai.feint, S.E02.ai.punish = 0.2, 0.5
+-- Lava mini boss — Colosso da Erupcao: espada de lava gigante, peso real, salto anti-voo
+S.E03.combos = {
+	{ "T3_Heave", "T3_Wheel", "LeapSlam" }, { "Cleave", "Backhand", "T3_Uppercut", "T3_Eruption" }, { "Overhead", "Rising", "T3_Quake" },
+	{ "Thrust", "Cleave", "Backhand", "Spin" }, { "JumpSlash", "T3_Heave", "Spin" }, { "Feint", "T3_Heave", "T3_Uppercut", "T3_Quake" },
+}
+S.E03.antiAir = "AntiAirSlam"
+-- Lava boss — Ignivar: foice + cauda + asas (combos de chao com a cauda e combos aereos proprios)
+S.E04.combos = {
+	{ "Reap", "SpinRev", "Reap", "TailWhip" }, { "Rising", "Overhead", "Reap", "TailSlam" }, { "TailWhip", "SpinRev", "LeapSlam" },
+	{ "Feint", "Reap", "Rising", "Reap" }, { "JumpSlash", "Reap", "TailWhip" }, { "Reap", "TailSlam", "SpinRev", "Overhead" },
+}
+S.E04.airCombos = { { "FA_Reap", "FA_SpinRev", "FA_Rising" }, { "FA_Reap", "FA_TailWhip", "FA_Reap" }, { "FA_Rising", "FA_Reap", "DiveStrike" } }
+-- Inferno 1 — Diabrete das Brasas (chifre, duas laminas curtas): tesouras rapidas e VFX proprio
+S.E05.height *= 1.12
+S.E05.combos = {
+	{ "Thrust", "Thrust_L", "T6_Scissor" }, { "DualCross", "Flurry", "Cleave", "Backhand_L" }, { "Cleave", "Backhand_L", "Spin" },
+	{ "DashStrike", "T6_Scissor", "Thrust_L" }, { "Flurry", "DualCross", "T6_Scissor" },
+}
+S.E05.fx.sig = "horn_twin"
+S.E05.fx.a2 = Color3.fromRGB(255, 190, 70)
+S.E06.height *= 1.12
+-- Inferno — Arauto Alado das Almas: roxo + tom complementar (verde-limao espectral), combos no chao e no ar
+S.E08.fx.a2 = Color3.fromRGB(170, 255, 120)
+S.E08.combos = {
+	{ "Spin", "Overhead", "Rising" }, { "Thrust", "Cleave", "Backhand_L", "Overhead" }, { "Rising", "Spin", "LeapSlam" },
+	{ "Cleave", "Backhand", "JumpSlash" }, { "Feint", "Thrust", "Spin" },
+}
+S.E08.airCombos = { { "FA_Cleave", "FA_Backhand", "FA_Spin" }, { "FA_Thrust", "FA_Overhead", "DiveStrike" }, { "FA_Spin", "FA_Cleave", "FA_Overhead" } }
+-- Inferno mini boss — Garra do Abismo: rasgos encadeados e salto anti-voo que esmaga no chao
+S.E09.combos = {
+	{ "ClawR", "ClawL", "T4_Rend" }, { "ClawL", "ClawR", "Pounce" }, { "ClawR", "ClawL", "ClawR", "T4_Frenzy" },
+	{ "ClawStorm", "ClawR", "ClawL" }, { "Pounce", "ClawRake", "ClawL", "ClawR" }, { "T4_Rend", "ClawStorm", "Pounce" },
+}
+S.E09.antiAir = "AntiAirSlam"
+-- Inferno boss — Emperathor: duas espadas, cauda e quatro asas
+S.E10.combos = {
+	{ "DualCross", "T6_Scissor", "Flurry", "TailWhip" }, { "Cleave", "Backhand_L", "Cleave", "T6_Abyss" }, { "Flurry", "TailSlam", "LeapSlam" },
+	{ "Thrust", "Thrust_L", "T6_Scissor", "Spin" }, { "JumpSlash", "DualCross", "TailWhip" }, { "Feint", "DualCross", "TailSlam", "Flurry" },
+}
+S.E10.airCombos = { { "FA_DualCross", "FA_Scissor", "FA_Spin" }, { "FA_Scissor", "FA_TailWhip", "DiveStrike" }, { "FA_Cleave", "FA_DualCross", "FA_Scissor" } }
+S.E10.fx.sig = "demon_dual"
+-- Ceu 1 — Querubim: no chao e no ar
+S.E11.combos = {
+	{ "Cleave", "Backhand", "Fencer" }, { "Thrust", "Rising", "Overhead" }, { "Fencer", "Cleave", "Backhand", "Cleave" },
+	{ "Feint", "Fencer", "Rising" }, { "T2_Lunge", "Backhand", "Overhead" },
+}
+S.E11.airCombos = { { "FA_Fencer", "FA_Cleave", "FA_Backhand" }, { "FA_Rising", "FA_Overhead", "DiveStrike" } }
+-- Serafim do Juizo: esgrima refeita (estocada, contra-ataque, veredito) e combate aereo
+S.E12.combos = {
+	{ "T2_Lunge", "T2_Riposte", "Overhead" }, { "Fencer", "Thrust", "T8_Verdict" }, { "Feint", "T2_Lunge", "Rising", "Overhead" },
+	{ "Cleave", "Backhand", "T2_PetalCross" }, { "T2_Riposte", "T8_Sentence" },
+}
+S.E12.airCombos = { { "FA_Lunge", "FA_Riposte", "FA_Overhead" }, { "FA_Fencer", "FA_Rising", "DiveStrike" } }
+S.E12.fx.sig = "seraph"
+-- Arcanjo das Seis Asas: laminas gemeas celestes
+S.E13.combos = {
+	{ "DualCross", "T6_Scissor", "Flurry" }, { "Fencer", "Fencer_L", "DualCross", "Flurry" }, { "Cleave", "Backhand_L", "T6_Scissor" },
+	{ "JumpSlash", "DualCross", "Spin" }, { "Thrust", "Thrust_L", "DualCross" },
+}
+S.E13.airCombos = { { "FA_DualCross", "FA_Scissor", "FA_Fencer" }, { "FA_Scissor", "FA_Spin", "DiveStrike" } }
+-- Ceu mini boss — Seraphel
+S.E14.combos = {
+	{ "Fencer", "Thrust", "T2_Riposte", "Cleave" }, { "Rising", "Overhead", "JudgmentArc" }, { "Thrust", "Thrust", "Fencer", "T8_Sentence" },
+	{ "JumpSlash", "Cleave", "Backhand" }, { "Feint", "T2_Lunge", "Rising", "Overhead" },
+}
+S.E14.airCombos = { { "FA_Fencer", "F8_Verdict", "F8_Halo" }, { "FA_Lunge", "FA_Rising", "DiveStrike" } }
+S.E14.fx.sig = "seraph_guard"
+-- Ceu boss — Aurelion: esgrima divina refeita, combate aereo longo
+S.E15.combos = {
+	{ "T2_Lunge", "T2_Riposte", "T8_Verdict", "Spin" }, { "Rising", "T8_Sentence", "JudgmentArc" }, { "Fencer", "Thrust", "T2_PetalCross", "T8_Judgment" },
+	{ "JumpSlash", "Cleave", "Backhand", "Overhead" }, { "Feint", "T2_Fleche", "Rising", "T8_Ascension" },
+}
+S.E15.airCombos = { { "F8_Verdict", "F8_Sentence", "F8_Halo" }, { "FA_Lunge", "FA_Riposte", "F8_Descent" }, { "FA_Fencer", "F8_Halo", "DiveStrike" } }
+S.E15.fx.sig = "divine"
+
 -- Corpos 25% maiores (igual ao jogador, CharacterRigBuilder.BODY_SCALE): altura, arma e distancias de luta
 S.BODY_SCALE = 1.25
 for k, st in pairs(S) do
@@ -251,8 +342,8 @@ S.HANDS = {
 	E09 = { R = { 0.0331, 0.0605, -0.0062 }, L = { 0.0209, 0.0986, 0.0046 } },
 	E10 = { R = { -0.0497, 0.0745, 0.0269 }, L = { 0.072, 0.0758, 0.0784 } },
 	E12 = { R = { -0.0392, 0.0608, -0.0114 }, L = { 0.045, 0.0595, -0.0128 } },
-	E13 = { R = { -0.0402, 0.05, -0.025 }, L = { 0.055, -0.0209, 0.0254 } },
-	E14 = { R = { -0.0085, 0.0864, 0.0179 }, L = { 0.0316, -0.0163, 0.0034 } },
+	-- E13/E14 removidos (08/12): a medicao punha o cabo ~1.5 stud acima do osso da mao (espada flutuando ao lado
+	-- do antebraco no jogo). Sem medicao o cabo fica na linha do antebraco, logo apos o pulso (dentro do punho).
 }
 
 -- Evolucoes do jogador (TT1..TT8): mesmo motor de skin/pose/VFX dos inimigos, numeros vindos de Evolutions.
@@ -266,7 +357,7 @@ do
 			sakuraBreeze = "sakuraBreeze", petalStorm = "petalStorm", magmaDrip = "magma", magmaWings = "magmaWings",
 			shadowFlow = "shadowFlow", abyssFlow = "abyss", celestial = "celestial", radiant = "radiant",
 		}
-		local SIG = { "sakura", "sakura", "magma", "fang", "blood", "dual_abyss", "holy", "judgment" }
+		local SIG = { "sakura", "petal_crown", "magma", "claw_magma", "profane", "dual_abyss", "dawn", "judgment" }
 		for i, ev in ipairs(Evolutions.LIST) do
 			local w = ev.weapon
 			S[ev.skin] = {

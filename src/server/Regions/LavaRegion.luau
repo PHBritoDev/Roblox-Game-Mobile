@@ -998,16 +998,41 @@ function M.buildCauldron(region, parent)
 	Kit.place("RunePillar", cx + 30, cz - 30, { y = topY, scale = 1.3, yaw = 2.1 }, caul)
 	local glow = Kit.part(caul, "BrilhoDoLago", Vector3.new(1, 1, 1), CFrame.new(cx, CAUL_LAVA + 18, cz), Color3.new(), Enum.Material.SmoothPlastic, { Transparency = 1, CanCollide = false, CanQuery = false })
 	Kit.pointLight(glow, Color3.fromRGB(255, 110, 40), 60, 2.2, false)
-	-- farol: a ilha fica 66 studs abaixo da borda da cratera; a coluna de luz mostra de longe onde esta o mini boss
-	local beaconH = 190
-	local noHit = { CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Shape = Enum.PartType.Cylinder }
-	local core = Kit.part(caul, "FarolDoCaldeirao", Vector3.new(beaconH, 5, 5), CFrame.new(cx, topY + beaconH * 0.5, cz) * CFrame.Angles(0, 0, math.rad(90)),
-		Color3.fromRGB(255, 150, 70), Enum.Material.Neon, noHit)
-	core.Transparency = 0.35
-	local halo = Kit.part(caul, "FarolDoCaldeiraoHalo", Vector3.new(beaconH * 0.8, 12, 12), CFrame.new(cx, topY + beaconH * 0.4, cz) * CFrame.Angles(0, 0, math.rad(90)),
-		Color3.fromRGB(255, 80, 20), Enum.Material.Neon, noHit)
-	halo.Transparency = 0.8
-	Kit.glowBillboard(core, Vector3.new(beaconH * 0.5, 0, 0), 60, Color3.fromRGB(255, 130, 50), 0.5)
+	-- sinal do mini boss (redesenhado 08/12): sem coluna de neon do chao ao ceu. Brasas e cinza quente sobem
+	-- devagar da ilha e um brilho baixo pulsa sobre a cratera — le-se de longe como "algo vivo ali", sem parede de luz.
+	local anchor = Kit.part(caul, "BrasasDoCaldeirao", Vector3.new(30, 1, 30), CFrame.new(cx, topY + 2, cz), Color3.new(), Enum.Material.SmoothPlastic,
+		{ Transparency = 1, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false })
+	local embers = Instance.new("ParticleEmitter")
+	embers.Name = "BrasasSubindo"
+	embers.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+	embers.LightEmission = 1
+	embers.LightInfluence = 0
+	embers.Color = ColorSequence.new(Color3.fromRGB(255, 200, 110), Color3.fromRGB(255, 70, 20))
+	embers.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.9), NumberSequenceKeypoint.new(1, 0.1) })
+	embers.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(1, 1) })
+	embers.Lifetime = NumberRange.new(5, 8)
+	embers.Rate = 14
+	embers.Speed = NumberRange.new(7, 13)
+	embers.SpreadAngle = Vector2.new(18, 18)
+	embers.Acceleration = Vector3.new(0, 1.5, 0)
+	embers.Drag = 0.4
+	embers.EmissionDirection = Enum.NormalId.Top
+	embers.Parent = anchor
+	local smoke = Instance.new("ParticleEmitter")
+	smoke.Name = "CinzaQuente"
+	smoke.Texture = "rbxasset://textures/particles/smoke_main.dds"
+	smoke.LightEmission = 0.35
+	smoke.Color = ColorSequence.new(Color3.fromRGB(255, 120, 60), Color3.fromRGB(60, 30, 26))
+	smoke.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 10), NumberSequenceKeypoint.new(1, 26) })
+	smoke.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.75), NumberSequenceKeypoint.new(1, 1) })
+	smoke.Lifetime = NumberRange.new(7, 10)
+	smoke.Rate = 2
+	smoke.Speed = NumberRange.new(4, 7)
+	smoke.RotSpeed = NumberRange.new(-12, 12)
+	smoke.Rotation = NumberRange.new(0, 360)
+	smoke.EmissionDirection = Enum.NormalId.Top
+	smoke.Parent = anchor
+	Kit.glowBillboard(anchor, Vector3.new(0, 26, 0), 70, Color3.fromRGB(255, 120, 50), 0.72)
 end
 
 function M.buildCrater(region, parent, rampDir, spiralPath)

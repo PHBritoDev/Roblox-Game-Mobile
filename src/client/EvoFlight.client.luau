@@ -1,4 +1,5 @@
--- Voo das evolucoes aladas (Evo4 em diante): G / botao VOAR liga e desliga; Espaco/▲ sobe, C/▼ desce.
+-- Voo das evolucoes aladas (Evo4 em diante): G / botao VOAR liga e desliga; W segue a direcao da camera em 3D
+-- (olhar para cima e subir, para baixo e descer); Espaco/▲ sobe, C/▼ desce.
 -- O servidor decide quem pode voar (energia, tempo, altitude, regiao liberada); aqui so aplicamos o movimento.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -14,8 +15,10 @@ if not FlyRequest then
 	return
 end
 
-local FLY_SPEED = 36
-local VERT_SPEED = 22
+local CombatConfig = require(ReplicatedStorage:WaitForChild("CombatConfig"))
+local VERT_SPEED = 26
+local refGroundY = nil -- ultimo chao visto abaixo (sobre o vazio o teto continua medido a partir dele)
+local velS = Vector3.zero
 local vertical = 0 -- -1 desce, 0 paira, 1 sobe
 local holdUp, holdDown = false, false
 local lv, att = nil, nil
@@ -180,7 +183,12 @@ RunService.Heartbeat:Connect(function(dt)
 	local flying = player:GetAttribute("Flying") == true and root ~= nil and hum ~= nil and hum.Health > 0
 	if not flying then
 		stopForce()
+		velS = Vector3.zero
 		return
+	end
+	if not lv then
+		velS = root.AssemblyLinearVelocity
+		refGroundY = nil
 	end
 	if not lv or lv.Parent ~= root then
 		stopForce()
@@ -192,29 +200,58 @@ RunService.Heartbeat:Connect(function(dt)
 		lv.Attachment0 = att
 		lv.RelativeTo = Enum.ActuatorRelativeTo.World
 		lv.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
-		lv.MaxForce = root.AssemblyMass * 900
+		lv.MaxForce = root.AssemblyMass * 6000 -- domina o controle de chao do Humanoid (sem isso o voo travava em ~28)
 		lv.Parent = root
 	end
 	vertical = (if holdUp then 1 else 0) - (if holdDown then 1 else 0)
-	local move = hum.MoveDirection
-	local vy = vertical * VERT_SPEED
-	-- teto local (o servidor tambem corrige): acima do limite, desce suave
 	local ev = currentEvo()
+	-- velocidade: base de corrida do jogador x multiplicador da forma (TT4 +15%, TT6 +30%, TT7 +45%, TT8 +60%; nao acumula)
+	local base = CombatConfig.PLAYER.RunSpeed + (tonumber(player:GetAttribute("Upgrade_Speed")) or 0) * CombatConfig.UPGRADES.Speed.bonusPerLevel
+	local speed = base * (if ev and ev.fly and ev.fly.speed then ev.fly.speed else 1)
+	-- direcao 3D pela camera: W vai para onde a camera olha (inclusive para cima/baixo); A/D e o analogico giram/deslocam
+	local cam = Workspace.CurrentCamera
+	local move = hum.MoveDirection
+	local dir = Vector3.zero
+	if cam and move.Magnitude > 0.05 then
+		local look = cam.CFrame.LookVector
+		local flatLook = Vector3.new(look.X, 0, look.Z)
+		flatLook = if flatLook.Magnitude > 1e-3 then flatLook.Unit else Vector3.new(0, 0, -1)
+		local right = Vector3.new(-flatLook.Z, 0, flatLook.X)
+		local f = move:Dot(flatLook)
+		local r = move:Dot(right)
+		dir = look * f + right * r
+		if dir.Magnitude > 1e-3 then
+			dir = dir.Unit * math.min(1, move.Magnitude)
+		end
+	end
+	local vel = dir * speed + Vector3.new(0, vertical * VERT_SPEED, 0)
+	-- teto (o servidor tambem corrige), medido do ultimo chao visto: sobre o vazio nao despenca mais
 	if ev and ev.fly then
 		rayParams.FilterDescendantsInstances = { char }
 		local hit = Workspace:Raycast(root.Position, Vector3.new(0, -(ev.fly.maxAlt + 60), 0), rayParams)
-		local alt = if hit then root.Position.Y - hit.Position.Y else ev.fly.maxAlt + 60
+		if hit then
+			refGroundY = hit.Position.Y
+		end
+		local alt = if refGroundY then root.Position.Y - refGroundY else 0
 		if alt > ev.fly.maxAlt then
-			vy = math.min(vy, -(alt - ev.fly.maxAlt) * 2 - 2)
-		elseif alt > ev.fly.maxAlt - 3 and vy > 0 then
-			vy = vy * 0.3
+			vel = Vector3.new(vel.X, math.min(vel.Y, -(alt - ev.fly.maxAlt) * 2 - 2), vel.Z)
+		elseif alt > ev.fly.maxAlt - 3 and vel.Y > 0 then
+			vel = Vector3.new(vel.X, vel.Y * 0.3, vel.Z)
 		end
 	end
-	-- leve flutuacao quando parado
+	-- pairando: leve flutuacao no ritmo das asas
 	if vertical == 0 and move.Magnitude < 0.1 then
-		vy += math.sin(os.clock() * 2) * 0.8
+		vel += Vector3.new(0, math.sin(os.clock() * 2.4) * 1.2, 0)
 	end
-	lv.VectorVelocity = Vector3.new(move.X * FLY_SPEED, vy, move.Z * FLY_SPEED)
+	-- investida curta dos golpes em voo (PlayerMovementAndCombat publica FlyLungeT/FlyLungeV)
+	local lt = tonumber(player:GetAttribute("FlyLungeT"))
+	local lvv = player:GetAttribute("FlyLungeV")
+	if lt and typeof(lvv) == "Vector3" and os.clock() - lt < 0.2 then
+		vel = lvv
+	end
+	-- aceleracao suave (sem tranco ao mudar de direcao)
+	velS = velS:Lerp(vel, math.clamp(dt * 6, 0, 1))
+	lv.VectorVelocity = velS
 end)
 
 player:GetAttributeChangedSignal("Flying"):Connect(function()
@@ -238,6 +275,11 @@ player:GetAttributeChangedSignal("FlyStopReason"):Connect(function()
 	local r = REASONS[player:GetAttribute("FlyStopReason") or ""]
 	if r and r ~= "" and player:GetAttribute("Flying") ~= true then
 		reasonLbl.Text = r
+		task.delay(2.5, function()
+			if reasonLbl.Text == r then
+				reasonLbl.Text = ""
+			end
+		end)
 	end
 end)
 player:GetAttributeChangedSignal("Evo"):Connect(refreshButtons)

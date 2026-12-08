@@ -11,6 +11,8 @@ local EnemyMoves = require(ReplicatedStorage:WaitForChild("EnemyMoves"))
 local EnemyStyles = require(ReplicatedStorage:WaitForChild("EnemyStyles"))
 local VFXKit = require(ReplicatedStorage:WaitForChild("VFXKit"))
 local TEX = VFXKit.TEX
+local InkDash = require(ReplicatedStorage:WaitForChild("InkDash"))
+local setInkHidden
 
 local Moves = EnemyMoves.Moves
 local rad = math.rad
@@ -306,121 +308,305 @@ local function buildAura(st)
 	return list
 end
 
--- VFX no inicio de cada janela de golpe (assinatura propria por inimigo)
-local function swingFX(st, moveName, hitIdx)
+-- =====================================================================================
+-- VFX DOS GOLPES SINCRONIZADO A ARMA
+-- Em cada janela de acerto a ponta real da lamina (ou a mao, nas garras) e registrada quadro a quadro.
+-- No meio da janela o plano do golpe e ajustado ao trajeto (soma dos produtos vetoriais em torno do peito):
+-- o arco nasce no plano, raio e sentido do corte de verdade; estocadas viram rasgo reto e garras viram
+-- tres rasgos paralelos. Cada assinatura (evolucao/inimigo) tem camadas proprias.
+-- =====================================================================================
+local SIG_STYLE = {
+	-- evolucoes do jogador
+	sakura = { core = true, petals = 9 },
+	petal_crown = { core = true, line = true, petals = 5, sparks = 4, thin = true },
+	magma = { thick = true, embers = 16, core = true },
+	claw_magma = { rake = true, embers = 10 },
+	profane = { thick = true, dark = true, smoke = 5, sparks = 5 },
+	dual_abyss = { dark = true, shards = 5, core = true },
+	dawn = { line = true, sparks = 8, core = true, thin = true },
+	judgment = { core = true, thick = true, sparks = 10, line = true },
+	-- inimigos
+	fang = { line = true, sparks = 6 },
+	claw = { rake = true, sparks = 6 },
+	club = { thick = true, smoke = 4 },
+	eruption = { thick = true, embers = 18, core = true },
+	feather = { line = true, sparks = 6, celestial = true },
+	horn_twin = { core = true, embers = 8, sparks = 4, line = true },
+	demon_dual = { dark = true, thick = true, shards = 6, smoke = 4, core = true },
+	seraph = { core = true, line = true, sparks = 8, celestial = true, thin = true },
+	seraph_guard = { core = true, thick = true, sparks = 8, celestial = true },
+	divine = { core = true, thick = true, line = true, sparks = 12, celestial = true },
+	reaver = { dark = true, shards = 4, core = true },
+	scythe = { thick = true, embers = 10, dark = true },
+	soul = { dark = true, smoke = 4, core = true },
+	twin_seraph = { line = true, sparks = 8, core = true, celestial = true },
+}
+local THRUST_NAMES = { Thrust = true, Fencer = true, Flurry = true, T2_Lunge = true, T2_Fleche = true, T7_TripleThrust = true, F7_Pierce = true, F7_Lance = true, SpearVault = false }
+local CLAW_NAMES = { ClawR = true, ClawL = true, Pounce = true, ClawRake = true, ClawStorm = true }
+
+local function chestPos(st)
+	local b = st.bones.UpperTorso or st.bones.Chest or st.bones.Spine or st.bones.Hips
+	if b then
+		return b.TransformedWorldCFrame.Position
+	end
+	return (st.visualCF or CFrame.new()).Position + Vector3.new(0, st.H * 0.55, 0)
+end
+
+-- fontes rastreadas: pontas das armas da mao certa; sem arma (garras), as maos
+local function swingSources(st, mv)
+	local list = {}
+	local wsel = mv and mv.weapon or "R"
+	for _, w in ipairs(st.weapons) do
+		local isL = w.hand.Name:sub(1, 4) == "Left"
+		if wsel == "B" or (wsel == "L" and isL) or (wsel ~= "L" and not isL) then
+			local tip = w.part:FindFirstChild("BladeTip")
+			table.insert(list, { tip = tip, part = w.part, left = isL })
+		end
+	end
+	if #list == 0 then
+		for _, hn in ipairs(if wsel == "B" then { "RightHand", "LeftHand" } elseif wsel == "L" then { "LeftHand" } else { "RightHand" }) do
+			local b = st.bones[hn]
+			if b then
+				table.insert(list, { bone = b, left = hn == "LeftHand" })
+			end
+		end
+	end
+	return list
+end
+
+local function sourcePos(s)
+	if s.tip then
+		return s.tip.WorldPosition
+	elseif s.part then
+		return s.part.Position
+	elseif s.bone then
+		return s.bone.TransformedWorldCFrame.Position
+	end
+	return nil
+end
+
+-- impacto pesado no chao (golpes heavy de esmagar, quedas e finalizadores)
+local function heavyGroundFX(st, moveName, gp)
 	local fx = st.style.fx
 	local sig = fx.sig
-	local cf = st.visualCF
-	if not cf then
-		return
-	end
-	local H = st.H
 	local reach = st.style.ai.reach
 	local mv = Moves[moveName]
-	local F, R, U = cf.LookVector, cf.RightVector, Vector3.new(0, 1, 0)
-	local center = cf.Position + U * H * 0.55 + F * reach * 0.35
-	local colA = fx.a
-	local colB = fx.a2 or fx.a
-	local mirrored = moveName:sub(-2) == "_L" or moveName == "ClawL"
-	local sweep = if mirrored then -1 else 1
-	local function flatCF(pos, tiltDeg)
-		return CFrame.fromMatrix(pos, R, U) * CFrame.Angles(0, 0, rad(tiltDeg or 0))
-	end
-	local function vertCF(pos, tiltDeg)
-		return CFrame.fromMatrix(pos, -U, R) * CFrame.Angles(0, 0, rad(tiltDeg or 0))
-	end
-	local radius = reach * 0.82
 	local base = moveName:gsub("_L$", "")
-	-- inimigos grandes: segunda lamina de nucleo claro por dentro do arco (corte mais legivel e vistoso)
-	if H >= 10 and (base == "Cleave" or base == "Backhand" or base == "Overhead" or base == "Rising") and fx.core then
-		local s = if base == "Backhand" then -sweep else sweep
-		local ccf = if base == "Overhead" or base == "Rising" then vertCF(center, 0) else flatCF(center - U * 0.3, -8 * s)
-		VFXKit.crescent(ccf, radius * 0.72, fx.core, { sweep = if base == "Rising" then -1 else s, brightness = 4, duration = 0.24 })
+	VFXKit.groundCrack(gp, reach * 0.55, fx.a, 1.6)
+	VFXKit.shockRing(gp + Vector3.new(0, 0.3, 0), reach * (if base == "LeapSlam" or (mv and mv.fx == "fall") then 1.3 else 0.8), fx.a, 0.5)
+	local cam = Workspace.CurrentCamera
+	if cam and (cam.CFrame.Position - gp).Magnitude < 70 then
+		VFXKit.shake(if st.style.height >= 13 then 0.6 else 0.35, 7)
 	end
-	if base == "Cleave" or base == "Backhand" or base == "DashStrike" then
-		local s = if base == "Backhand" then -sweep else sweep
-		VFXKit.crescent(flatCF(center, -14 * s), radius, colA, { sweep = s, brightness = 2.6, line = sig == "fang" })
-		if sig == "twin_seraph" or sig == "dual_abyss" then
-			VFXKit.crescent(flatCF(center + U * 0.6, 10 * s), radius * 0.85, colB, { sweep = s, duration = 0.28 })
-		end
-	elseif base == "Overhead" or base == "Feint" then
-		VFXKit.crescent(vertCF(center, 0), radius, colA, { sweep = 1, brightness = 3, line = true })
-	elseif base == "Rising" then
-		VFXKit.crescent(vertCF(center, 25 * sweep), radius, colA, { sweep = -1, brightness = 2.8 })
-	elseif base == "Reap" then
-		VFXKit.crescent(flatCF(cf.Position + U * H * 0.3 + F * reach * 0.3, -6), reach * 0.85, colA, { sweep = 1, brightness = 3, duration = 0.42 })
-		VFXKit.crescent(flatCF(cf.Position + U * H * 0.34 + F * reach * 0.3, -2), reach * 0.7, fx.core, { sweep = 1, brightness = 4, duration = 0.32 })
-	elseif base == "Spin" or base == "SpinRev" then
-		VFXKit.crescent(flatCF(cf.Position + U * H * 0.5, 0), reach * 0.75, colA, { sweep = if base == "SpinRev" then 1 else -1, brightness = 2.6, duration = 0.4 })
-		VFXKit.shockRing(cf.Position + U * 0.4, reach * 1.1, colA, 0.45)
-	elseif base == "DualCross" then
-		VFXKit.crescent(vertCF(center, 40), radius, colA, { sweep = 1, brightness = 3 })
-		VFXKit.crescent(vertCF(center, -40), radius, colB, { sweep = -1, brightness = 3 })
-	elseif base == "Thrust" or base == "Fencer" or base == "Flurry" then
-		local side = if base == "Flurry" then (if hitIdx % 2 == 0 then -1 else 1) else sweep
-		local p = cf.Position + U * H * 0.55 + R * side * H * 0.08
-		VFXKit.streakLine(p + F * reach * 0.45, F, reach * 1.1, if side < 0 then colB else colA, 0.16)
-		VFXKit.emit("Sparks", p + F * reach * 0.9, 6, colA, F)
-	elseif base == "ClawR" or base == "ClawL" or base == "Pounce" then
-		-- tres rasgos paralelos (garras) com nucleo claro
-		local s = if base == "ClawL" then -1 else 1
-		for i = -1, 1 do
-			local p = center + R * i * H * 0.06 + U * i * H * 0.02
-			VFXKit.streakLine(p, (-U + R * -s * 0.7).Unit, reach * 0.9, if i == 0 then fx.core else colA, 0.2)
-		end
-		VFXKit.emit("Sparks", center, 8, colA, F)
-	elseif base == "Bash" then
-		VFXKit.impact(center, colA, 1.1, F)
-	elseif base == "LeapSlam" then
-		-- o impacto e emitido na janela de acerto
-	end
-	if mv and mv.heavy and (base == "Overhead" or base == "LeapSlam" or base == "Pounce" or base == "Reap") then
-		local gp = cf.Position + F * reach * (if base == "LeapSlam" then 0.15 else 0.55)
-		task.delay(if base == "LeapSlam" then 0.02 else 0.06, function()
-			VFXKit.groundCrack(gp, reach * 0.55, colA, 1.6)
-			VFXKit.shockRing(gp + U * 0.3, reach * (if base == "LeapSlam" then 1.3 else 0.8), colA, 0.5)
-			local cam = Workspace.CurrentCamera
-			if cam and (cam.CFrame.Position - gp).Magnitude < 70 then
-				VFXKit.shake(if st.style.height >= 13 then 0.6 else 0.35, 7)
+	if sig == "eruption" or sig == "scythe" or sig == "magma" or sig == "claw_magma" then
+		VFXKit.emit("Embers", gp, 26, fx.a)
+	elseif sig == "sakura" or sig == "petal_crown" then
+		VFXKit.emit("Petals", gp + Vector3.new(0, 1.5, 0), 18, fx.a2 or fx.a)
+	elseif sig == "profane" or sig == "soul" then
+		VFXKit.emit("Smoke", gp, 8, fx.b)
+	elseif sig == "judgment" or sig == "dawn" or sig == "seraph" or sig == "seraph_guard" or sig == "divine" then
+		-- pilar de luz curto: feixe vertical com nucleo branco (some em 0.6 s)
+		local beam = Instance.new("Part")
+		beam.Anchored = true
+		beam.CanCollide = false
+		beam.CanQuery = false
+		beam.CanTouch = false
+		beam.CastShadow = false
+		beam.Material = Enum.Material.Neon
+		beam.Color = fx.core
+		beam.Shape = Enum.PartType.Cylinder
+		local hgt = if sig == "dawn" or sig == "seraph" then 22 elseif sig == "divine" then 55 else 40
+		beam.Size = Vector3.new(hgt, 2, 2)
+		beam.CFrame = CFrame.new(gp + Vector3.new(0, hgt * 0.5, 0)) * CFrame.Angles(0, 0, math.pi / 2)
+		beam.Parent = Workspace:FindFirstChild("VFXKit_Live") or Workspace
+		local pl = Instance.new("PointLight")
+		pl.Color = fx.a
+		pl.Range = 26
+		pl.Brightness = 3.5
+		pl.Parent = beam
+		local t0 = os.clock()
+		local conn
+		conn = RunService.RenderStepped:Connect(function()
+			local a = (os.clock() - t0) / 0.6
+			if a >= 1 then
+				conn:Disconnect()
+				beam:Destroy()
+				return
 			end
-			if sig == "eruption" or sig == "scythe" or sig == "magma" then
-				VFXKit.emit("Embers", gp, 26, fx.a)
-			elseif sig == "judgment" then
-				-- pilar de luz do juizo: feixe vertical com nucleo branco
-				local beam = Instance.new("Part")
-				beam.Anchored = true
-				beam.CanCollide = false
-				beam.CanQuery = false
-				beam.CanTouch = false
-				beam.CastShadow = false
-				beam.Material = Enum.Material.Neon
-				beam.Color = fx.core
-				beam.Shape = Enum.PartType.Cylinder
-				beam.Size = Vector3.new(60, 2.2, 2.2)
-				beam.CFrame = CFrame.new(gp + Vector3.new(0, 30, 0)) * CFrame.Angles(0, 0, math.pi / 2)
-				beam.Parent = Workspace:FindFirstChild("VFXKit_Live") or Workspace
-				local pl = Instance.new("PointLight")
-				pl.Color = fx.a
-				pl.Range = 30
-				pl.Brightness = 4
-				pl.Parent = beam
-				local t0 = os.clock()
-				local conn
-				conn = RunService.RenderStepped:Connect(function()
-					local a = (os.clock() - t0) / 0.6
-					if a >= 1 then
-						conn:Disconnect()
-						beam:Destroy()
-						return
-					end
-					local w = 2.2 * (1 - a) + 0.2
-					beam.Size = Vector3.new(60, w, w)
-					beam.Transparency = a ^ 1.5
-				end)
-			elseif sig == "dual_abyss" or sig == "claw" then
-				VFXKit.emit("Shards", gp, 8, fx.a)
-			end
+			local w = 2 * (1 - a) + 0.2
+			beam.Size = Vector3.new(hgt, w, w)
+			beam.Transparency = a ^ 1.5
 		end)
+	elseif sig == "dual_abyss" or sig == "claw" or sig == "reaver" or sig == "demon_dual" or sig == "horn_twin" then
+		VFXKit.emit("Shards", gp, 8, fx.a)
+	end
+end
+
+-- dispara o desenho do golpe a partir do trajeto registrado
+local function fireSwing(st, tr)
+	local pts = tr.pts
+	if #pts < 2 then
+		return
+	end
+	local fx = st.style.fx
+	local style = SIG_STYLE[fx.sig] or { core = true }
+	local H = st.H
+	local reach = st.style.ai.reach
+	local mv = tr.mv
+	local base = tr.act:gsub("_L$", "")
+	local O = chestPos(st)
+	local p0, pc = pts[1], pts[#pts]
+	local col = if tr.left and fx.a2 then fx.a2 else fx.a
+	local isFin = mv.fx == "finisher"
+	local scale = if isFin then 1.2 else 1
+	-- normal do plano do golpe: soma dos produtos vetoriais consecutivos (robusto em giros > 180 graus)
+	local n = Vector3.zero
+	local swept = 0
+	for i = 1, #pts - 1 do
+		local a, b = pts[i] - O, pts[i + 1] - O
+		n += a:Cross(b)
+		if a.Magnitude > 1e-3 and b.Magnitude > 1e-3 then
+			swept += math.acos(clamp(a.Unit:Dot(b.Unit), -1, 1))
+		end
+	end
+	local disp = pc - p0
+	local thrust = mv.fx == "thrust" or THRUST_NAMES[base] or (swept < rad(22) and disp.Magnitude > H * 0.12)
+	local rake = style.rake or CLAW_NAMES[base]
+	if thrust then
+		local dir = if disp.Magnitude > H * 0.05 then disp.Unit else (st.visualCF or CFrame.new()).LookVector
+		local len = reach * 1.15 * scale
+		VFXKit.streakLine(pc - dir * len * 0.25, dir, len, col, 0.17)
+		VFXKit.streakLine(pc - dir * len * 0.1, dir, len * 0.7, fx.core or Color3.new(1, 1, 1), 0.12)
+		VFXKit.emit("Sparks", pc + dir * reach * 0.4, (style.sparks or 4) + 2, col, dir)
+		if style.petals then
+			VFXKit.emit("Petals", pc, style.petals, fx.a2 or col, dir)
+		end
+		if style.embers then
+			VFXKit.emit("Embers", pc, math.floor(style.embers * 0.5), col, dir)
+		end
+		return
+	end
+	if n.Magnitude < 1e-4 then
+		return
+	end
+	n = n.Unit
+	local m = pc - O
+	m -= n * m:Dot(n)
+	if m.Magnitude < 1e-3 then
+		return
+	end
+	m = m.Unit
+	local radius = ((p0 - O).Magnitude + (pc - O).Magnitude) * 0.5 * 0.98 * scale
+	local tangent = n:Cross(m) -- sentido do movimento da lamina
+	if rake then
+		-- garras: tres rasgos paralelos no sentido do golpe, nucleo claro no do meio
+		for i = -1, 1 do
+			local off = n * i * H * 0.05
+			VFXKit.streakLine(pc + off - tangent * radius * 0.4, tangent, radius * 1.6, if i == 0 then fx.core else col, 0.2)
+		end
+		VFXKit.crescent(CFrame.fromMatrix(O, n:Cross(-m), n), radius * 0.9, col, { sweep = 1, brightness = 2, duration = 0.22 })
+		VFXKit.emit("Sparks", pc, style.sparks or 6, col, tangent)
+		if style.embers then
+			VFXKit.emit("Embers", pc, style.embers, col, tangent)
+		end
+		return
+	end
+	local cf = CFrame.fromMatrix(O, n:Cross(-m), n)
+	VFXKit.crescent(cf, radius, col, { sweep = 1, brightness = if style.thin then 2.2 else 2.8, duration = if style.thick then 0.38 else 0.3 })
+	if style.core and fx.core then
+		VFXKit.crescent(cf, radius * 0.74, fx.core, { sweep = 1, brightness = 4, duration = 0.22 })
+	end
+	if style.thick then
+		VFXKit.crescent(cf * CFrame.new(0, 0.05, 0), radius * 1.13, fx.b or col, { sweep = 1, brightness = 1.8, duration = 0.42 })
+	end
+	if style.dark and fx.b then
+		VFXKit.crescent(cf * CFrame.new(0, -0.05, 0), radius * 1.04, fx.b, { sweep = 1, brightness = 1.2, duration = 0.36 })
+	end
+	if style.line or isFin then
+		VFXKit.streakLine(pc, tangent, radius * 2.4, Color3.new(1, 1, 1):Lerp(col, 0.3), 0.17)
+	end
+	if style.petals then
+		VFXKit.emit("Petals", pc, style.petals, fx.a2 or col, tangent)
+	end
+	if style.embers then
+		VFXKit.emit("Embers", pc, style.embers, col, tangent)
+	end
+	if style.sparks then
+		VFXKit.emit("Sparks", pc, style.sparks, col, tangent)
+	end
+	if style.shards then
+		VFXKit.emit("Shards", pc, style.shards, fx.b or col, tangent)
+	end
+	if style.smoke then
+		VFXKit.emit("Smoke", pc, style.smoke, fx.b or col)
+	end
+	if style.celestial then
+		-- ceu: halo fino no plano do golpe e centelhas brancas subindo
+		VFXKit.shockRing(O + m * radius * 0.55, radius * 0.6, Color3.new(1, 1, 1):Lerp(col, 0.25), 0.35, CFrame.fromMatrix(Vector3.zero, n:Cross(-m), n))
+		VFXKit.emit("Sparks", pc, 6, Color3.new(1, 1, 1), Vector3.new(0, 1, 0))
+	end
+	if mv.fx == "spin" or base == "Spin" or base == "SpinRev" or base == "SpinB" then
+		VFXKit.shockRing((st.visualCF or CFrame.new(O)).Position + Vector3.new(0, 0.4, 0), reach * 1.1, col, 0.45)
+	end
+	if isFin and st.isLocal then
+		VFXKit.screenFlash(fx.core or col, 0.25, 0.18)
+	end
+end
+
+-- inicio de uma janela de acerto: abre o rastreio de cada fonte
+local function swingFX(st, moveName, hitIdx, h, actS)
+	if st.hidden or not st.visualCF then
+		return
+	end
+	local mv = Moves[moveName]
+	if not mv then
+		return
+	end
+	st.swingTracks = st.swingTracks or {}
+	local win = math.max(0.06, ((h and (h[2] - h[1]) or 0.15) + 0.04) / math.max(0.2, actS or 1))
+	for _, s in ipairs(swingSources(st, mv)) do
+		local p = sourcePos(s)
+		if p then
+			table.insert(st.swingTracks, {
+				src = s, left = s.left, pts = { p }, t0 = os.clock(), win = win, act = moveName, mv = mv, idx = hitIdx,
+			})
+		end
+	end
+	local base = moveName:gsub("_L$", "")
+	local lastHit = not mv.hits or hitIdx >= #mv.hits
+	if mv.heavy and lastHit and (base == "Overhead" or base == "LeapSlam" or base == "Pounce" or base == "Reap" or mv.fx == "slam" or mv.fx == "fall") then
+		local cf = st.smoothCF or st.visualCF -- sem o giro do golpe (TailSlam vira o corpo de costas)
+		local gp = Vector3.new(cf.Position.X, st.visualCF.Position.Y, cf.Position.Z) + cf.LookVector * st.style.ai.reach * (if base == "LeapSlam" or mv.fx == "fall" then 0.15 else 0.55)
+		task.delay(if base == "LeapSlam" then 0.02 else 0.06, function()
+			heavyGroundFX(st, moveName, gp)
+		end)
+	end
+end
+
+-- chamado todo quadro depois de posicionar as armas
+local function updateSwingTracks(st)
+	local list = st.swingTracks
+	if not list or #list == 0 then
+		return
+	end
+	local now = os.clock()
+	for i = #list, 1, -1 do
+		local tr = list[i]
+		local p = sourcePos(tr.src)
+		if p and (p - tr.pts[#tr.pts]).Magnitude > 0.02 then
+			table.insert(tr.pts, p)
+		end
+		local el = now - tr.t0
+		-- dispara no meio da janela (o arco cresce junto com a lamina) ou no fim se a janela for curta
+		if (el >= tr.win * 0.5 and #tr.pts >= 3) or el >= tr.win then
+			table.remove(list, i)
+			if not st.hidden then
+				local ok, err = pcall(fireSwing, st, tr)
+				if not ok then
+					warn("[SkinnedEnemies] swing", err)
+				end
+			end
+		end
 	end
 end
 
@@ -1062,6 +1248,28 @@ local function setup(model)
 		st.restModel[n] = mc
 		st.restRot[n] = mc.Rotation
 	end
+	-- pernas do A-pose (Meshy) abertas demais: a coxa vai para quase vertical (pes sob o quadril) e o pe
+	-- recebe a rotacao inversa para continuar plano no chao
+	for _, sd in ipairs({ { "Left", -1 }, { "Right", 1 } }) do
+		local ul, ll = st.restModel[sd[1] .. "UpperLeg"], st.restModel[sd[1] .. "LowerLeg"]
+		if ul and ll then
+			local dd = ll.Position - ul.Position
+			if dd.Magnitude > 1e-3 then
+				dd = dd.Unit
+				local target = Vector3.new(sd[2] * 0.045, -1, dd.Z * 0.3).Unit
+				if dd:Dot(target) < 0.9995 then
+					st.corr[sd[1] .. "UpperLeg"] = arcRotation(dd, target)
+					if st.restModel[sd[1] .. "Foot"] then
+						st.corr[sd[1] .. "Foot"] = arcRotation(target, dd)
+					end
+				end
+			end
+		end
+	end
+	do
+		local ul, ft = st.restModel.RightUpperLeg or st.restModel.LeftUpperLeg, st.restModel.RightFoot or st.restModel.LeftFoot
+		st.legLen = if ul and ft and ul.Position.Y - ft.Position.Y > 0.3 then (ul.Position.Y - ft.Position.Y) * 1.08 else nil
+	end
 	-- correcao canonica dos bracos (A-pose/T-pose -> bracos levemente abertos)
 	for _, sd in ipairs({ { "Left", -1 }, { "Right", 1 } }) do
 		local ua, la = st.restModel[sd[1] .. "UpperArm"], st.restModel[sd[1] .. "LowerArm"]
@@ -1143,97 +1351,174 @@ end
 local tmpPose = {}
 
 local function basePose(st, dt, pose)
-	local m = st.model
 	local style = st.style
 	local g = style.gait
 	local stc = style.stance
-	local v = clamp(tonumber(A(st, "MoveSpeedNorm")) or 0, 0, 1)
 	local strafe = clamp(tonumber(A(st, "Strafe")) or 0, -1, 1)
 	local engaged = A(st, "Engaged") == true
 	st.engagedK = (st.engagedK or 0) + ((if engaged then 1 else 0) - (st.engagedK or 0)) * clamp(dt * 4, 0, 1)
-	st.vS = (st.vS or 0) + (v - (st.vS or 0)) * clamp(dt * 6, 0, 1)
-	v = st.vS
 	local ek = st.engagedK
-	local freq = (0.75 + 1.25 * v) / math.max(0.6, g.weight)
-	st.phase += dt * freq * math.pi * 2
-	local ph = st.phase
 	local t = st.t
-	-- passada: coxa avanca, joelho dobra so na fase de balanco (pe saindo do chao), pe compensa para pisar plano
-	local amp = (5 + 30 * v) * (g.swing or 1)
-	local fwdAmp = amp * (1 - abs(strafe) * 0.6)
-	local s1, s2 = sin(ph), sin(ph + math.pi)
-	local c1, c2 = cos(ph), cos(ph + math.pi)
-	local kneeR = (6 + 58 * v) * math.max(0, sin(ph - 0.9)) ^ 1.4 + 4 + 6 * v
-	local kneeL = (6 + 58 * v) * math.max(0, sin(ph + math.pi - 0.9)) ^ 1.4 + 4 + 6 * v
-	setPose(pose, "RightUpperLeg", fwdAmp * s1 + 3 * v, 0, 3 + strafe * 10 * s1)
-	setPose(pose, "LeftUpperLeg", fwdAmp * s2 + 3 * v, 0, -3 + strafe * 10 * s2)
-	setPose(pose, "RightLowerLeg", -kneeR, 0, 0)
-	setPose(pose, "LeftLowerLeg", -kneeL, 0, 0)
-	setPose(pose, "RightFoot", (-fwdAmp * s1 + kneeR) * 0.45 * v, 0, 0)
-	setPose(pose, "LeftFoot", (-fwdAmp * s2 + kneeL) * 0.45 * v, 0, 0)
-	-- quadril gira/inclina com o passo e o tronco contra-gira (marcha natural, sem robo)
-	local breath = sin(t * 1.7)
-	local sway = sin(t * 0.9) * (1 - v)
-	setPose(pose, "Hips", 0, 7 * v * s1, 3 * v * c1 + 1.6 * sway)
-	setPose(pose, "Spine", -(3 + 9 * v) - stc.lean * ek * 0.6, -9 * v * s1, -2.2 * v * c1 - 1.2 * sway)
-	setPose(pose, "Chest", 1.8 * breath - stc.lean * ek * 0.4, -3 * v * s1, 0)
-	setPose(pose, "Neck", (2 + 8 * v) * 0.5 + stc.lean * ek * 0.5, 2 * v * s1, 0)
-	-- cabeca estabilizada: compensa quadril/tronco e so olha ao redor quando parado e fora de combate
-	setPose(pose, "Head", stc.lean * ek * 0.4 + 1.5 * sin(t * 0.7), 3 * sin(t * 0.37) * (1 - ek) * (1 - v), 0)
-	setPose(pose, "Jaw", -1.5 * (0.5 + 0.5 * breath), 0, 0)
-	-- bracos: o braco da arma balanca pouco e mantem a lamina pronta; o livre faz o contraponto
+	local H = st.H
+	-- velocidade REAL do corpo (medida do proprio deslocamento suavizado): a passada acompanha o chao, sem deslizar
+	local cfp = st.smoothCF and st.smoothCF.Position
+	local spd, vy = 0, 0
+	if cfp and st.lastGaitP and dt > 1e-4 then
+		local dp = cfp - st.lastGaitP
+		spd = Vector3.new(dp.X, 0, dp.Z).Magnitude / dt
+		vy = dp.Y / dt
+		if spd > 140 then
+			spd, vy = 0, 0 -- teleporte/respawn
+		end
+	end
+	st.lastGaitP = cfp
+	if st.pv then
+		-- jogador: a fisica local e exata (sem o ruido de quadro do deslocamento)
+		local vel = st.root.AssemblyLinearVelocity
+		spd = Vector3.new(vel.X, 0, vel.Z).Magnitude
+		vy = vel.Y
+	end
+	st.spdS = (st.spdS or 0) + (spd - (st.spdS or 0)) * clamp(dt * 9, 0, 1)
+	st.vyS = (st.vyS or 0) + (vy - (st.vyS or 0)) * clamp(dt * 5, 0, 1)
+	spd = st.spdS
+	local moving = clamp((spd - 0.6) / 3, 0, 1)
+	-- caminhada x corrida em alturas de corpo por segundo (gigantes andam devagar, pequenos correm)
+	local sh = spd / math.max(2, H)
+	local r0, r1 = if st.pv then 2.4 else 1.0, if st.pv then 3.4 else 2.3
+	local run = clamp((sh - r0) / (r1 - r0), 0, 1) * moving
+	st.vS = clamp(spd / 26, 0, 1)
+	local v = st.vS
+	-- amplitude e cadencia: comprimento de passada = 2 L sen(A) (+ fase de voo na corrida)
+	local L = st.legLen or H * 0.44
+	local swing = g.swing or 1
+	local kStride = 4 * L * (1 + 0.8 * run)
+	local fMax = (2.0 + 0.6 * run) / math.max(0.75, g.weight ^ 0.5)
+	local Abase = (22 + 18 * run) * swing
+	local need = math.deg(math.asin(math.min(0.97, spd / math.max(0.1, kStride * fMax))))
+	local Adeg = math.min(58, math.max(Abase, need))
+	local f = clamp(spd / math.max(0.05, kStride * math.sin(rad(Adeg))), 0.45, fMax)
+	if moving > 0.01 then
+		st.phase += dt * f * math.pi * 2
+	end
+	local ph = st.phase
+	local Am = Adeg * moving * (1 - abs(strafe) * 0.4)
+	-- pernas (direita = ph, esquerda = ph + pi)
+	local function leg(side, phi)
+		local s, c = sin(phi), cos(phi)
+		local th = Am * s
+		local knee = (30 + 62 * run) * moving * math.max(0, cos(phi + 0.35)) ^ 1.3 -- balanco: tira o pe do chao
+			+ (5 + 9 * run) * moving * math.max(0, -c) * 0.7 -- apoio: amortece o peso
+			+ 2
+		-- pe plano no apoio; empurra com a ponta ao sair e levanta a ponta no balanco
+		local foot = (-th + knee) * 0.92 - 20 * run * moving * math.max(0, -s) * math.max(0, c) + 6 * moving * math.max(0, s) * math.max(0, c)
+		setPose(pose, side .. "UpperLeg", th + 2 * run * moving, 0, (if side == "Right" then 1 else -1) * 0.8 + strafe * 7 * s)
+		setPose(pose, side .. "LowerLeg", -knee, 0, 0)
+		setPose(pose, side .. "Foot", foot, 0, 0)
+	end
+	leg("Right", ph)
+	leg("Left", ph + math.pi)
+	local s1, c1 = sin(ph), cos(ph)
+	-- respiracao: unico movimento parado (pedido do criador: idle sem mexer membros)
+	local breath = sin(t * 1.6)
+	-- quadril gira com o passo; tronco contra-gira; inclinacao para frente cresce na corrida
+	setPose(pose, "Hips", 0, 6 * moving * s1, 2.5 * moving * c1)
+	setPose(pose, "Spine", -(2 + 10 * run) * moving + 0.4 * breath - stc.lean * ek * 0.6, -7 * moving * s1, -1.5 * moving * c1)
+	setPose(pose, "Chest", 1.2 * breath - 2 * run * moving - stc.lean * ek * 0.4, -3 * moving * s1, 0)
+	setPose(pose, "Neck", (3 + 7 * run) * moving + stc.lean * ek * 0.5 - 0.5 * breath, 2 * moving * s1, 0)
+	local look = if st.pv then 0 else 3 * sin(t * 0.37) * (1 - ek) * (1 - moving)
+	setPose(pose, "Head", stc.lean * ek * 0.4 + 2 * run * moving, look, 0)
+	setPose(pose, "Jaw", -1.2 * (0.5 + 0.5 * breath), 0, 0)
+	-- bracos: contraponto das pernas; o braco da arma segura a lamina pronta e balanca pouco
 	local armedR = style.hands ~= "C"
 	local armedL = style.hands == "B"
-	local kR = if armedR then 0.22 else 0.6
-	local kL = if armedL then 0.22 else 0.6
-	setPose(pose, "RightUpperArm", -amp * kR * s1 + 1.5 * breath + (if armedR then 10 else 0), 0, 4 + breath)
-	setPose(pose, "LeftUpperArm", -amp * kL * s2 + 1.5 * breath + (if armedL then 10 else 0), 0, -4 - breath)
-	setPose(pose, "RightLowerArm", (if armedR then 26 else 14) + 10 * v, 0, 0)
-	setPose(pose, "LeftLowerArm", (if armedL then 26 else 14) + 10 * v, 0, 0)
-	-- voo: pernas recolhidas para tras, tronco inclinado para a frente
+	local armA = (18 + 26 * run) * moving
+	local kR = if armedR then 0.3 else 1
+	local kL = if armedL then 0.3 else 1
+	local elbow = (8 + 62 * run) * moving
+	setPose(pose, "RightUpperArm", -armA * kR * s1 + (if armedR then 10 else 3), 0, (if armedR then 4 else -5) + 0.8 * breath)
+	setPose(pose, "LeftUpperArm", armA * kL * s1 + (if armedL then 10 else 3), 0, (if armedL then -4 else 5) - 0.8 * breath)
+	setPose(pose, "RightLowerArm", (if armedR then 24 else 10) + elbow * (if armedR then 0.5 else 1), 0, 0)
+	setPose(pose, "LeftLowerArm", (if armedL then 24 else 10) + elbow * (if armedL then 0.5 else 1), 0, 0)
+	-- VOO: pose dinamica pela velocidade (pairar ereto -> cruzeiro deitado como planador; subir/mergulhar)
 	local flyTarget = clamp((tonumber(A(st, "FlyH")) or 0) * 3, 0, 1)
 	st.flyK = (st.flyK or 0) + (flyTarget - (st.flyK or 0)) * clamp(dt * 3, 0, 1)
 	local fk = st.flyK
 	if fk > 0.01 then
-		local glide = sin(t * 2.1)
-		for n, val in pairs({ RightUpperLeg = -22 - 4 * glide, LeftUpperLeg = -14 + 4 * glide, RightLowerLeg = -38, LeftLowerLeg = -30,
-			RightFoot = 25, LeftFoot = 22, Spine = -14, Chest = -6, Neck = 14, Head = 6 }) do
+		local cruise = clamp(spd / 34, 0, 1)
+		local climb = clamp(st.vyS / 24, -1, 1)
+		st.flyCruise = cruise
+		local beat = sin(st.wingPh or t * 3)
+		local kick = sin(t * 1.7)
+		local hover = 1 - cruise
+		local target = {
+			-- pairando: pernas soltas com leve pedalada; cruzeiro: pernas estendidas juntas e pontas dos pes esticadas
+			RightUpperLeg = { 10 * hover + 5 * kick * hover - 8 * cruise, 0, 1 },
+			LeftUpperLeg = { 4 * hover - 5 * kick * hover - 6 * cruise, 0, -1 },
+			RightLowerLeg = { -(22 * hover + 6 * cruise) + 4 * kick * hover, 0, 0 },
+			LeftLowerLeg = { -(30 * hover + 9 * cruise) - 4 * kick * hover, 0, 0 },
+			RightFoot = { -12 * hover - 28 * cruise, 0, 0 },
+			LeftFoot = { -10 * hover - 28 * cruise, 0, 0 },
+			-- tronco: o corpo inteiro ja inclina na raiz; aqui o peito abre e a cabeca olha para frente
+			Hips = { 0, 0, 0 },
+			Spine = { -4 * hover + 6 * cruise + 2 * beat * hover, 0, 0 },
+			Chest = { 1.5 * beat - 3 * climb, 0, 0 },
+			Neck = { 4 * hover + 22 * cruise, 0, 0 },
+			Head = { 2 + 16 * cruise, 0, 0 },
+			-- bracos livres equilibram no pairar e recolhem ao longo do corpo no cruzeiro
+			RightUpperArm = if armedR then { 14 + 6 * cruise, 0, 10 } else { -6 * hover - 34 * cruise + 4 * beat * hover, 0, 22 * hover + 10 * cruise },
+			LeftUpperArm = if armedL then { 14 + 6 * cruise, 0, -10 } else { -6 * hover - 34 * cruise - 4 * beat * hover, 0, -(22 * hover + 10 * cruise) },
+			RightLowerArm = { if armedR then 34 else 14 + 10 * hover, 0, 0 },
+			LeftLowerArm = { if armedL then 34 else 14 + 10 * hover, 0, 0 },
+		}
+		for n, val in pairs(target) do
 			local p = pose[n]
 			if p then
-				p[1] += (val - p[1]) * fk
-				p[2] *= 1 - fk
+				p[1] += (val[1] - p[1]) * fk
+				p[2] += (val[2] - p[2]) * fk
+				p[3] += (val[3] - p[3]) * fk
+			else
+				pose[n] = { val[1] * fk, val[2] * fk, val[3] * fk }
 			end
 		end
+		-- inclinacao do corpo inteiro (aplicada na raiz em updateEnemy): deita no cruzeiro, ergue ao subir
+		st.flyPitch = -(8 + 52 * cruise) * (1 - 0.45 * math.max(0, climb)) - 14 * math.max(0, -climb) * (0.4 + cruise)
+	else
+		st.flyCruise = 0
+		st.flyPitch = 0
 	end
 	-- guarda de combate
-	local c = stc.crouch * ek * (1 - fk)
-	setPose(pose, "RightUpperLeg", c, 0, 3 * ek)
-	setPose(pose, "LeftUpperLeg", c * 0.6, 0, -3 * ek)
+	local c = stc.crouch * ek * (1 - fk) * (1 - 0.6 * moving)
+	setPose(pose, "RightUpperLeg", c, 0, 2 * ek)
+	setPose(pose, "LeftUpperLeg", c * 0.6, 0, -2 * ek)
 	setPose(pose, "RightLowerLeg", -c * 1.8, 0, 0)
 	setPose(pose, "LeftLowerLeg", -c * 1.5, 0, 0)
 	setPose(pose, "RightFoot", c * 0.8, 0, 0)
 	setPose(pose, "LeftFoot", c * 0.7, 0, 0)
-	local gd = stc.guard * ek
+	local gd = stc.guard * ek * (1 - 0.5 * moving)
 	if style.hands == "C" then
 		setPose(pose, "RightUpperArm", 30 * gd, 0, 18 * gd)
 		setPose(pose, "LeftUpperArm", 30 * gd, 0, -18 * gd)
 		setPose(pose, "RightLowerArm", 30 * gd, 0, 0)
 		setPose(pose, "LeftLowerArm", 30 * gd, 0, 0)
+	elseif style.hands == "B" then
+		-- duas armas: bracos abertos para fora do tronco (antes a lamina direita atravessava o peito do Emperathor)
+		setPose(pose, "RightUpperArm", 24 * gd, 8 * gd, 26 * gd)
+		setPose(pose, "RightLowerArm", 34 * gd, 0, 0)
+		setPose(pose, "LeftUpperArm", 22 * gd, -8 * gd, -26 * gd)
+		setPose(pose, "LeftLowerArm", 34 * gd, 0, 0)
 	else
 		setPose(pose, "RightUpperArm", 28 * gd, -10 * gd, 6 * gd)
 		setPose(pose, "RightLowerArm", 40 * gd, 0, 0)
-		if style.hands == "B" then
-			setPose(pose, "LeftUpperArm", 24 * gd, 10 * gd, -6 * gd)
-			setPose(pose, "LeftLowerArm", 40 * gd, 0, 0)
-		else
-			setPose(pose, "LeftUpperArm", 10 * gd, 0, -10 * gd)
-			setPose(pose, "LeftLowerArm", 30 * gd, 0, 0)
-		end
+		setPose(pose, "LeftUpperArm", 8 * gd, 0, -6 * gd)
+		setPose(pose, "LeftLowerArm", 24 * gd, 0, 0)
 	end
-	local H = st.H
-	local bob = (0.5 - 0.5 * cos(ph * 2)) * 0.022 * (g.bounce or 1) * v
+	-- sobe e desce com a passada: caminhada mais alta no apoio medio, corrida mais baixa (amortece)
+	local bobAmp = (0.01 + 0.018 * run) * (g.bounce or 1) * moving * (1 - fk)
+	local bob = bobAmp * cos(ph * 2) * (1 - 2 * run)
+	-- no voo o corpo acompanha a batida das asas
+	local wingBob = 0.012 * fk * (1 - (st.flyCruise or 0) * 0.7) * sin((st.wingPh or 0) + 1.2)
 	local hover = (g.hover or 0) * (0.05 + 0.02 * sin(t * 1.3))
-	return { 0.004 * sway, (-bob - c / 520 + hover), 0, 0 }
+	return { 0, (bob - c / 520 + hover + wingBob), 0, 0 }
 end
 
 local function extras(st, pose, actK)
@@ -1295,6 +1580,56 @@ local function applyPose(st, pose)
 	end
 end
 
+local INK_DASH_ACTS = { DashF = true, DashB = true, DashL = true, DashR = true, DashJumpB = true }
+-- some o corpo inteiro (malhas, armas, olhos, aura) durante o dash de tinta
+function setInkHidden(st, on)
+	st.inkHidden = on
+	local k = if on then 1 else 0
+	-- emissores: lembra quem estava ligado para nao acender efeitos que estavam desligados
+	st.inkPrev = st.inkPrev or {}
+	local function em(e)
+		if on then
+			st.inkPrev[e] = e.Enabled
+			e.Enabled = false
+		elseif st.inkPrev[e] ~= nil then
+			e.Enabled = st.inkPrev[e]
+			st.inkPrev[e] = nil
+		end
+	end
+	for p in pairs(st.parts) do
+		p.LocalTransparencyModifier = k
+	end
+	for _, w in ipairs(st.weapons) do
+		w.part.LocalTransparencyModifier = k
+		if w.trail and on then
+			w.trail.Enabled = false
+		end
+		for _, d in ipairs(w.part:GetDescendants()) do
+			if d:IsA("ParticleEmitter") then
+				em(d)
+			end
+		end
+	end
+	for _, e in ipairs(st.eyes or {}) do
+		if e.part then
+			e.part.LocalTransparencyModifier = k
+		end
+	end
+	for _, e in ipairs(st.living or {}) do
+		for _, p in ipairs(e.parts) do
+			p.LocalTransparencyModifier = k
+		end
+	end
+	for _, e in ipairs(st.aura or {}) do
+		if typeof(e) == "Instance" and e:IsA("ParticleEmitter") then
+			em(e)
+		end
+	end
+	if st.light then
+		em(st.light)
+	end
+end
+
 local function updateEnemy(st, dt, camPos)
 	local m = st.model
 	local root = st.root
@@ -1350,6 +1685,41 @@ local function updateEnemy(st, dt, camPos)
 	end
 	st.t += dt
 	st.lastDt = dt
+	-- DASH GLOBAL DE TINTA: inimigos (estado Dash / golpes de esquiva) e jogadores (atributo local do dash)
+	do
+		local actNow = A(st, "Act")
+		local dashOn = state == "Dash"
+		if not dashOn and actNow and INK_DASH_ACTS[actNow] then
+			local mvd = Moves[actNow]
+			local el = (serverNow() - (tonumber(A(st, "ActT")) or 0)) * (tonumber(A(st, "ActS")) or 1)
+			dashOn = mvd ~= nil and el >= 0 and el < mvd.dur * 0.8
+		end
+		if st.pv then
+			local it = tonumber(m:GetAttribute("InkDashT"))
+			dashOn = it ~= nil and os.clock() - it < (tonumber(m:GetAttribute("InkDashDur")) or 0.24)
+		end
+		st.dashOn = dashOn
+		if dashOn and not st.inkRunning and st.smoothCF then
+			st.inkRunning = true
+			InkDash.run({
+				getCF = function()
+					return if st.root.Parent then st.smoothCF else nil
+				end,
+				H = st.H,
+				dur = 0.7,
+				isActive = function()
+					return st.dashOn == true
+				end,
+				tint = st.style.inkTint,
+				setHidden = function(on)
+					setInkHidden(st, on)
+					if not on then
+						st.inkRunning = false
+					end
+				end,
+			})
+		end
+	end
 	local d = (root.Position - camPos).Magnitude
 	-- raiz suavizada (o servidor publica a 20 Hz)
 	local H = st.H
@@ -1423,6 +1793,13 @@ local function updateEnemy(st, dt, camPos)
 			rootOff = {
 				rootOff[1] + cr[1] * actK, rootOff[2] + cr[2] * actK, rootOff[3] + cr[3] * actK, rootOff[4] + cr[4] * actK,
 			}
+			-- jogador: o arco de salto do golpe e visual (o servidor nao sobe o root do jogador)
+			if st.pv and mv.jump and act ~= "Death" and not (st.flyK and st.flyK > 0.3) then
+				local ja, jb, jh = mv.jump[1], mv.jump[2], mv.jump[3]
+				if tt > ja and tt < jb then
+					rootOff[2] += sin(math.pi * (tt - ja) / (jb - ja)) * jh * 0.65
+				end
+			end
 			-- rastro da arma
 			local trailOn = mv.trail and tt >= mv.trail[1] and tt <= mv.trail[2]
 			for _, w in ipairs(st.weapons) do
@@ -1438,7 +1815,7 @@ local function updateEnemy(st, dt, camPos)
 					if tt >= h[1] - 0.04 and not st.fxHits[i] then
 						st.fxHits[i] = true
 						if tt <= h[2] + 0.1 then
-							local ok, err = pcall(swingFX, st, act, i)
+							local ok, err = pcall(swingFX, st, act, i, h, actS)
 							if not ok then
 								warn("[SkinnedEnemies] fx", err)
 							end
@@ -1526,8 +1903,10 @@ local function updateEnemy(st, dt, camPos)
 	local scale = H
 	local vcf = st.smoothCF * CFrame.new(rootOff[1] * scale, rootOff[2] * scale, rootOff[3] * scale) * CFrame.Angles(0, rad(rootOff[4]), 0)
 	if fk > 0.01 then
-		local pitch = -0.28 * fk * clamp(st.vS or 0, 0.3, 1)
-		vcf = vcf * CFrame.new(0, H * 0.5, 0) * CFrame.Angles(pitch, 0, st.bank) * CFrame.new(0, -H * 0.5, 0)
+		-- o corpo inteiro deita no cruzeiro (pitch calculado em basePose); os golpes aereos endireitam o tronco
+		local pitch = rad(st.flyPitch or 0) * fk * (1 - 0.6 * actK)
+		st.pitchS = (st.pitchS or 0) + (pitch - (st.pitchS or 0)) * clamp(dt * 4, 0, 1)
+		vcf = vcf * CFrame.new(0, H * 0.5, 0) * CFrame.Angles(st.pitchS, 0, st.bank) * CFrame.new(0, -H * 0.5, 0)
 	end
 	st.visualCF = vcf
 	for p, off in pairs(st.parts) do
@@ -1537,6 +1916,7 @@ local function updateEnemy(st, dt, camPos)
 	for _, w in ipairs(st.weapons) do
 		w.part.CFrame = w.hand.TransformedWorldCFrame * w.rel
 	end
+	updateSwingTracks(st)
 	-- pulso da luz/halo
 	if st.light then
 		st.light.Brightness = 0.9 + 0.35 * sin(st.t * 2.3) + actK * 0.8

@@ -10,6 +10,87 @@ local SoundService = game:GetService("SoundService")
 
 local localPlayer = Players.LocalPlayer
 local VFXKit = require(ReplicatedStorage:WaitForChild("VFXKit"))
+local InkDash = require(ReplicatedStorage:WaitForChild("InkDash"))
+local Evolutions = require(ReplicatedStorage:WaitForChild("Evolutions"))
+local EVO_BY_SKIN = {}
+for _, ev in ipairs(Evolutions.LIST) do
+	EVO_BY_SKIN[ev.skin] = ev
+end
+
+-- finalizador proprio de cada evolucao (5o golpe do combo): nada do anel/rachadura do Tung Tung classico
+local function evoFinisherFX(pos, idx, col, look)
+	local ev = Evolutions.LIST[idx]
+	local fx = ev and ev.fx or { core = Color3.new(1, 1, 1), a = col, a2 = col, b = col }
+	local a, a2, b, core = fx.a, fx.a2 or fx.a, fx.b or fx.a, fx.core or Color3.new(1, 1, 1)
+	local L = if typeof(look) == "Vector3" and look.Magnitude > 0.01 then Vector3.new(look.X, 0, look.Z).Unit else Vector3.new(0, 0, -1)
+	local R = L:Cross(Vector3.new(0, 1, 0))
+	local up = Vector3.new(0, 1, 0)
+	local g = pos - Vector3.new(0, 2.2, 0)
+	VFXKit.impact(pos, a, 1.5, L)
+	if idx == 1 then
+		-- Sakura: tres arcos em leque e tempestade de petalas
+		for i = -1, 1 do
+			VFXKit.crescent(CFrame.fromMatrix(pos, R, up) * CFrame.Angles(0, math.rad(i * 35), math.rad(i * 18)), 9, if i == 0 then core else a, { sweep = 1, brightness = 3, duration = 0.36 })
+		end
+		VFXKit.emit("Petals", pos + up * 1.5, 34, a2)
+		VFXKit.shockRing(g + up * 0.3, 11, a2, 0.5)
+	elseif idx == 2 then
+		-- Coroa de petalas: seis estocadas radiais formando uma coroa
+		for i = 0, 5 do
+			local d = (L * math.cos(i * math.pi / 3) + R * math.sin(i * math.pi / 3))
+			VFXKit.streakLine(pos + d * 2, d, 12, if i % 2 == 0 then a else core, 0.22)
+		end
+		VFXKit.emit("Petals", pos + up, 22, a2)
+		VFXKit.shockRing(pos, 9, a, 0.4, CFrame.fromMatrix(Vector3.zero, R, L))
+	elseif idx == 3 then
+		-- Magma: chao rachado, erupcao de brasas
+		VFXKit.groundCrack(g + L * 2, 10, a, 2.2)
+		VFXKit.shockRing(g + up * 0.3, 14, a2, 0.55)
+		VFXKit.emit("Embers", g + up, 40, a)
+		VFXKit.emit("Smoke", g, 8, b)
+	elseif idx == 4 then
+		-- Garras de magma: X de rasgos em cima do alvo
+		for s = -1, 1, 2 do
+			for i = -1, 1 do
+				local d = (R * s + up).Unit
+				VFXKit.streakLine(pos + L * 3 + R * i * 0.6 - d * 4, d, 9, if i == 0 then core else a, 0.22)
+			end
+		end
+		VFXKit.emit("Embers", pos + L * 3, 26, a)
+	elseif idx == 5 then
+		-- Profano: machado desce, fumaca escura e rachadura vermelha
+		VFXKit.crescent(CFrame.fromMatrix(pos + L * 2, up, -R), 9, a, { sweep = 1, brightness = 3, duration = 0.4 })
+		VFXKit.groundCrack(g + L * 3, 9, b, 2)
+		VFXKit.emit("Smoke", g + L * 3, 12, b)
+		VFXKit.emit("Sparks", g + L * 3, 14, a, up)
+	elseif idx == 6 then
+		-- Abismo duplo: X de laminas e estilhacos
+		VFXKit.crescent(CFrame.fromMatrix(pos + L * 2, R, up) * CFrame.Angles(0, 0, math.rad(45)), 9, a, { sweep = 1, brightness = 3 })
+		VFXKit.crescent(CFrame.fromMatrix(pos + L * 2, R, up) * CFrame.Angles(0, 0, math.rad(-45)), 9, a2, { sweep = -1, brightness = 3 })
+		VFXKit.emit("Shards", pos + L * 3, 14, b)
+		VFXKit.shockRing(pos, 10, a, 0.45)
+	elseif idx == 7 then
+		-- Aurora: lanca de luz atravessando para a frente
+		VFXKit.streakLine(pos - L * 2, L, 26, core, 0.24)
+		VFXKit.streakLine(pos - L * 1, L, 20, a, 0.3)
+		VFXKit.emit("Sparks", pos + L * 8, 20, a, L)
+		VFXKit.shockRing(pos + L * 6, 7, a2, 0.4, CFrame.fromMatrix(Vector3.zero, R, L))
+	else
+		-- Juizo: pilar de luz e anel dourado
+		VFXKit.shockRing(g + up * 0.3, 15, a, 0.6)
+		VFXKit.groundCrack(g + L * 2, 9, a2, 2)
+		VFXKit.emit("Sparks", pos + up * 2, 24, core, up)
+		VFXKit.streakLine(g + L * 3, up, 30, core, 0.35)
+	end
+	local myRoot = localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart")
+	if myRoot and (myRoot.Position - pos).Magnitude < 50 then
+		VFXKit.shake(0.32, 8)
+		if (myRoot.Position - pos).Magnitude < 16 then
+			VFXKit.screenFlash(core:Lerp(a, 0.3), 0.22, 0.2)
+			VFXKit.hitStop(0.07)
+		end
+	end
+end
 local remotes = ReplicatedStorage:WaitForChild("RPGRemotes", 20)
 local CombatVFXEvent = remotes:WaitForChild("CombatVFXEvent")
 local clipMarker = ReplicatedStorage:WaitForChild("ClipMarker", 20)
@@ -88,6 +169,14 @@ if clipMarker then
 		if not root then
 			return
 		end
+		-- modelos com skin (evolucoes e inimigos rigados) tem VFX proprio sincronizado a arma (SkinnedEnemies);
+		-- o rig classico escondido nao deve mais disparar arcos/aneis por cima
+		if model:GetAttribute("Skin") then
+			if model == localPlayer.Character then
+				lastLocalSwingAt = os.clock()
+			end
+			return
+		end
 		local pal = paletteFor(model, rigKey)
 		local sc = rigScale(model, rigKey)
 		local isMine = (model == localPlayer.Character)
@@ -149,7 +238,8 @@ CombatVFXEvent.OnClientEvent:Connect(function(kind, pos, color, arg1, arg2)
 		local isCrit = arg2 == true
 		local myRoot = localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart")
 		local mine = myRoot and (myRoot.Position - pos).Magnitude < 26 and os.clock() - lastLocalSwingAt < 0.6
-		local col = if mine then PALETTE.PlayerTungTung.main else (if typeof(color) == "Color3" then color else Color3.new(1, 1, 1))
+		local myEvo = localPlayer.Character and EVO_BY_SKIN[localPlayer.Character:GetAttribute("Skin") or ""]
+		local col = if mine then (if myEvo then myEvo.fx.a else PALETTE.PlayerTungTung.main) else (if typeof(color) == "Color3" then color else Color3.new(1, 1, 1))
 		local dir = if myRoot then (pos - myRoot.Position) else nil
 		VFXKit.impact(pos, col, if isCrit then 1.45 else 1.0, dir)
 		if mine then
@@ -159,13 +249,49 @@ CombatVFXEvent.OnClientEvent:Connect(function(kind, pos, color, arg1, arg2)
 	elseif kind == "DamageNumber" then
 		VFXKit.damageNumber(pos, tonumber(arg1) or 0, if typeof(color) == "Color3" then color else nil, arg2 == true)
 	elseif kind == "PlayerDash" or kind == "PerfectDodge" then
-		local dir = if typeof(arg2) == "Vector3" then arg2 else Vector3.new(0, 0, -1)
-		VFXKit.streakLine(pos, dir, 10, Color3.fromRGB(255, 240, 220), 0.2)
-		VFXKit.emit("Smoke", pos - Vector3.new(0, 2.4, 0), 3, Color3.fromRGB(230, 220, 230))
-		local myRoot = localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart")
-		if myRoot and (myRoot.Position - pos).Magnitude < 6 then
-			VFXKit.speedLines(Color3.fromRGB(255, 240, 225), 0.25, if kind == "PerfectDodge" then 0.7 else 0.4)
+		-- dash global de tinta (todos os jogadores): o corpo some e um traco de pincel atravessa o caminho
+		local best, bd = nil, 10
+		for _, pl in ipairs(Players:GetPlayers()) do
+			local r = pl.Character and pl.Character:FindFirstChild("HumanoidRootPart")
+			if r and (r.Position - pos).Magnitude < bd then
+				best, bd = pl, (r.Position - pos).Magnitude
+			end
 		end
+		if best and best.Character then
+			local c = best.Character
+			local mine = best == localPlayer
+			-- o proprio jogador ja tocou o dash localmente (sem atraso de rede)
+			if not (mine and os.clock() - (tonumber(c:GetAttribute("InkLocalAt")) or -9) < 0.6) then
+				InkDash.forCharacter(c, 0.24)
+			end
+			if mine and kind == "PerfectDodge" then
+				VFXKit.speedLines(Color3.fromRGB(255, 240, 225), 0.25, 0.7)
+			end
+		end
+	elseif kind == "WeaponClash" then
+		-- choque de laminas: estrela branca, faiscas para os dois lados, anel curto e tremor perto
+		local dir = if typeof(arg2) == "Vector3" and arg2.Magnitude > 0.01 then arg2.Unit else Vector3.new(0, 0, -1)
+		local side = dir:Cross(Vector3.new(0, 1, 0))
+		local col = if typeof(color) == "Color3" then color else Color3.new(1, 1, 1)
+		VFXKit.impact(pos, Color3.new(1, 1, 1):Lerp(col, 0.25), 1.3, dir)
+		VFXKit.emit("Sparks", pos, 16, Color3.fromRGB(255, 240, 200), side)
+		VFXKit.emit("Sparks", pos, 16, col, -side)
+		VFXKit.streakLine(pos - side * 3, side, 6, Color3.new(1, 1, 1), 0.14)
+		VFXKit.streakLine(pos - Vector3.new(0, 2.5, 0), Vector3.new(0, 1, 0), 5, col, 0.14)
+		VFXKit.shockRing(pos, 4, Color3.new(1, 1, 1), 0.28, CFrame.fromMatrix(Vector3.zero, side, dir))
+		local myRoot = localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart")
+		if myRoot and (myRoot.Position - pos).Magnitude < 40 then
+			VFXKit.shake(0.28, 10)
+		end
+	elseif kind == "ClashKnock" then
+		-- o proprio jogador recua do choque (fisica do personagem e do cliente)
+		local root = localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart")
+		if root and typeof(arg2) == "Vector3" then
+			root.AssemblyLinearVelocity = Vector3.new(arg2.X, 0, arg2.Z) * 32 + Vector3.new(0, 10, 0)
+			VFXKit.hitStop(0.07)
+		end
+	elseif kind == "EvoFinisher" then
+		evoFinisherFX(pos, tonumber(arg1) or 1, if typeof(color) == "Color3" then color else Color3.new(1, 1, 1), arg2)
 	elseif kind == "EnemyDefeat" then
 		VFXKit.impact(pos, if typeof(color) == "Color3" then color else Color3.new(1, 1, 1), 1.6)
 		VFXKit.emit("Petals", pos, 22, Color3.fromRGB(255, 205, 228))
@@ -245,7 +371,16 @@ RunService.Heartbeat:Connect(function(dt)
 		local char = pl.Character
 		if char and char:FindFirstChild("TungTungShell") then
 			local rec = setupModel(char, "PlayerTungTung")
-			if rec then
+			if rec and char:GetAttribute("Skin") then
+				-- evolucao: sem aura/brilho/rastros do Tung Tung classico
+				VFXKit.setAuraIntensity(rec.aura, 0)
+				if rec.highlight then
+					rec.highlight.Enabled = false
+				end
+				for _, tr in ipairs(rec.trails) do
+					tr.Enabled = false
+				end
+			elseif rec then
 				local st = tostring(char:GetAttribute("ClientAnimState") or "")
 				local fighting = st ~= "" and st ~= "Recover"
 				VFXKit.setAuraIntensity(rec.aura, if fighting then 1.6 elseif st == "Recover" then 0.9 else 0.25)

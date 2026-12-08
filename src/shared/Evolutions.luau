@@ -28,9 +28,9 @@ E.XP_PER_ESSENCE = 1.0
 ---------------------------------------------------------------------------
 E.ENERGY = {
 	BaseMax = 100, -- forma base (sem evolucao)
-	DashCost = 7, -- ~14 dashes seguidos na forma base; evolucoes maiores tem barra maior
-	GroundRegen = 14, -- por segundo, no chao e sem voar
-	AirRegen = 0, -- no ar (pulando/caindo) nao recupera
+	DashCost = 0, -- pedido do criador: o dash nao consome energia (so o cooldown limita)
+	GroundRegen = 14, -- por segundo, sem voar
+	AirRegen = 14, -- tambem recupera pulando, no dash e caindo (so o voo consome e pausa a recarga)
 	RegenDelay = 0.6, -- segundos apos gastar antes de voltar a recuperar
 	HitRegen = 1.6, -- por golpe que acerta um inimigo
 	FlyMinToStart = 12, -- energia minima para decolar
@@ -43,7 +43,7 @@ E.ENERGY = {
 --   hands: "R" (arma na direita), "B" (duas armas), "C" (garras)
 --   moves: combo de 5 golpes (EnemyMoves), air/dash/plunge = variantes
 --   tempo: velocidade de reproducao dos golpes (1 = velocidade original do clipe)
---   fly: { maxAlt (studs acima do chao), maxTime (s continuos), drain (energia/s) }
+--   fly: { maxAlt (studs acima do chao), maxTime (s continuos), drain (energia/s), speed (x velocidade base de corrida) }
 ---------------------------------------------------------------------------
 E.LIST = {
 	{
@@ -61,10 +61,10 @@ E.LIST = {
 		tempo = 1.75,
 		gait = { weight = 0.85, bounce = 0.9, swing = 0.9 },
 		stance = { crouch = 8, lean = 4, guard = 0.8 },
-		moves = { "SakuraDraw", "Backhand", "Fencer", "Rising", "Spin" },
-		air = "JumpSlash",
-		dash = "DashStrike",
-		plunge = "DiveStrike",
+		moves = { "SakuraDraw", "T1_RisingPetal", "T1_TwinFlow", "T1_TurnCut", "T1_Finale" },
+		air = "T1_AirArc",
+		dash = "T1_DashDraw",
+		plunge = "T1_FallCut", -- corte diagonal descendente com rotacao do tronco (nada do mergulho classico)
 		fx = { core = Color3.fromRGB(255, 245, 250), a = Color3.fromRGB(255, 150, 200), a2 = Color3.fromRGB(255, 205, 230), b = Color3.fromRGB(200, 80, 140) },
 		aura = "sakuraBreeze",
 		desc = "Leve e controlado: cortes rapidos de bainha, como galho ao vento.",
@@ -84,10 +84,10 @@ E.LIST = {
 		tempo = 1.7,
 		gait = { weight = 0.9, bounce = 0.8, swing = 1.0 },
 		stance = { crouch = 9, lean = 5, guard = 0.9 },
-		moves = { "Cleave", "Backhand", "Rising", "PetalWaltz", "LeapSlam" },
-		air = "JumpSlash",
-		dash = "DashStrike",
-		plunge = "DiveStrike",
+		moves = { "T2_Lunge", "T2_Riposte", "T2_PetalCross", "T2_Pirouette", "T2_Crown" },
+		air = "T2_AirPirouette",
+		dash = "T2_Fleche",
+		plunge = "T2_PetalDive",
 		fx = { core = Color3.fromRGB(255, 240, 255), a = Color3.fromRGB(255, 90, 190), a2 = Color3.fromRGB(255, 180, 230), b = Color3.fromRGB(170, 40, 130) },
 		aura = "petalStorm",
 		desc = "Expressivo: giros amplos e uma chuva continua de petalas.",
@@ -107,10 +107,10 @@ E.LIST = {
 		tempo = 1.55,
 		gait = { weight = 1.2, bounce = 0.6, swing = 0.85 },
 		stance = { crouch = 12, lean = 7, guard = 1.0 },
-		moves = { "Cleave", "Overhead", "Bash", "Reap", "LeapSlam" },
-		air = "JumpSlash",
-		dash = "DashStrike",
-		plunge = "DiveStrike",
+		moves = { "T3_Heave", "T3_Uppercut", "T3_Quake", "T3_Wheel", "T3_Eruption" },
+		air = "T3_AirCrush",
+		dash = "T3_Charge",
+		plunge = "T3_MeteorDrop",
 		fx = { core = Color3.fromRGB(255, 240, 200), a = Color3.fromRGB(255, 120, 30), a2 = Color3.fromRGB(255, 200, 80), b = Color3.fromRGB(180, 30, 10) },
 		aura = "magmaDrip",
 		desc = "Pesado: golpes que racham o chao e espalham magma.",
@@ -130,11 +130,12 @@ E.LIST = {
 		tempo = 1.6,
 		gait = { weight = 1.1, bounce = 0.7, swing = 0.8, hover = 0.0 },
 		stance = { crouch = 14, lean = 10, guard = 1.0 },
-		moves = { "ClawR", "ClawL", "ClawRake", "Pounce", "ClawStorm" },
+		moves = { "ClawR", "ClawL", "T4_Rend", "T4_Frenzy", "ClawStorm" },
 		air = "Pounce",
 		dash = "ClawRake",
-		plunge = "DiveStrike",
-		fly = { maxAlt = m(20), maxTime = 10, drain = 155 / 10 },
+		plunge = "T4_TalonDive",
+		flyMoves = { "F4_Rake", "F4_Frenzy", "F4_Barrel", "F4_Dive" },
+		fly = { maxAlt = m(20), maxTime = 45, drain = 155 / 45, speed = 1.15, style = "ember" }, -- 45 s com a barra cheia
 		fx = { core = Color3.fromRGB(255, 250, 220), a = Color3.fromRGB(255, 90, 20), a2 = Color3.fromRGB(255, 180, 60), b = Color3.fromRGB(160, 20, 10) },
 		aura = "magmaWings",
 		desc = "Intenso: garras incandescentes, investidas e voo curto.",
@@ -154,10 +155,10 @@ E.LIST = {
 		tempo = 1.55,
 		gait = { weight = 1.05, bounce = 0.6, swing = 0.9 },
 		stance = { crouch = 12, lean = 9, guard = 0.9 },
-		moves = { "Reap", "Overhead", "TailWhip", "ReapBack", "LeapSlam" },
-		air = "JumpSlash",
-		dash = "DashStrike",
-		plunge = "DiveStrike",
+		moves = { "T5_Chop", "T5_Hook", "TailWhip", "T5_Cleaver", "T5_Executioner" },
+		air = "T5_AirChop",
+		dash = "T5_Charge",
+		plunge = "T5_Guillotine",
 		fx = { core = Color3.fromRGB(255, 200, 220), a = Color3.fromRGB(150, 20, 50), a2 = Color3.fromRGB(200, 60, 90), b = Color3.fromRGB(20, 0, 10) },
 		aura = "shadowFlow",
 		desc = "Sombrio: machado em arcos largos e a cauda como chicote.",
@@ -177,11 +178,12 @@ E.LIST = {
 		tempo = 1.6,
 		gait = { weight = 1.0, bounce = 0.6, swing = 0.9 },
 		stance = { crouch = 13, lean = 10, guard = 1.0 },
-		moves = { "DualCross", "Flurry", "SpinB", "DualCross", "DiveStrike" },
-		air = "Flurry",
-		dash = "DualCross",
-		plunge = "DiveStrike",
-		fly = { maxAlt = m(30), maxTime = 12, drain = 190 / 12 }, -- maxTime PROVISORIO
+		moves = { "DualCross", "T6_Scissor", "Flurry", "SpinB", "T6_Abyss" },
+		air = "T6_AirX",
+		dash = "T6_Phantom",
+		plunge = "T6_FallX",
+		flyMoves = { "F6_Cross", "F6_Scissor", "F6_Drill", "F6_Dive" },
+		fly = { maxAlt = m(30), maxTime = 60, drain = 190 / 60, speed = 1.30, style = "abyss" }, -- 60 s
 		fx = { core = Color3.fromRGB(255, 220, 220), a = Color3.fromRGB(220, 20, 40), a2 = Color3.fromRGB(140, 0, 60), b = Color3.fromRGB(10, 0, 5) },
 		aura = "abyssFlow",
 		desc = "Ameacador: laminas duplas, asas e o olho que tudo ve.",
@@ -202,11 +204,12 @@ E.LIST = {
 		tempo = 1.6,
 		gait = { weight = 0.8, bounce = 0.7, swing = 0.85, hover = 0.0 },
 		stance = { crouch = 8, lean = 5, guard = 0.85 },
-		moves = { "Thrust", "SpearSweep", "Fencer", "SpearVault", "Thrust" },
-		air = "SpearVault",
+		moves = { "Thrust", "SpearSweep", "T7_TripleThrust", "T7_Twirl", "SpearVault" },
+		air = "T7_AirSweep",
 		dash = "Fencer",
-		plunge = "DiveStrike",
-		fly = { maxAlt = m(35), maxTime = 14, drain = 210 / 14 }, -- maxTime PROVISORIO
+		plunge = "T7_Skewer",
+		flyMoves = { "F7_Sweep", "F7_Pierce", "F7_Wheel", "F7_Lance" },
+		fly = { maxAlt = m(35), maxTime = 90, drain = 210 / 90, speed = 1.45, style = "dawn" }, -- 90 s
 		fx = { core = Color3.fromRGB(255, 255, 240), a = Color3.fromRGB(255, 214, 110), a2 = Color3.fromRGB(255, 245, 200), b = Color3.fromRGB(200, 150, 40) },
 		aura = "celestial",
 		desc = "Elegante: estocadas longas de lanca e penas de luz.",
@@ -227,11 +230,12 @@ E.LIST = {
 		tempo = 1.55,
 		gait = { weight = 0.9, bounce = 0.5, swing = 0.8, hover = 0.0 },
 		stance = { crouch = 9, lean = 5, guard = 0.95 },
-		moves = { "Cleave", "Rising", "Spin", "JudgmentArc", "Overhead" },
-		air = "JumpSlash",
-		dash = "DashStrike",
-		plunge = "DiveStrike",
-		fly = { maxAlt = m(40), maxTime = 16, drain = 230 / 16 }, -- altitude e tempo A DEFINIR (provisorios)
+		moves = { "T8_Verdict", "T8_Sentence", "T8_Ascension", "JudgmentArc", "T8_Judgment" },
+		air = "T8_AirVerdict",
+		dash = "T8_Charge",
+		plunge = "T8_Descent",
+		flyMoves = { "F8_Verdict", "F8_Sentence", "F8_Halo", "F8_Descent" },
+		fly = { maxAlt = m(40), maxTime = 120, drain = 230 / 120, speed = 1.60, style = "judge" }, -- 120 s
 		fx = { core = Color3.fromRGB(255, 255, 255), a = Color3.fromRGB(255, 230, 140), a2 = Color3.fromRGB(150, 210, 255), b = Color3.fromRGB(200, 140, 40) },
 		aura = "radiant",
 		desc = "Majestoso: a lamina do julgamento e asas cheias de olhos.",

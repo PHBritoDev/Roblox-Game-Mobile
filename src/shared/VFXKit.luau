@@ -666,10 +666,12 @@ function VFXKit.setAuraIntensity(att, k)
 	end
 	if motes then
 		motes.Rate = (att:GetAttribute("BaseMote") or 4) * math.max(0.4, k)
+		motes.Enabled = k > 0
 	end
 	local pl = att:FindFirstChild("AuraLight")
 	if pl then
 		pl.Brightness = 0.4 + 1.2 * k
+		pl.Enabled = k > 0
 	end
 end
 

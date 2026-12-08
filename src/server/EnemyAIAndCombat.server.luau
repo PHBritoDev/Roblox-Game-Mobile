@@ -82,11 +82,32 @@ terrainRayParams.FilterType = Enum.RaycastFilterType.Include
 local obstacleRayParams = RaycastParams.new()
 obstacleRayParams.FilterType = Enum.RaycastFilterType.Include
 
+-- 08/12: pisos feitos de Parts onde inimigos pisam (ex.: altar da Cidadela do Inferno). Sem isso o chefe ficava
+-- posicionado pela altura do terreno e afundava ~9 studs dentro do altar. Marcar com a tag "EnemyFloor".
+local floorRayParams = RaycastParams.new()
+floorRayParams.FilterType = Enum.RaycastFilterType.Include
+local floorCount = 0
+local function refreshEnemyFloors()
+	local list = CollectionService:GetTagged("EnemyFloor")
+	floorCount = #list
+	floorRayParams.FilterDescendantsInstances = list
+end
+CollectionService:GetInstanceAddedSignal("EnemyFloor"):Connect(refreshEnemyFloors)
+CollectionService:GetInstanceRemovedSignal("EnemyFloor"):Connect(refreshEnemyFloors)
+refreshEnemyFloors()
+
 local function groundYAt(x, z)
 	terrainRayParams.FilterDescendantsInstances = { Workspace.Terrain }
 	local far = math.max(math.abs(x), math.abs(z)) > 800 -- fora da Floresta Sakura (regioes do mundo aberto)
 	local hit = Workspace:Raycast(Vector3.new(x, if far then 1200 else 120, z), Vector3.new(0, if far then -1400 else -220, 0), terrainRayParams)
-	return if hit then hit.Position.Y else 0
+	local gy = if hit then hit.Position.Y else 0
+	if floorCount > 0 then
+		local fh = Workspace:Raycast(Vector3.new(x, gy + 40, z), Vector3.new(0, -44, 0), floorRayParams)
+		if fh and fh.Position.Y > gy then
+			gy = fh.Position.Y
+		end
+	end
+	return gy
 end
 
 -- Verifica obstaculos (arvores, rochas, construcoes) a frente do NPC para desvio/salto inteligente (§15.7)
@@ -580,6 +601,13 @@ local function applyHitToEnemy(player, e, rawDmg, isCrit, heavyHit, pushDir)
 		CombatVFXEvent:FireAllClients("PerfectDodge", e.root.Position, e.style.fx.a, 0.8)
 		return 0
 	end
+	-- choque de armas: o golpe do jogador encontrou a lamina do inimigo no meio do golpe dele
+	if e.skin and e.sk then
+		local proot = player and player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+		if proot and SkinnedAI.tryClash(e, player, proot) then
+			return 0
+		end
+	end
 	local dmg = rawDmg
 	-- Interromper a cauda em preparacao: dano reduzido + atordoamento curto (contra-ataque legivel)
 	if e.state == "TailWindup" and e.spec.tails then
@@ -722,10 +750,7 @@ CombatAction.OnServerEvent:Connect(function(player, actionType, payload, variant
 		if now < cd.dash - 0.08 then
 			return
 		end
-		-- dash consome energia (barra unica de dash/voo); sem energia, nao ha esquiva
-		if not Progression.spendEnergy(player, Evolutions.ENERGY.DashCost) then
-			return
-		end
+		-- o dash nao consome energia (pedido do criador); so o cooldown limita
 		cd.dash = now + dashCD
 		local pcD = getPlayerCombat(player)
 		pcD.lastDashAt = now
@@ -797,11 +822,23 @@ CombatAction.OnServerEvent:Connect(function(player, actionType, payload, variant
 	-- V41: o dano acontece no QUADRO de impacto da animacao (sincronizado com os marcadores do clip)
 	local comboAtSwing = cd.combo
 	-- Variantes de golpe: mergulho aereo (Plunge) e corte em investida (DashSlash)
-	local variantKind = if (not isSpecial) and (variant == "Plunge" or variant == "DashSlash" or variant == "AirSlash") then variant else nil
+	local variantKind = if (not isSpecial) and (variant == "Plunge" or variant == "DashSlash" or variant == "AirSlash" or variant == "FlyAttack") then variant else nil
+-- mergulho aereo: recarga de 3 s (antes dava para repetir sem limite); em recarga vira golpe normal
+if variantKind == "Plunge" then
+	if now < (pc.plungeReadyAt or 0) then
+		variantKind = nil
+	else
+		pc.plungeReadyAt = now + 3
+	end
+end
+-- combate em voo: so para evolucoes aladas que estao voando de fato
+if variantKind == "FlyAttack" and not (evo and evo.flyMoves and player:GetAttribute("Flying") == true) then
+	variantKind = "AirSlash"
+end
 	local impactDelay = if isSpecial then (CombatConfig.PLAYER.SpecialImpactDelay or 0.16)
 		elseif variantKind == "Plunge" then 0.30
 		elseif variantKind == "DashSlash" then 0.11
-		elseif variantKind == "AirSlash" then 0.17 -- chega na investida aerea antes do corte
+		elseif variantKind == "AirSlash" or variantKind == "FlyAttack" then 0.17 -- chega na investida aerea antes do corte
 		else ((CombatConfig.PLAYER.ComboImpactDelay or {})[comboAtSwing] or 0.08)
 	impactDelay /= atkSpeed
 	-- Evolucoes: cada forma tem seus proprios golpes (EnemyMoves). O servidor publica o golpe no personagem
@@ -811,6 +848,7 @@ CombatAction.OnServerEvent:Connect(function(player, actionType, payload, variant
 			elseif variantKind == "Plunge" then evo.plunge
 			elseif variantKind == "DashSlash" then evo.dash
 			elseif variantKind == "AirSlash" then evo.air
+			elseif variantKind == "FlyAttack" then evo.flyMoves[((comboAtSwing - 1) % #evo.flyMoves) + 1]
 			else evo.moves[comboAtSwing]
 		local mv = mvName and EnemyMoves.Moves[mvName]
 		if mv then
@@ -858,6 +896,7 @@ CombatAction.OnServerEvent:Connect(function(player, actionType, payload, variant
 		elseif variantKind == "Plunge" then CombatConfig.PLAYER.AttackRange + 3
 		elseif variantKind == "DashSlash" then CombatConfig.PLAYER.AttackRange + 2
 		elseif variantKind == "AirSlash" then CombatConfig.PLAYER.AttackRange + 3
+		elseif variantKind == "FlyAttack" then CombatConfig.PLAYER.AttackRange + 4
 		else CombatConfig.PLAYER.AttackRange
 	local mult = if isSpecial then CombatConfig.PLAYER.SpecialDamageMultiplier
 		elseif variantKind == "Plunge" then 1.7
@@ -865,7 +904,7 @@ CombatAction.OnServerEvent:Connect(function(player, actionType, payload, variant
 		else (CombatConfig.PLAYER.ComboMultipliers[comboAtSwing] or 1.0)
 	local landed = false
 	local firstTarget = nil
-	for _, info in ipairs(enemiesInArc(root.Position, aimLook, range, if isSpecial or comboAtSwing == 4 or variantKind == "Plunge" then -2 elseif variantKind == "AirSlash" then -0.5 else -0.2)) do
+	for _, info in ipairs(enemiesInArc(root.Position, aimLook, range, if isSpecial or comboAtSwing == 4 or variantKind == "Plunge" then -2 elseif variantKind == "AirSlash" or variantKind == "FlyAttack" then -0.5 else -0.2)) do
 		local e = info.e
 		local isCrit = math.random() < CombatConfig.PLAYER.CritChance or (comboAtSwing == 5 and not isSpecial)
 		local dmg = math.floor(baseDmg * mult * (if isCrit then CombatConfig.PLAYER.CritMultiplier else 1) + 0.5)
@@ -893,7 +932,19 @@ CombatAction.OnServerEvent:Connect(function(player, actionType, payload, variant
 			pc.chain = 0
 		end
 		player:SetAttribute("ComboChain", pc.chain)
-		if pc.chain >= CombatConfig.PLAYER.ComboFinisherHits and comboAtSwing == 5 and now >= pc.finisherReadyAt and firstTarget and firstTarget.alive then
+		if evo and pc.chain >= CombatConfig.PLAYER.ComboFinisherHits and comboAtSwing == 5 and now >= pc.finisherReadyAt and firstTarget and firstTarget.alive then
+	-- evolucoes: o 5o golpe ja e o finalizador proprio da forma (sem a acrobacia/VFX do Tung Tung classico);
+	-- a cadeia de 3 acertos adiciona uma explosao com a assinatura da evolucao
+	pc.chain = 0
+	pc.finisherReadyAt = now + CombatConfig.PLAYER.ComboFinisherCooldown
+	player:SetAttribute("ComboChain", 0)
+	local fpos = firstTarget.root.Position
+	CombatVFXEvent:FireAllClients("EvoFinisher", fpos, evo.fx.a, evo.index, aimLook)
+	for _, info in ipairs(enemiesInArc(root.Position, aimLook, CombatConfig.PLAYER.ComboFinisherRange, -0.2)) do
+		local dmg = math.floor(baseDmg * CombatConfig.PLAYER.ComboFinisherMultiplier * 0.8 + 0.5)
+		applyHitToEnemy(player, info.e, dmg, true, true, if info.dist > 0.1 then info.flat else nil)
+	end
+elseif pc.chain >= CombatConfig.PLAYER.ComboFinisherHits and comboAtSwing == 5 and now >= pc.finisherReadyAt and firstTarget and firstTarget.alive then
 			pc.chain = 0
 			pc.finisherReadyAt = now + CombatConfig.PLAYER.ComboFinisherCooldown
 			player:SetAttribute("ComboChain", 0)
@@ -1612,6 +1663,12 @@ SkinnedAI.init({
 	refreshEnemyBar = refreshEnemyBar,
 	vfx = function(...)
 		CombatVFXEvent:FireAllClients(...)
+	end,
+	clashPlayer = function(player, dir)
+		local r = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+		if r then
+			CombatVFXEvent:FireClient(player, "ClashKnock", r.Position, Color3.new(1, 1, 1), 0, dir)
+		end
 	end,
 })
 

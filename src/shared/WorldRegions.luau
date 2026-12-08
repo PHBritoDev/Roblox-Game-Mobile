@@ -20,8 +20,9 @@ WorldRegions.LIST = {
 		recommendedLevel = 8,
 		-- Zonas de inimigos: quanto mais longe da chegada, mais forte
 		enemyZones = {
-			{ key = "LavaWeak_N2", name = "Planicie das Fendas Rubras", at = Vector3.new(-380, 0, 1380), count = 4, radius = 30 },
-			{ key = "LavaWeak_N2", name = "Campos de Cinza Quente", at = Vector3.new(380, 0, 1300), count = 4, radius = 30 },
+			-- 08/12: o mais fraco (Ticao) um pouco menos numeroso, agora com mais combos/IA; o segundo (Brutamontes) mais presente
+			{ key = "LavaWeak_N2", name = "Planicie das Fendas Rubras", at = Vector3.new(-380, 0, 1380), count = 3, radius = 30 },
+			{ key = "LavaWeak_N2", name = "Campos de Cinza Quente", at = Vector3.new(380, 0, 1300), count = 3, radius = 30 },
 			{ key = "LavaWeak_N2", name = "Clareira dos Tocos", at = Vector3.new(-30, 0, 1080), count = 3, radius = 26 },
 			-- mais inimigos de hierarquia baixa logo apos o spawn (grupos separados, sem misturar especies)
 			{ key = "LavaWeak_N2", name = "Trilha das Brasas", at = Vector3.new(-220, 0, 1560), count = 3, radius = 28 },
@@ -33,6 +34,10 @@ WorldRegions.LIST = {
 			{ key = "LavaStrong_N3", name = "Bosque Carbonizado", at = Vector3.new(-900, 0, 640), count = 3, radius = 34 },
 			{ key = "LavaStrong_N3", name = "Campo das Laminas de Obsidiana", at = Vector3.new(-40, 0, 420), count = 3, radius = 34 },
 			{ key = "LavaStrong_N3", name = "Mirante do Canion", at = Vector3.new(1080, 0, 700), count = 3, radius = 30 },
+			-- trechos de 60-100 m que ficavam vazios no caminho principal (chegada -> cratera)
+			{ key = "LavaStrong_N3", name = "Estrada da Cinza", at = Vector3.new(0, 0, 90), count = 2, radius = 30 },
+			{ key = "LavaStrong_N3", name = "Fenda do Vapor", at = Vector3.new(640, 0, 260), count = 2, radius = 30 },
+			{ key = "LavaStrong_N3", name = "Rampa das Escorias", at = Vector3.new(-620, 0, 300), count = 2, radius = 30 },
 			{ key = "LavaStrong_N3b", name = "Sentinelas do Sope Oeste", at = Vector3.new(-430, 0, -250), count = 3, radius = 32 },
 			{ key = "LavaStrong_N3b", name = "Sentinelas do Sope Leste", at = Vector3.new(440, 0, -280), count = 3, radius = 32 },
 		},
@@ -107,6 +112,10 @@ table.insert(WorldRegions.LIST, {
 		{ key = "InfernoStrong_N3b", name = "Passo do Lamento", at = Vector3.new(-320, 0, -40), count = 3, radius = 30 },
 		{ key = "InfernoStrong_N3b", name = "Passo da Vigilia", at = Vector3.new(360, 0, -90), count = 3, radius = 30 },
 		{ key = "InfernoStrong_N3b", name = "Guarda da Escadaria", at = Vector3.new(0, 0, -900), count = 4, radius = 30 },
+		-- 08/12: grupos nos trechos vazios entre a chegada e a cidadela
+		{ key = "InfernoWeak_N2", name = "Estrada dos Ossos", at = Vector3.new(0, 0, 1380), count = 2, radius = 26 },
+		{ key = "InfernoWeak_N2b", name = "Trilha Rubra", at = Vector3.new(0, 0, 440), count = 3, radius = 30 },
+		{ key = "InfernoStrong_N3b", name = "Rota do Arauto", at = Vector3.new(0, 0, -480), count = 2, radius = 30 },
 	},
 	domains = {
 		{ key = "InfernoMini_Skulls", name = "Arena dos Cranios Gemeos", at = Vector3.new(-950, 0, -500), kind = "mini" },

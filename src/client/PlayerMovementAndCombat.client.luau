@@ -29,6 +29,7 @@ local function playLocalEvoMove(kind, comboIdx)
 		return
 	end
 	local mvName = if kind == "Special" then ev.moves[5]
+		elseif kind == "FlyAttack" and ev.flyMoves then ev.flyMoves[(((comboIdx or 1) - 1) % #ev.flyMoves) + 1]
 		elseif kind == "Plunge" then ev.plunge
 		elseif kind == "DashSlash" then ev.dash
 		elseif kind == "AirSlash" then ev.air
@@ -59,7 +60,15 @@ local jumpCount = 0
 local lastDashAt = 0
 local lastAttackAt = 0
 -- ritmo de ataque do jogador (-30%): os clipes tocam mais devagar e o cooldown/impacto acompanham (CombatConfig)
-local ATK_SPEED = CombatConfig.PLAYER.AttackSpeed or 1
+-- Tung Tung classico 15% mais lento (o servidor aplica o mesmo fator em AttackSpeedMult)
+local function classicK()
+	return if (localPlayer:GetAttribute("Evo") or 0) == 0 then 0.85 else 1
+end
+local function ATK_SPEED()
+	return (CombatConfig.PLAYER.AttackSpeed or 1) * classicK()
+end
+local InkDash = require(ReplicatedStorage:WaitForChild("InkDash"))
+local plungeReadyAt = 0 -- mergulho aereo: recarga de 3 s
 local lastSpecialAt = 0
 local swingAnimTimer = 0
 local swingAnimDuration = 0.28
@@ -178,6 +187,10 @@ local function toggleLockOn()
 end
 
 local function setWeaponTrailEnabled(char, enabled)
+	if char and char:GetAttribute("Skin") then
+		-- evolucao ativa: o rastro e da arma da propria forma (SkinnedEnemies); o do classico fica desligado
+		enabled = false
+	end
 	local shell = char and char:FindFirstChild("TungTungShell")
 	local w = shell and shell:FindFirstChild("TungTungWeapon3D")
 	local tr = w and w:FindFirstChild("WeaponMotionTrail")
@@ -276,12 +289,7 @@ local function triggerDash()
 	if not root or not hum or hum.Health <= 0 or now < grabHoldUntil then
 		return
 	end
-	-- barra de energia (dash e voo): sem energia nao ha esquiva (o servidor valida de novo)
-	local energy = localPlayer:GetAttribute("Energy")
-	if energy ~= nil and energy < Evolutions.ENERGY.DashCost then
-		VFXKit.speedLines(Color3.fromRGB(120, 160, 255), 0.12, 0.2)
-		return
-	end
+	-- o dash nao consome energia: so o cooldown limita
 	lastDashAt = now
 	dashActiveUntil = now + CombatConfig.PLAYER.DashDuration
 
@@ -289,6 +297,9 @@ local function triggerDash()
 	local dashDir = if moveDir.Magnitude > 0.1 then moveDir.Unit else getCombatAimDir(root)
 	root.CFrame = CFrame.lookAt(root.Position, root.Position + dashDir)
 	applyDirectionalImpulse(root, dashDir, CombatConfig.PLAYER.DashSpeed, CombatConfig.PLAYER.DashDuration)
+	-- dash de tinta local (sem esperar a rede); o servidor replica para os outros jogadores
+	char:SetAttribute("InkLocalAt", os.clock())
+	InkDash.forCharacter(char, CombatConfig.PLAYER.DashDuration + 0.04)
 	CombatAction:FireServer("Dash", dashDir)
 end
 
@@ -297,8 +308,8 @@ local function triggerAttack()
 	-- Cancelamento: o proximo golpe so entra depois do quadro de impacto do atual (com buffer de entrada)
 	local clipNow = CombatClips.find("PlayerTungTung", "Strike", animStepOverride or math.max(1, swingComboIdx))
 	local elapsed = swingAnimDuration - swingAnimTimer
-	local cancelAt = if swingAnimTimer > 0 and not swingIsSpecial and clipNow then clipNow.duration / ATK_SPEED * 0.55 else 0
-	if now - lastAttackAt < CombatConfig.PLAYER.ComboCooldown or (swingAnimTimer > 0 and elapsed < cancelAt) or (swingIsSpecial and swingAnimTimer > 0) then
+	local cancelAt = if swingAnimTimer > 0 and not swingIsSpecial and clipNow then clipNow.duration / ATK_SPEED() * 0.55 else 0
+	if now - lastAttackAt < CombatConfig.PLAYER.ComboCooldown / classicK() or (swingAnimTimer > 0 and elapsed < cancelAt) or (swingIsSpecial and swingAnimTimer > 0) then
 		queuedAttackAt = now
 		return
 	end
@@ -325,12 +336,51 @@ local function triggerAttack()
 			airTarget = nr
 		end
 	end
-	if airTarget then
+	local evNow = Evolutions.LIST[localPlayer:GetAttribute("Evo") or 0]
+	local flyingNow = localPlayer:GetAttribute("Flying") == true and evNow ~= nil and evNow.flyMoves ~= nil
+	if flyingNow then
+		variant = "FlyAttack"
+	elseif airTarget then
 		variant = "AirSlash"
-	elseif airborne and (root.Position.Y - (lastGroundY or root.Position.Y)) > 2.5 then
+	elseif airborne and (root.Position.Y - (lastGroundY or root.Position.Y)) > 2.5 and now >= plungeReadyAt then
 		variant = "Plunge"
+		plungeReadyAt = now + 3
 	elseif now < dashActiveUntil + 0.12 then
 		variant = "DashSlash"
+	end
+	if variant == "FlyAttack" then
+		-- combate em voo: combo aereo proprio da forma; continua voando (sem mergulho, sem pousar)
+		animStepOverride = nil
+		if now - lastAttackAt > CombatConfig.PLAYER.ComboHitWindow then
+			swingComboIdx = 1
+		else
+			swingComboIdx = (swingComboIdx % COMBO_LEN) + 1
+		end
+		lastAttackAt = now
+		swingIsSpecial = false
+		swingAnimDuration = 0.45
+		swingAnimTimer = swingAnimDuration
+		swingRecoverTimer = 0.1
+		local aimDir = getCombatAimDir(root)
+		local tgt = findBestTarget(40)
+		local tr = tgt and tgt:FindFirstChild("HumanoidRootPart")
+		if tr then
+			local d = tr.Position - root.Position
+			local fl = Vector3.new(d.X, 0, d.Z)
+			if fl.Magnitude > 0.1 then
+				aimDir = fl.Unit
+			end
+			-- investida 3D curta ate o alvo (o voo segue ativo; o EvoFlight soma este impulso)
+			local gap = math.max(0, d.Magnitude - (tr.Size.X * 0.5 + 5))
+			if gap > 1 then
+				localPlayer:SetAttribute("FlyLungeT", os.clock())
+				localPlayer:SetAttribute("FlyLungeV", d.Unit * math.min(90, gap / 0.2))
+			end
+		end
+		root.CFrame = CFrame.lookAt(root.Position, root.Position + aimDir)
+		playLocalEvoMove("FlyAttack", swingComboIdx)
+		CombatAction:FireServer("Attack", aimDir, "FlyAttack")
+		return
 	end
 	if variant == "AirSlash" then
 		-- combo aereo: segue a sequencia normal de golpes, mira direto no alvo e avanca em 3D
@@ -353,7 +403,7 @@ local function triggerAttack()
 	lastAttackAt = now
 	swingIsSpecial = false
 	local clip = CombatClips.find("PlayerTungTung", "Strike", animStepOverride or swingComboIdx)
-	swingAnimDuration = if clip then clip.duration / ATK_SPEED else 0.4 / ATK_SPEED
+	swingAnimDuration = if clip then clip.duration / ATK_SPEED() else 0.4 / ATK_SPEED()
 	swingAnimTimer = swingAnimDuration
 	swingRecoverTimer = 0.16
 
@@ -433,7 +483,7 @@ local function triggerSpecial()
 	animStepOverride = nil
 	swingComboIdx = 5
 	local spClip = CombatClips.find("PlayerTungTung", "Special", 5)
-	swingAnimDuration = if spClip then spClip.duration / ATK_SPEED else 0.6 / ATK_SPEED
+	swingAnimDuration = if spClip then spClip.duration / ATK_SPEED() else 0.6 / ATK_SPEED()
 	swingAnimTimer = swingAnimDuration
 	swingRecoverTimer = 0.22
 
@@ -964,7 +1014,7 @@ RunService.RenderStepped:Connect(function(dt)
 		-- Executa o golpe guardado no buffer assim que a janela de cancelamento abrir
 		if queuedAttackAt > 0 and now - queuedAttackAt < 0.45 and not swingIsSpecial then
 			local clipNow = CombatClips.find("PlayerTungTung", "Strike", animStepOverride or swingComboIdx)
-			if clipNow and (swingAnimDuration - swingAnimTimer) >= clipNow.duration / ATK_SPEED * 0.55 and now - lastAttackAt >= CombatConfig.PLAYER.ComboCooldown then
+			if clipNow and (swingAnimDuration - swingAnimTimer) >= clipNow.duration / ATK_SPEED() * 0.55 and now - lastAttackAt >= CombatConfig.PLAYER.ComboCooldown / classicK() then
 				task.defer(triggerAttack)
 			end
 		end

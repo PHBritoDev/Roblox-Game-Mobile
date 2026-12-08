@@ -41,6 +41,42 @@ local function regionOrderAt(pos)
 end
 P.regionOrderAt = regionOrderAt
 
+-- Segunda camada de protecao da progressao: o portao de cada regiao precisa estar aberto para que ela
+-- conte como liberada. Contornar a barreira (voando, pulando de montanha, escalando a borda) nao libera nada.
+local CollectionService = game:GetService("CollectionService")
+local GATE_OF_ORDER = { [2] = "Vulcao", [3] = "Inferno", [4] = "Paraiso" }
+local function gateOpen(order)
+	local id = GATE_OF_ORDER[order]
+	if not id then
+		return true
+	end
+	local found = false
+	for _, g in ipairs(CollectionService:GetTagged("ColossalGate")) do
+		if g:GetAttribute("GateId") == id then
+			found = true
+			if g:GetAttribute("State") ~= "Closed" then
+				return true
+			end
+		end
+	end
+	-- regiao ainda sendo gerada (portao nao existe): nao ha como entrar a pe; a regra de ordem continua valendo
+	return not found
+end
+P.gateOpen = gateOpen
+-- ordem da regiao so quando a posicao esta DENTRO da caixa da regiao (sem o "mais proximo ate 600 studs")
+local function strictOrderAt(pos)
+	if WorldRegions.inSakura(pos) then
+		return 1
+	end
+	for _, r in ipairs(WorldRegions.LIST) do
+		local dd = pos - r.origin
+		if math.abs(dd.X) <= r.half and math.abs(dd.Z) <= r.half then
+			return r.order or 1
+		end
+	end
+	return 1
+end
+
 function P.evoOf(player)
 	local d = data[player]
 	local i = d and d.evo or 0
@@ -76,7 +112,9 @@ end
 -- multiplicador de cadencia de ataque (1 = normal; 1.05 = 5% mais rapido)
 function P.attackSpeedMult(player)
 	local ec = P.echoOf(player)
-	return 1 + (ec and ec.bonus.attackSpeed or 0)
+	-- Tung Tung classico (sem evolucao): golpes 15% mais lentos (pedido do criador), mesmo estilo
+	local base = if P.evoOf(player) then 1 else 0.85
+	return base * (1 + (ec and ec.bonus.attackSpeed or 0))
 end
 
 function P.energyMax(player)
@@ -444,7 +482,7 @@ local function groundBelow(char, pos, maxD)
 	end
 	rayParams.FilterDescendantsInstances = ignore
 	local hit = Workspace:Raycast(pos, Vector3.new(0, -maxD, 0), rayParams)
-	return if hit then pos.Y - hit.Position.Y else maxD
+	return if hit then pos.Y - hit.Position.Y else maxD, hit ~= nil
 end
 P.groundBelow = groundBelow
 
@@ -524,13 +562,26 @@ function P.tick()
 		local grounded = hum.FloorMaterial ~= Enum.Material.Air
 		local order = regionOrderAt(pos)
 		-- desbloqueio de regiao: so conta pisando no chao (nunca voando por cima de montanhas/portoes)
-		if grounded and not l.flying and order == d.region + 1 then
+		if grounded and not l.flying and order == d.region + 1 and gateOpen(order) then
 			d.region = order
 			d.dirty = true
 			player:SetAttribute("RegionUnlocked", d.region)
 		end
+		-- pisou numa regiao nao liberada (barreira contornada, portao fechado ou regiao pulada): volta ao ultimo ponto valido
+		if grounded and not admin and not l.flying and strictOrderAt(pos) > d.region and l.lastValid then
+			char:PivotTo(CFrame.new(l.lastValid + Vector3.new(0, 4, 0)) * root.CFrame.Rotation)
+			player:SetAttribute("FlyStopReason", "limite")
+			task.delay(0.1, function()
+				if player.Parent and player:GetAttribute("Flying") ~= true then
+					player:SetAttribute("FlyStopReason", "")
+				end
+			end)
+		end
 		if grounded and not l.flying and order <= d.region then
 			l.lastValid = pos
+		end
+		if grounded then
+			l.refGroundY = pos.Y - (hum.HipHeight + root.Size.Y * 0.5)
 		end
 		if l.flying then
 			if not ev or not ev.fly then
@@ -539,7 +590,16 @@ function P.tick()
 				l.flyT += STEP
 				l.energy -= ev.fly.drain * STEP
 				l.lastSpend = now
-				local alt = groundBelow(char, pos, ev.fly.maxAlt + 80)
+				-- altitude medida do ultimo chao visto: sobre o vazio (bordas das Ilhas do Ceu) o raio nao acha
+				-- nada e antes isso contava como "80 studs acima do teto", puxando o jogador para baixo das nuvens
+				local alt, found = groundBelow(char, pos, ev.fly.maxAlt + 80)
+				if found then
+					l.refGroundY = pos.Y - alt
+				elseif l.refGroundY then
+					alt = pos.Y - l.refGroundY
+				else
+					alt = 0
+				end
 				if alt > ev.fly.maxAlt + 4 then
 					l.altT += STEP
 				else
@@ -571,9 +631,9 @@ function P.tick()
 			end
 		else
 			l.altT = 0
-			-- recarga no chao
-			if grounded and now - l.lastSpend >= EN.RegenDelay then
-				local regen = EN.GroundRegen * (1 + (ec and ec.bonus.energyRegen or 0))
+			-- recarga: no chao e tambem no ar (pulo, dash, queda); so o voo pausa a recarga
+			if now - l.lastSpend >= EN.RegenDelay then
+				local regen = (if grounded then EN.GroundRegen else EN.AirRegen) * (1 + (ec and ec.bonus.energyRegen or 0))
 				l.energy = math.min(mx, l.energy + regen * STEP)
 			end
 		end

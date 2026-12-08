@@ -179,6 +179,78 @@ local function playerRhythm(pc, now)
 	return a, d
 end
 
+-- =====================================================================================
+-- CHOQUE DE ARMAS: so quando os dois golpes estao ativos ao mesmo tempo e os dois se encaram dentro do alcance.
+-- Sem choque falso: exige janela de acerto do inimigo ativa, golpe do jogador recem-disparado e frente-a-frente.
+-- =====================================================================================
+local CLASH_CD = 0.8
+local function clashPossible(e, proot)
+	local sk = e.sk
+	local mv = sk.move
+	local now = os.clock()
+	if not mv or not mv.hits or now < (sk.clashReadyAt or 0) then
+		return false
+	end
+	local active = false
+	for _, h in ipairs(mv.hits) do
+		if sk.t >= h[1] - 0.06 and sk.t <= h[2] + 0.04 then
+			active = true
+			break
+		end
+	end
+	if not active then
+		return false
+	end
+	local to = flat(proot.Position - e.root.Position)
+	local d = to.Magnitude
+	if d < 0.1 or d > e.style.ai.reach * (mv.reach or 1) * 1.15 + 2 then
+		return false
+	end
+	if math.abs(proot.Position.Y - e.root.Position.Y) > e.H * 0.8 + 4 then
+		return false
+	end
+	local look = flat(e.root.CFrame.LookVector)
+	local plook = flat(proot.CFrame.LookVector)
+	if look.Magnitude < 1e-3 or plook.Magnitude < 1e-3 then
+		return false
+	end
+	return look.Unit:Dot(to.Unit) > 0.5 and plook.Unit:Dot(-to.Unit) > 0.45
+end
+
+local function doClash(e, player, proot)
+	local sk = e.sk
+	local now = os.clock()
+	sk.clashReadyAt = now + CLASH_CD
+	sk.clashAt = now
+	local to = flat(proot.Position - e.root.Position)
+	to = if to.Magnitude > 0.05 then to.Unit else flat(e.root.CFrame.LookVector).Unit
+	sk.move = nil
+	table.clear(sk.chain)
+	sk.attackReadyAt = now + 0.65
+	play(e, "Stagger", 1.3)
+	slide(e, -to, math.min(5, 1.5 + e.H * 0.18))
+	local mid = (e.root.Position + proot.Position) * 0.5 + Vector3.new(0, 1.2, 0)
+	api.vfx("WeaponClash", mid, e.style.fx.a, 1, to)
+	if api.clashPlayer then
+		api.clashPlayer(player, to)
+	end
+end
+
+-- chamado quando o golpe do JOGADOR chega ao quadro de impacto num inimigo rigado
+function AI.tryClash(e, player, proot)
+	if not e.sk or not proot then
+		return false
+	end
+	if e.sk.clashAt and os.clock() - e.sk.clashAt < 0.35 then
+		return true -- o mesmo choque anula tambem o golpe do jogador
+	end
+	if clashPossible(e, proot) then
+		doClash(e, player, proot)
+		return true
+	end
+	return false
+end
+
 local function strikeCheck(e, mv, t0, t1)
 	if not mv.hits then
 		return
@@ -197,6 +269,13 @@ local function strikeCheck(e, mv, t0, t1)
 					if not ok and to.Magnitude <= range then
 						local ang = math.acos(math.clamp(to.Unit:Dot(look), -1, 1))
 						ok = ang <= half
+					end
+					-- golpe do jogador disparado agora e frente-a-frente: as laminas se chocam (ninguem leva dano)
+					local pcc = ok and api.getPlayerCombat(pr.player)
+					if pcc and os.clock() - (pcc.lastAttackAt or 0) < 0.28 and clashPossible(e, pr.root) then
+						e.sk.hitDone[key] = true
+						doClash(e, pr.player, pr.root)
+						return
 					end
 					if ok then
 						e.sk.hitDone[key] = true
@@ -278,6 +357,9 @@ local function runMove(e, dt, targetRoot)
 		end
 	end
 	strikeCheck(e, mv, t0, t1)
+	if sk.move ~= mv then
+		return true -- choque de armas trocou o golpe por recuo
+	end
 	-- cancelamento fluido: com corrente pendente, o proximo golpe entra logo apos o impacto deste
 	if mv.hits and #sk.chain > 0 and t1 >= lastHitEnd(mv) + (e.style.ai.cancel or 0.1) then
 		stopMove(e)
@@ -355,6 +437,10 @@ local function flightThink(e, now, dist, dir, reach, targetAir)
 	if not canFly(e) then
 		return false
 	end
+	-- combo aereo em andamento: a corrente continua no ramo normal (nao mergulha no meio dele)
+	if sk.flying and #sk.chain > 0 then
+		return false
+	end
 	if not sk.flying then
 		if now >= sk.flyReadyAt and (dist > reach * 1.9 or (targetAir and dist < reach * 2.5)) and math.random() < 0.8 then
 			sk.flying = true
@@ -368,8 +454,21 @@ local function flightThink(e, now, dist, dir, reach, targetAir)
 		end
 		return false
 	end
-	-- em voo: mergulha quando perto, ou pousa se o tempo acabar
+	-- em voo: combo aereo proprio quando perto; senao mergulha, ou pousa se o tempo acabar
 	if (dist <= reach * 1.7 and now >= (sk.flyRetreatUntil or 0)) or now >= sk.flyUntil then
+		local ac = e.style.airCombos
+		if ac and #ac > 0 and dist <= reach * 1.45 and now < sk.flyUntil and now >= sk.attackReadyAt - 0.2 and math.random() < 0.72 then
+			local i = math.random(1, #ac)
+			if i == sk.lastAirChain and #ac > 1 then
+				i = (i % #ac) + 1
+			end
+			sk.lastAirChain = i
+			sk.chain = table.clone(ac[i])
+			faceTo(e, e.pos + dir)
+			play(e, table.remove(sk.chain, 1), 1)
+			sk.flyUntil = math.max(sk.flyUntil, now + 2.5)
+			return true
+		end
 		if now >= sk.attackReadyAt - 0.3 then
 			faceTo(e, e.pos + dir)
 			play(e, "DiveStrike", 1)
@@ -495,7 +594,7 @@ function AI.step(e, dt, now)
 					if dist <= reach * 1.35 then
 						play(e, table.remove(sk.chain, 1), 1)
 						claimAttack(target, e, now, 1.2)
-					elseif dist <= reach * 2.6 and (tier >= 4 or math.random() < ai.dashIn + 0.2) then
+					elseif dist <= reach * 2.6 and not sk.flying and (tier >= 4 or math.random() < ai.dashIn + 0.2) then
 						sk.dashDir = dir
 						play(e, "DashF", 1)
 					else
@@ -503,6 +602,12 @@ function AI.step(e, dt, now)
 						sk.attackReadyAt = now + 0.4
 					end
 					sk.nextThink = now + (ai.comboGap or 0.1) * (if sk.fury then 0.5 else 1)
+				-- 2a) anti-voo (Garra do Abismo, Colosso): salto alto que rasga no ar e esmaga o chao ao descer
+				elseif targetAir and style.antiAir and not sk.flying and dist < reach * 2.4 and now >= (sk.antiAirAt or 0) and r < 0.7 then
+					sk.antiAirAt = now + (if tier >= 4 then 3.2 else 5)
+					faceTo(e, tpos)
+					play(e, style.antiAir, 1)
+					claimAttack(target, e, now, 1.6)
 				-- 2) jogador no ar e perto: salta e corta no alto (ele pode contra-atacar ou esquivar com dash)
 				elseif targetAir and dist < reach * 2.2 and now >= sk.airReadyAt and r < (if tier >= 4 then 0.75 else 0.35) then
 					sk.airReadyAt = now + (if tier >= 4 then 2.2 else 4)
@@ -580,6 +685,11 @@ function AI.step(e, dt, now)
 			end
 			if not sk.move then
 				if sk.flying then
+					-- jogador voando: o alado acompanha a altura dele (combate aereo de verdade)
+					if targetAir then
+						local tAlt = tpos.Y - api.groundYAt(tpos.X, tpos.Z)
+						sk.flyTarget = math.clamp(tAlt - e.H * 0.35, e.H * 0.4, e.H * 2.4)
+					end
 					-- voo: persegue ou recua pelo ar mantendo altura, inclinando nas curvas (cliente)
 					local want = if now < (sk.flyRetreatUntil or 0) then (-dir + Vector3.new(-dir.Z, 0, dir.X) * e.strafeSign * 0.5).Unit
 						elseif dist > reach * 1.4 then dir
