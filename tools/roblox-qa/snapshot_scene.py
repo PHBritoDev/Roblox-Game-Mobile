@@ -98,11 +98,12 @@ def disable_headless_mood_cycle(source):
     the initial light mood and validates the actual generated world.
     """
     pattern = re.compile(
-        r"(local hold=\d+\n\s*local transition=\d+\n(?:\s*task\.wait\(hold\)\n)?\s*)while world\.Parent do"
+        r"(local hold=\d+\n\s*local transition=\d+\n)(\s*task\.wait\(hold\)\n)?(\s*)while world\.Parent do"
     )
     if len(pattern.findall(source)) != 1:
         raise ValueError("Expected exactly one perpetual lighting cycle")
-    return pattern.sub(lambda m: m.group(1) + "while false do", source, count=1)
+    # Also drop the initial hold wait so no thread lingers past the 5 min task limit.
+    return pattern.sub(lambda m: m.group(1) + m.group(3) + "while false do", source, count=1)
 
 
 def source_with_integration_failure(source):
