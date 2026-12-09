@@ -51,7 +51,12 @@ def material(rgb, roughness=0.83):
     mat = bpy.data.materials.new(name="Mat_%s" % (len(materials)))
     mat.diffuse_color = (*key, 1.0)
     mat.use_nodes = True
-    shader = mat.node_tree.nodes.get("Principled BSDF")
+    nodes = mat.node_tree.nodes
+    shader = nodes.get("Principled BSDF") or next((n for n in nodes if n.type == "BSDF_PRINCIPLED"), None)
+    if shader is None:  # newer Blender builds start materials without a default BSDF
+        shader = nodes.new("ShaderNodeBsdfPrincipled")
+        output = next((n for n in nodes if n.type == "OUTPUT_MATERIAL"), None) or nodes.new("ShaderNodeOutputMaterial")
+        mat.node_tree.links.new(shader.outputs[0], output.inputs[0])
     shader.inputs["Base Color"].default_value = (*key, 1)
     shader.inputs["Roughness"].default_value = roughness
     materials[key] = mat
@@ -85,10 +90,36 @@ def cone_object(name, pos, radius1, radius2, depth):
     return mesh_object(name,vertices,faces,pos)
 
 
+# V37+: Sakura trees and 3D props are drawn client-side over invisible, solid
+# server proxies. Show those proxies as coarse stand-ins (NOT the real art).
+PROXY_STANDINS = {"Trunk": (0.36, 0.24, 0.18), "Prop3D": (0.55, 0.53, 0.5)}
+CANOPY_STANDIN = (0.96, 0.66, 0.78)
+
+
+def canopy_standin(name, part):
+    sx, sy, sz = part["s"]
+    radius = max(4.0, max(sx, sz) * 2.2)
+    top = (part["p"][0], part["p"][1] + sy * 0.5 + radius * 0.55, part["p"][2])
+    mesh = bpy.data.meshes.new(name + " copa")
+    bm = bmesh.new()
+    bmesh.ops.create_uvsphere(bm, u_segments=12, v_segments=8, radius=1)
+    bm.to_mesh(mesh); bm.free()
+    obj = bpy.data.objects.new(name + " copa", mesh)
+    bpy.context.collection.objects.link(obj)
+    obj.location = rbpos(top)
+    obj.scale = (radius, radius, radius * 0.7)
+    obj.data.materials.append(material(CANOPY_STANDIN))
+
+
 for part in scene_data["parts"]:
     name=part["n"]
     if part.get("t",0)>0.7:
-        continue
+        role = part.get("collisionRole")
+        if role not in PROXY_STANDINS:
+            continue
+        if role == "Trunk":
+            canopy_standin(name, part)
+        part = dict(part, c=list(PROXY_STANDINS[role]))
     pos=rbpos(part["p"])
     size=rbscale(part["s"])
     color=part["c"]
@@ -187,8 +218,13 @@ sun.rotation_euler=(math.radians(55),math.radians(-22),math.radians(-30))
 world=bpy.data.worlds.new("Warm nostalgic sky")
 scn.world=world
 world.use_nodes=True
-world.node_tree.nodes["Background"].inputs["Color"].default_value=(0.43,0.50,0.72,1)
-world.node_tree.nodes["Background"].inputs["Strength"].default_value=0.7
+background=next((n for n in world.node_tree.nodes if n.type=="BACKGROUND"),None)
+if background is None:  # newer Blender builds start worlds without nodes
+    background=world.node_tree.nodes.new("ShaderNodeBackground")
+    world_output=next((n for n in world.node_tree.nodes if n.type=="OUTPUT_WORLD"),None) or world.node_tree.nodes.new("ShaderNodeOutputWorld")
+    world.node_tree.links.new(background.outputs[0],world_output.inputs[0])
+background.inputs["Color"].default_value=(0.43,0.50,0.72,1)
+background.inputs["Strength"].default_value=0.7
 
 def point_camera(location,look_at):
     bpy.ops.object.camera_add(location=location)
