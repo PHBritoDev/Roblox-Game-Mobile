@@ -297,8 +297,11 @@ local function generateWorld()
  local function placeProp3D(name, propType, x, z, scale, yaw, parent, solidRadius, solidHeight, castShadow)
   local gy, gNormal = terrainGroundAt(x, z)
   if gy < -4 or gNormal.Y < 0.64 then return nil end
-  local proxy = part(name, Vector3.new(solidRadius or 1, solidHeight or 1, solidRadius or 1),
-   CFrame.new(x, gy + (solidHeight or 1) * 0.5, z) * CFrame.Angles(0, yaw or 0, 0),
+  -- proxies so visuais (raio/altura 0) ganham tamanho minimo real; a Roblox nao aceita tamanho 0
+  local proxyR = math.max(solidRadius or 1, 0.2)
+  local proxyH = math.max(solidHeight or 1, 0.2)
+  local proxy = part(name, Vector3.new(proxyR, proxyH, proxyR),
+   CFrame.new(x, gy + proxyH * 0.5, z) * CFrame.Angles(0, yaw or 0, 0),
    P.moss, Enum.Material.SmoothPlastic, parent)
   proxy.Transparency = 1
   if solidRadius and solidHeight and solidRadius > 0.2 then
