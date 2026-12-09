@@ -291,6 +291,37 @@ CombatVFXEvent.OnClientEvent:Connect(function(kind, pos, color, arg1, arg2)
 			VFXKit.hitStop(0.07)
 		end
 	elseif kind == "EvoFinisher" then
+		-- 09/12: o servidor nao enxerga a arma; aqui o impacto e puxado para a ponta real da lamina do jogador
+		-- que finalizou (a ponta mais distante do corpo, no quadro da ultima janela do 5o golpe)
+		local bestRoot, bestD = nil, 16
+		for _, pl in ipairs(Players:GetPlayers()) do
+			local r = pl.Character and pl.Character:FindFirstChild("HumanoidRootPart")
+			if r then
+				local d = (Vector3.new(r.Position.X, 0, r.Position.Z) - Vector3.new(pos.X, 0, pos.Z)).Magnitude
+				if d < bestD then
+					bestRoot, bestD = r, d
+				end
+			end
+		end
+		local pv = workspace:FindFirstChild("PlayerSkinVisuals")
+		if bestRoot and pv then
+			local tip, tipD = nil, 0
+			for _, w in ipairs(pv:GetDescendants()) do
+				if w:IsA("BasePart") and w.Name:sub(1, 2) == "W_" and w.Transparency < 1 and (w.Position - bestRoot.Position).Magnitude < 15 then
+					local L = math.max(w.Size.X, w.Size.Y, w.Size.Z)
+					local ax = if w.Size.Y == L then w.CFrame.UpVector elseif w.Size.X == L then w.CFrame.RightVector else w.CFrame.LookVector
+					for _, e in ipairs({ w.Position + ax * L * 0.5, w.Position - ax * L * 0.5 }) do
+						local d = (Vector3.new(e.X, 0, e.Z) - Vector3.new(bestRoot.Position.X, 0, bestRoot.Position.Z)).Magnitude
+						if d > tipD then
+							tip, tipD = e, d
+						end
+					end
+				end
+			end
+			if tip and tipD > 2 then
+				pos = Vector3.new(tip.X, if math.abs(tip.Y - pos.Y) < 6 then pos.Y else tip.Y, tip.Z)
+			end
+		end
 		evoFinisherFX(pos, tonumber(arg1) or 1, if typeof(color) == "Color3" then color else Color3.new(1, 1, 1), arg2)
 	elseif kind == "EnemyDefeat" then
 		VFXKit.impact(pos, if typeof(color) == "Color3" then color else Color3.new(1, 1, 1), 1.6)

@@ -487,7 +487,7 @@ local function flightThink(e, now, dist, dir, reach, targetAir)
 		local zig = math.random() < 0.5
 		sk.dashDir = if zig then (dir * 0.8 + side * 0.6).Unit else dir
 		play(e, if zig then (if side:Dot(flat(e.root.CFrame.RightVector)) > 0 then "DashR" else "DashL") else "DashF", 1)
-		if dist < reach * 2.4 and now >= sk.attackReadyAt - 0.3 then
+		if dist < reach * 2.4 and vGap < e.H * 0.9 + 4 and now >= sk.attackReadyAt - 0.3 then
 			local ac = e.style.airCombos
 			if ac and #ac > 0 then
 				sk.chain = table.clone(ac[math.random(1, #ac)]) -- chega atacando no ar
@@ -577,7 +577,7 @@ function AI.step(e, dt, now)
 			local tAlt = tpos.Y - api.groundYAt(tpos.X, tpos.Z)
 			local targetAir = tAlt > 5.5
 			sk.targetAir = targetAir
-			sk.targetAirAlt = math.min(tAlt, AI.MAX_FLY_ALT)
+			sk.targetAirAlt = tAlt -- altura real (acima do teto o alado paira e nao golpeia o vazio)
 			sk.lastPlayerAtk = pc.lastAttackAt
 			local pAtk, pDash = playerRhythm(pc, now)
 			-- estudo do jogador: agressivo demais => esquiva e pune mais; dash demais => espera e finta
@@ -630,7 +630,24 @@ function AI.step(e, dt, now)
 					-- decolou / mergulhou / pousou
 				-- 1) continua a corrente de combo
 				elseif #sk.chain > 0 then
-					if dist <= reach * 1.35 then
+					-- 09/12: alvo no ar -> o mergulho ao chao (DiveStrike) vira golpe ascendente; e o combo aereo so
+					-- continua se o alado ja estiver na altura do alvo (antes golpeava o vazio 50 studs abaixo)
+					-- no ar so entram golpes aereos (corrente de chao que sobrou da decolagem e descartada)
+					if sk.flying and sk.chain[1] and sk.chain[1]:sub(1, 3) ~= "FA_" and sk.chain[1] ~= "DiveStrike" then
+						table.clear(sk.chain)
+					end
+					if targetAir and sk.flying then
+						for ci, mvn in ipairs(sk.chain) do
+							if mvn == "DiveStrike" then
+								sk.chain[ci] = "FA_Rising"
+							end
+						end
+					end
+					local vOk = not sk.flying or not targetAir
+						or math.abs((tAlt - e.H * 0.35) - sk.flyH) < e.H * 0.9 + 4
+					if #sk.chain == 0 then
+						sk.nextThink = 0
+					elseif dist <= reach * 1.35 and vOk then
 						play(e, table.remove(sk.chain, 1), 1)
 						claimAttack(target, e, now, 1.2)
 					elseif dist <= reach * 2.6 and not sk.flying and (tier >= 4 or math.random() < ai.dashIn + 0.2) then
@@ -680,7 +697,7 @@ function AI.step(e, dt, now)
 						sk.attackReadyAt = now
 					end
 				-- 4) pune o jogador que acabou de errar/terminar o combo
-				elseif sinceAtk > 0.3 and sinceAtk < 0.9 and dist <= reach * 1.1 and now >= sk.attackReadyAt - 0.4 and r < punishC and crowd < maxCrowd then
+				elseif not sk.flying and sinceAtk > 0.3 and sinceAtk < 0.9 and dist <= reach * 1.1 and now >= sk.attackReadyAt - 0.4 and r < punishC and crowd < maxCrowd then
 					sk.chain = pickChain(e)
 					if sk.chain[1] == "Feint" then
 						table.remove(sk.chain, 1)
@@ -688,7 +705,7 @@ function AI.step(e, dt, now)
 					play(e, table.remove(sk.chain, 1), 1.08)
 					claimAttack(target, e, now, 1.5)
 				-- 5) combo normal quando em alcance (respeita a fila de atacantes)
-				elseif dist <= reach * 1.0 and now >= sk.attackReadyAt and crowd < maxCrowd then
+				elseif not sk.flying and dist <= reach * 1.0 and now >= sk.attackReadyAt and crowd < maxCrowd then
 					if patient and math.random() < 0.4 then
 						play(e, "Feint", 1) -- jogador que so foge no dash: finta para gastar o dash dele
 					else
@@ -710,7 +727,7 @@ function AI.step(e, dt, now)
 						sk.chain = pickChain(e) -- chega atacando
 					end
 				-- 7) ataque em investida / salto para encurtar distancia
-				elseif dist > reach * 1.5 and dist < reach * 3.6 and now >= sk.gapReadyAt and now >= sk.attackReadyAt and r < ai.gap and crowd < maxCrowd then
+				elseif not sk.flying and dist > reach * 1.5 and dist < reach * 3.6 and now >= sk.gapReadyAt and now >= sk.attackReadyAt and r < ai.gap and crowd < maxCrowd then
 					sk.gapReadyAt = now + 5.5 - aggr * 2
 					faceTo(e, tpos)
 					play(e, if tier >= 3 and math.random() < (if tier >= 4 then 0.4 else 0.25) then "JumpSlash" else (ai.gapCloser or "DashStrike"), 1)
@@ -721,6 +738,11 @@ function AI.step(e, dt, now)
 					sk.dashDir = dir
 					play(e, "DashF", 1)
 				end
+			end
+			-- 09/12: a altura alvo acompanha o jogador no ar mesmo durante golpes/dashes aereos (antes so mudava
+			-- com o alado parado e ele ficava varios segundos lutando no ar abaixo do jogador)
+			if sk.flying and targetAir then
+				sk.flyTarget = math.clamp(tAlt - e.H * 0.35, e.H * 0.4, AI.MAX_FLY_ALT)
 			end
 			if not sk.move then
 				if sk.flying then

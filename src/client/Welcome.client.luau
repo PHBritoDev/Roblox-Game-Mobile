@@ -92,7 +92,7 @@ if state=="Ready" then
     if item:IsA("MeshPart") and item.MeshId~=""
       and (item.Position-origin).Magnitude<=160 and not seen[item.MeshId] then
      seen[item.MeshId]=true
-     table.insert(ids,item.MeshId)
+     table.insert(ids,item) -- 09/12: a instancia (string pura era pedida como imagem e falhava por tipo)
     end
    end
   end
