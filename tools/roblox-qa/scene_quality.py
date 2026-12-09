@@ -284,6 +284,9 @@ def main():
     (folder / "scene_qa.json").write_text(json.dumps(report, ensure_ascii=False, indent=2)+"\n", encoding="utf-8")
     print(json.dumps(report, ensure_ascii=False))
     if not report["pass"]:
+        # GitHub annotations are readable from the public checks API, unlike job logs.
+        for failure in report.get("navigationFailures", [])[:12]:
+            print(f"::error title=scene_quality::{str(failure)[:240]}")
         raise SystemExit("Falha QA de navegacao: verificar scene_qa.json")
 
 
