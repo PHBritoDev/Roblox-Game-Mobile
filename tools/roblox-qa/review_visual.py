@@ -150,4 +150,6 @@ report["pass"] = len(report["errors"]) == 0
 print(json.dumps({"pass": report["pass"], "errors": report["errors"], "warnings": report["warnings"],
                   "images": report["images"]}, ensure_ascii=False))
 if not report["pass"]:
+    for failure in report["errors"][:12]:
+        print("::error title=review_visual::" + str(failure)[:240])
     raise SystemExit("QA visual proxy reprovou render; relatorio e contato no artifact")
