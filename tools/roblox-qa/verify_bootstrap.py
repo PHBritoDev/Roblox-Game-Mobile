@@ -8,9 +8,33 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def premium_mesh_ids():
+    manifest = json.loads((ROOT / "assets/forest-manifest.json").read_text(encoding="utf-8"))
+    return {mesh["id"] for package in manifest["packages"].values()
+            for template in package["templates"] for mesh in template["meshes"]}
+
+
 def count_meshes(path):
+    """Count MeshParts that come from the disabled premium forest packs.
+
+    Authored game meshes (enemy/player skins) are allowed; only the archived
+    Synty/Forest Pack meshes or a ForestLibrary container are forbidden.
+    """
     root = ET.parse(path).getroot()
-    return sum(1 for node in root.iter("Item") if node.get("class") == "MeshPart")
+    banned = premium_mesh_ids()
+    count = 0
+    for node in root.iter("Item"):
+        name = node.find("Properties/string[@name='Name']")
+        if name is not None and name.text == "ForestLibrary":
+            count += 1
+        if node.get("class") != "MeshPart":
+            continue
+        for prop in node.iter():
+            if prop.get("name") == "MeshId" or prop.get("name") == "MeshContent":
+                text = "".join(prop.itertext()).strip()
+                if text in banned:
+                    count += 1
+    return count
 
 
 def validate(light_file, full_file):

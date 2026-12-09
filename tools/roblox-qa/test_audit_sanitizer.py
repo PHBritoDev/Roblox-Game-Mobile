@@ -17,10 +17,12 @@ CLASSES = ("LuaSourceContainer", "ParticleEmitter", "Trail", "Beam",
            "Fire", "Smoke", "Sparkles", "Light")
 
 
-def world_source(classes=CLASSES, destroy=True):
+def world_source(classes=CLASSES, destroy=True, imports=True):
     body = "\n".join('    if descendant:IsA("%s") then' % cls for cls in classes)
     body += "\n    descendant:Destroy()" if destroy else "\n    return"
-    return ('Instance.new("SpawnLocation")\nInstance.new("Atmosphere")\n'
+    if not imports:
+        return 'Instance.new("SpawnLocation")\nInstance.new("Atmosphere")\nWorkspace.Terrain\n'
+    return 'local lib = ServerStorage.ForestLibrary\n' + ('Instance.new("SpawnLocation")\nInstance.new("Atmosphere")\n'
             'Workspace.Terrain\nlocal function stripImportedEffects(root)\n'
             + body + '\nend\n')
 
@@ -52,6 +54,9 @@ class SanitizerAuditTests(unittest.TestCase):
 
     def test_complete_sanitizer_passes(self):
         self.check(world_source(), True)
+
+    def test_authored_world_without_imports_passes(self):
+        self.check(world_source(imports=False), True)
 
     def test_missing_class_fails(self):
         self.check(world_source(CLASSES[:-1]), False)

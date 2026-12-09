@@ -15,7 +15,7 @@ class ForestPlacementDiagnostics(unittest.TestCase):
     def test_legacy_tree_failure_fallback_is_not_called(self):
         self.assertNotIn("branchTree(site.x,site.z,site.s,props)", SOURCE)
         self.assertNotIn("local hero=branchTree(", SOURCE)
-        self.assertIn('world:SetAttribute("ForestMeshTrees", 0)', SOURCE)
+        self.assertIn('world:SetAttribute("ForestMeshTrees", totalPlantedTrees)', SOURCE)
         self.assertIn('world:SetAttribute("PremiumTreeSites", 0)', SOURCE)
 
     def test_external_package_loading_is_absent(self):

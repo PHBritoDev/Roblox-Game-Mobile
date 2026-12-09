@@ -43,6 +43,7 @@ local stageHints={
  ClearingTerrain="Preparando o vale e as colinas…",
  BuildingGround="Modelando o relevo, rio e trilhas…",
  WritingTerrain="Aplicando solo, musgo e águas…",
+ BuildingCentralSpawn="Erguendo a praça central e a Grande Sakura…",
  PlantingForest="Cultivando as Sakuras e o sub-bosque…",
  BuildingLandmarks="Erguendo o Torii, ponte e santuários…",
  LoadingSynty="Posicionando detalhes da floresta…",

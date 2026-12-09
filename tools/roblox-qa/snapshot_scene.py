@@ -5,6 +5,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import time
 import urllib.error
 import urllib.request
@@ -96,12 +97,12 @@ def disable_headless_mood_cycle(source):
     Runtime source remains byte-for-byte unchanged. The snapshot already captures
     the initial light mood and validates the actual generated world.
     """
-    marker = " local hold=145\n local transition=48\n while world.Parent do"
-    if source.count(marker) != 1:
-        raise ValueError("Expected exactly one perpetual lighting cycle")
-    return source.replace(
-        marker, " local hold=145\n local transition=48\n while false do", 1
+    pattern = re.compile(
+        r"(local hold=\d+\n\s*local transition=\d+\n(?:\s*task\.wait\(hold\)\n)?\s*)while world\.Parent do"
     )
+    if len(pattern.findall(source)) != 1:
+        raise ValueError("Expected exactly one perpetual lighting cycle")
+    return pattern.sub(lambda m: m.group(1) + "while false do", source, count=1)
 
 
 def source_with_integration_failure(source):

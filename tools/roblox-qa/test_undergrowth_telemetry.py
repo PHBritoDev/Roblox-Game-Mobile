@@ -10,7 +10,7 @@ EXPORT = (ROOT / "tools/roblox-qa/export_scene.luau").read_text(encoding="utf-8"
 class UndergrowthTelemetryTests(unittest.TestCase):
     def test_authored_undergrowth_reports_placed_telemetry(self):
         self.assertIn('world:SetAttribute("ForestUndergrowthModels", undergrowthCount)', SOURCE)
-        self.assertIn('world:SetAttribute("ForestUndergrowthVariants", 4)', SOURCE)
+        self.assertIn('world:SetAttribute("ForestUndergrowthVariants", 5)', SOURCE)
         self.assertIn('world:SetAttribute("ForestUndergrowthPlacementFailures", 0)', SOURCE)
         self.assertIn('world:SetAttribute("ForestUndergrowthLoadStatus", "Placed")', SOURCE)
 

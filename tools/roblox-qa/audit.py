@@ -29,7 +29,10 @@ def main():
     sanitizer_body = sanitizer.group(1) if sanitizer else ''
     required_classes = ('LuaSourceContainer', 'ParticleEmitter', 'Trail', 'Beam',
                         'Fire', 'Smoke', 'Sparkles', 'Light')
-    checks['imported_asset_sanitizer'] = (
+    # The authored world builds everything itself; a sanitizer is only required
+    # when the generator clones third-party/imported content.
+    imports_assets = bool(re.search(r'InsertService|:GetObjects\(|ForestLibrary|AssetService', src))
+    checks['imported_asset_sanitizer'] = (not imports_assets) or (
         bool(sanitizer) and all(f'IsA("{name}")' in sanitizer_body for name in required_classes)
         and 'descendant:Destroy()' in sanitizer_body
     )

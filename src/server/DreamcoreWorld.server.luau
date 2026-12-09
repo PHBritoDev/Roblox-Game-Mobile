@@ -1010,6 +1010,9 @@ local function generateWorld()
  local fireflies = part("Vagalumes na clareira", Vector3.new(1, 1, 1),
   CFrame.new(plazaCenter + Vector3.new(0, 10, -14)), P.firefly, Enum.Material.SmoothPlastic, effects)
  fireflies.Transparency = 1
+ fireflies.CastShadow = false
+ fireflies.CanQuery = false
+ fireflies.CanCollide = false
  optimizeDecorativeMesh(fireflies, false)
  local emitter = Instance.new("ParticleEmitter")
  emitter.Name = "Luzes suspensas"
@@ -1031,7 +1034,7 @@ local function generateWorld()
  emitter.Speed = NumberRange.new(0.3, 1.1)
  emitter.Acceleration = Vector3.new(0, 0.22, 0)
  emitter.Drag = 0.35
- emitter.LightEmission = 0.6
+ emitter.LightEmission = 0.5
  emitter.SpreadAngle = Vector2.new(180, 180)
  emitter.Parent = fireflies
 
