@@ -106,6 +106,36 @@ def disable_headless_mood_cycle(source):
     return pattern.sub(lambda m: m.group(1) + m.group(3) + "while false do", source, count=1)
 
 
+def _as_expression(module_source):
+    """Turn a ModuleScript body (ending in `return X`) into an inline call."""
+    return "(function()\n" + module_source.rstrip() + "\nend)()"
+
+
+def inline_shared_modules(source, shared=None):
+    """Inline the ReplicatedStorage modules the generator requires.
+
+    The headless QA place (separate universe) does not contain the game's
+    ReplicatedStorage, so `WaitForChild` would yield forever and the Luau task
+    would hit its 5 minute limit. The repository source stays unchanged.
+    """
+    shared = shared or (ROOT / "src/shared")
+    studio = (shared / "SakuraMeshes/StudioAssets.luau").read_text(encoding="utf-8")
+    rig = (shared / "CharacterRigBuilder.luau").read_text(encoding="utf-8")
+    combat = (shared / "CombatConfig.luau").read_text(encoding="utf-8")
+    studio_req = 'require(script.Parent:WaitForChild("SakuraMeshes"):WaitForChild("StudioAssets"))'
+    if rig.count(studio_req) != 1:
+        raise ValueError("CharacterRigBuilder StudioAssets require changed")
+    rig = rig.replace(studio_req, _as_expression(studio), 1)
+    for name, body in (("CombatConfig", combat), ("CharacterRigBuilder", rig)):
+        marker = f'require(ReplicatedStorage:WaitForChild("{name}"))'
+        if source.count(marker) != 1:
+            raise ValueError(f"Expected exactly one require of {name}")
+        source = source.replace(marker, _as_expression(body), 1)
+    if "require(" in source:
+        raise ValueError("Generator requires a module the QA place does not have")
+    return source
+
+
 def source_with_integration_failure(source):
     """Fail after a successful clone, not merely when the network is unavailable."""
     for marker in ("   placed+=1", "   if ok then forestCount+=1; site.completed=true"):
@@ -184,6 +214,8 @@ def main():
     # Skip only the perpetual background lighting cycle in headless memory.
     # The game source and first applied mood are unchanged.
     executed_source = disable_headless_mood_cycle(executed_source)
+    # The QA place does not carry the game's ReplicatedStorage modules.
+    executed_source = inline_shared_modules(executed_source)
     # Source and probe share one execution chunk; source file is never modified.
     fixture = ""  # Premium forest fixture removed with the runtime packages.
     # A V33 publica o spawn antes de iniciar a floresta completa numa task.
