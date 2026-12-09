@@ -64,6 +64,14 @@ local function canFly(e)
 	return e.style.fly == true
 end
 
+-- VOO (08/12, pedido do criador): sem limite de tempo; teto de 50 m acima do chao para todos os alados e
+-- coleira de perseguicao propria no ar (o alado segue quem foge voando ate FLY_LEASH do ponto de origem).
+local STUDS_PER_METER = 3.57
+AI.MAX_FLY_ALT = 50 * STUDS_PER_METER -- 178.5 studs
+local function flyLeash(e)
+	return math.max(e.spec.leashRange * 1.8, 34 * STUDS_PER_METER) -- ~34 m (bosses: um pouco mais)
+end
+
 local function setAct(e, name, ts)
 	e.model:SetAttribute("Act", name)
 	e.model:SetAttribute("ActT", Workspace:GetServerTimeNow())
@@ -261,7 +269,9 @@ local function strikeCheck(e, mv, t0, t1)
 	local look = flat(e.root.CFrame.LookVector).Unit
 	for i, h in ipairs(mv.hits) do
 		if t1 >= h[1] and t0 <= h[2] then
-			for _, pr in ipairs(api.playersNear(e.pos, range + 3, e.H * 0.9 + e.airHeight)) do
+			-- altura real do corpo (no voo o golpe acontece la em cima; antes o alado alto acertava quem estava no chao)
+			local center = e.pos + Vector3.new(0, e.airHeight + e.H * 0.45, 0)
+			for _, pr in ipairs(api.playersNear(center, range + 3, e.H * 0.75 + 4)) do
 				local key = i .. ":" .. pr.player.UserId
 				if not e.sk.hitDone[key] then
 					local to = flat(pr.root.Position - e.pos)
@@ -442,22 +452,53 @@ local function flightThink(e, now, dist, dir, reach, targetAir)
 		return false
 	end
 	if not sk.flying then
-		if now >= sk.flyReadyAt and (dist > reach * 1.9 or (targetAir and dist < reach * 2.5)) and math.random() < 0.8 then
+		-- jogador no ar: decola sempre para persegui-lo (sem esperar); no chao decola para encurtar distancia
+		if (targetAir and now >= sk.flyReadyAt - 3.5) or (now >= sk.flyReadyAt and dist > reach * 1.9 and math.random() < 0.8) then
 			sk.flying = true
 			sk.flyTarget = e.H * (if targetAir then 0.55 else 0.85)
-			sk.flyUntil = now + 4 + math.random() * 2
+			sk.flyUntil = math.huge -- sem limite de tempo de voo
 			sk.flyRetreatUntil = 0
-			sk.flyReadyAt = now + 4.5 + math.random() * 3
+			sk.flyReadyAt = now + 2.5 + math.random() * 2
 			e.model:SetAttribute("Flying", true)
 			play(e, "TakeOff", 1)
 			return true
 		end
 		return false
 	end
-	-- em voo: combo aereo proprio quando perto; senao mergulha, ou pousa se o tempo acabar
-	if (dist <= reach * 1.7 and now >= (sk.flyRetreatUntil or 0)) or now >= sk.flyUntil then
+	local tAirNow = sk.targetAirAlt or 0
+	local vGap = math.abs((tAirNow - e.H * 0.35) - sk.flyH)
+	-- esquiva aerea: le o golpe do jogador e da um dash lateral/para tras no ar
+	if sk.lastPlayerAtk and now - sk.lastPlayerAtk < 0.25 and dist < reach * 1.3 and now >= (sk.airEvadeAt or 0)
+		and math.random() < (e.style.ai.evade or 0.2) + 0.15 then
+		sk.airEvadeAt = now + (if tierOf(e) >= 4 then 0.9 else 1.8)
+		local side = Vector3.new(-dir.Z, 0, dir.X) * (if math.random() < 0.5 then 1 else -1)
+		sk.dashDir = if math.random() < 0.6 then side else -dir
+		e.iframeUntil = now + 0.28
+		play(e, if sk.dashDir == -dir then "DashB" elseif side:Dot(flat(e.root.CFrame.RightVector)) > 0 then "DashR" else "DashL", 1)
+		if math.random() < (e.style.ai.punish or 0.4) then
+			sk.attackReadyAt = now -- volta contra-atacando
+		end
+		return true
+	end
+	-- dash aereo de aproximacao (zigue-zague) quando o alvo esta a meia distancia
+	if dist > reach * 1.5 and dist < reach * 5 and now >= (sk.airDashAt or 0) and math.random() < 0.55 then
+		sk.airDashAt = now + (if tierOf(e) >= 4 then 0.8 else 1.5)
+		local side = Vector3.new(-dir.Z, 0, dir.X) * (if math.random() < 0.5 then 1 else -1)
+		local zig = math.random() < 0.5
+		sk.dashDir = if zig then (dir * 0.8 + side * 0.6).Unit else dir
+		play(e, if zig then (if side:Dot(flat(e.root.CFrame.RightVector)) > 0 then "DashR" else "DashL") else "DashF", 1)
+		if dist < reach * 2.4 and now >= sk.attackReadyAt - 0.3 then
+			local ac = e.style.airCombos
+			if ac and #ac > 0 then
+				sk.chain = table.clone(ac[math.random(1, #ac)]) -- chega atacando no ar
+			end
+		end
+		return true
+	end
+	-- em voo: combo aereo proprio quando perto e na mesma altura; mergulho so se o alvo estiver no chao
+	if dist <= reach * 1.7 and now >= (sk.flyRetreatUntil or 0) then
 		local ac = e.style.airCombos
-		if ac and #ac > 0 and dist <= reach * 1.45 and now < sk.flyUntil and now >= sk.attackReadyAt - 0.2 and math.random() < 0.72 then
+		if ac and #ac > 0 and dist <= reach * 1.45 and vGap < e.H * 0.9 + 4 and now >= sk.attackReadyAt - 0.2 and math.random() < 0.85 then
 			local i = math.random(1, #ac)
 			if i == sk.lastAirChain and #ac > 1 then
 				i = (i % #ac) + 1
@@ -466,19 +507,12 @@ local function flightThink(e, now, dist, dir, reach, targetAir)
 			sk.chain = table.clone(ac[i])
 			faceTo(e, e.pos + dir)
 			play(e, table.remove(sk.chain, 1), 1)
-			sk.flyUntil = math.max(sk.flyUntil, now + 2.5)
 			return true
 		end
-		if now >= sk.attackReadyAt - 0.3 then
+		if not sk.targetAir and now >= sk.attackReadyAt - 0.3 then
 			faceTo(e, e.pos + dir)
 			play(e, "DiveStrike", 1)
 			sk.attackReadyAt = now + 1.2
-			return true
-		elseif now >= sk.flyUntil then
-			sk.flying = false
-			sk.flyTarget = 0
-			e.model:SetAttribute("Flying", false)
-			play(e, "Land", 1)
 			return true
 		end
 	end
@@ -500,10 +534,11 @@ function AI.step(e, dt, now)
 		target, targetRoot = nil, nil
 	end
 	local homeD = flat(e.pos - e.homePos).Magnitude
-	if targetRoot and flat(targetRoot.Position - e.homePos).Magnitude > spec.leashRange + 14 then
+	local leash = if canFly(e) then flyLeash(e) else spec.leashRange
+	if targetRoot and flat(targetRoot.Position - e.homePos).Magnitude > leash + 14 then
 		target, targetRoot = nil, nil
 	end
-	if homeD > spec.leashRange + 6 then
+	if homeD > leash + 6 then
 		sk.returning = true
 	end
 
@@ -539,7 +574,11 @@ function AI.step(e, dt, now)
 			dist = to.Magnitude
 			local dir = if dist > 0.05 then to.Unit else flat(e.root.CFrame.LookVector).Unit
 			local reach = ai.reach
-			local targetAir = (tpos.Y - api.groundYAt(tpos.X, tpos.Z)) > 5.5
+			local tAlt = tpos.Y - api.groundYAt(tpos.X, tpos.Z)
+			local targetAir = tAlt > 5.5
+			sk.targetAir = targetAir
+			sk.targetAirAlt = math.min(tAlt, AI.MAX_FLY_ALT)
+			sk.lastPlayerAtk = pc.lastAttackAt
 			local pAtk, pDash = playerRhythm(pc, now)
 			-- estudo do jogador: agressivo demais => esquiva e pune mais; dash demais => espera e finta
 			local evadeC = ai.evade + (if pAtk >= 4 then 0.18 else 0) + (if tier >= 4 then 0.1 else 0)
@@ -565,7 +604,7 @@ function AI.step(e, dt, now)
 					sk.flying = true
 					sk.flyTarget = e.H * 0.75
 					sk.flyRetreatUntil = now + 1.1 + math.random() * 0.6
-					sk.flyUntil = now + 3.5 + math.random() * 1.5
+					sk.flyUntil = math.huge
 					sk.flyReadyAt = now + 4 + math.random() * 3
 					e.model:SetAttribute("Flying", true)
 					play(e, "TakeOff", 1)
@@ -609,7 +648,7 @@ function AI.step(e, dt, now)
 					play(e, style.antiAir, 1)
 					claimAttack(target, e, now, 1.6)
 				-- 2) jogador no ar e perto: salta e corta no alto (ele pode contra-atacar ou esquivar com dash)
-				elseif targetAir and dist < reach * 2.2 and now >= sk.airReadyAt and r < (if tier >= 4 then 0.75 else 0.35) then
+				elseif targetAir and not sk.flying and dist < reach * 2.2 and now >= sk.airReadyAt and r < (if tier >= 4 then 0.75 else 0.35) then
 					sk.airReadyAt = now + (if tier >= 4 then 2.2 else 4)
 					faceTo(e, tpos)
 					play(e, "JumpSlash", 1)
@@ -686,9 +725,11 @@ function AI.step(e, dt, now)
 			if not sk.move then
 				if sk.flying then
 					-- jogador voando: o alado acompanha a altura dele (combate aereo de verdade)
+					-- teto de 50 m: acompanha a altura do jogador ate o limite (acima disso fica pairando no teto)
 					if targetAir then
-						local tAlt = tpos.Y - api.groundYAt(tpos.X, tpos.Z)
-						sk.flyTarget = math.clamp(tAlt - e.H * 0.35, e.H * 0.4, e.H * 2.4)
+						sk.flyTarget = math.clamp(tAlt - e.H * 0.35, e.H * 0.4, AI.MAX_FLY_ALT)
+					else
+						sk.flyTarget = math.clamp(sk.flyTarget, e.H * 0.5, e.H * 1.2)
 					end
 					-- voo: persegue ou recua pelo ar mantendo altura, inclinando nas curvas (cliente)
 					local want = if now < (sk.flyRetreatUntil or 0) then (-dir + Vector3.new(-dir.Z, 0, dir.X) * e.strafeSign * 0.5).Unit
@@ -775,8 +816,10 @@ function AI.step(e, dt, now)
 	end
 
 	-- altura de voo suave (sobe/desce com inercia)
-	local flyGoal = if sk.flying then sk.flyTarget else 0
-	sk.flyH += (flyGoal - sk.flyH) * math.clamp(dt * 2.2, 0, 1)
+	local flyGoal = if sk.flying then math.min(sk.flyTarget, AI.MAX_FLY_ALT) else 0
+	local dFly = flyGoal - sk.flyH
+	local stepFly = math.max(math.abs(dFly) * 2.2, e.H * 1.4) * dt -- sobe/desce com inercia, mas sem demorar em alturas grandes
+	sk.flyH += math.clamp(dFly, -stepFly, stepFly)
 	if sk.flyH < 0.05 then
 		sk.flyH = 0
 	end

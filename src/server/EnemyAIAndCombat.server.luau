@@ -938,12 +938,34 @@ end
 	pc.chain = 0
 	pc.finisherReadyAt = now + CombatConfig.PLAYER.ComboFinisherCooldown
 	player:SetAttribute("ComboChain", 0)
-	local fpos = firstTarget.root.Position
-	CombatVFXEvent:FireAllClients("EvoFinisher", fpos, evo.fx.a, evo.index, aimLook)
-	for _, info in ipairs(enemiesInArc(root.Position, aimLook, CombatConfig.PLAYER.ComboFinisherRange, -0.2)) do
-		local dmg = math.floor(baseDmg * CombatConfig.PLAYER.ComboFinisherMultiplier * 0.8 + 0.5)
-		applyHitToEnemy(player, info.e, dmg, true, true, if info.dist > 0.1 then info.flat else nil)
+	-- 08/12: a explosao nasce onde a arma do jogador bate de verdade (ultima janela do 5o golpe, na frente do
+	-- personagem depois da investida/salto), e nao na posicao do inimigo no instante do 1o acerto. Antes a Brasa
+	-- Viva (TT3) dava o mini salto e o VFX ja tinha estourado em outro lugar.
+	local fmv = EnemyMoves.Moves[evo.moves[5]]
+	local fspd = evo.tempo * atkSpeed
+	local fwait = 0
+	if fmv and fmv.hits and #fmv.hits > 1 then
+		fwait = math.max(0, (fmv.hits[#fmv.hits][1] - fmv.hits[1][1]) / fspd)
 	end
+	task.delay(fwait, function()
+		local r2 = char.Parent and char:FindFirstChild("HumanoidRootPart")
+		local h2 = char:FindFirstChildOfClass("Humanoid")
+		if not r2 or not h2 or h2.Health <= 0 then
+			return
+		end
+		local look = Vector3.new(r2.CFrame.LookVector.X, 0, r2.CFrame.LookVector.Z)
+		look = if look.Magnitude > 0.05 then look.Unit else aimLook
+		local fpos = r2.Position + look * (CombatConfig.PLAYER.AttackRange * 0.6)
+		local gy = groundYAt(fpos.X, fpos.Z)
+		if r2.Position.Y - gy < 14 then
+			fpos = Vector3.new(fpos.X, gy + 2.2, fpos.Z) -- o cliente desenha o chao rachado 2.2 abaixo do ponto
+		end
+		CombatVFXEvent:FireAllClients("EvoFinisher", fpos, evo.fx.a, evo.index, look)
+		for _, info in ipairs(enemiesInArc(r2.Position, look, CombatConfig.PLAYER.ComboFinisherRange, -0.2)) do
+			local dmg = math.floor(baseDmg * CombatConfig.PLAYER.ComboFinisherMultiplier * 0.8 + 0.5)
+			applyHitToEnemy(player, info.e, dmg, true, true, if info.dist > 0.1 then info.flat else nil)
+		end
+	end)
 elseif pc.chain >= CombatConfig.PLAYER.ComboFinisherHits and comboAtSwing == 5 and now >= pc.finisherReadyAt and firstTarget and firstTarget.alive then
 			pc.chain = 0
 			pc.finisherReadyAt = now + CombatConfig.PLAYER.ComboFinisherCooldown

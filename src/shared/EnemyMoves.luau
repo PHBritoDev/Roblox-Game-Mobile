@@ -970,16 +970,20 @@ Mv.T3_Charge = {
 }
 
 ---------------------------------------------------------------- TT4 Garra de Ignivar (garras, agressivo)
+-- TT4 3o golpe (08/12): Rasgo em X — antes so erguia as duas maos sem acertar nada. Agora as duas garras sobem
+-- abertas atras da cabeca, cruzam em X para baixo com investida (1o acerto) e rasgam para fora (2o acerto, pesado).
 Mv.T4_Rend = {
-	dur = 0.8, hits = { { 0.3, 0.42 } }, reach = 0.95, arc = 120, dmg = 1.05, weapon = "C", trail = { 0.24, 0.46 },
-	lunge = { 0.2, 0.36, 0.5 }, fx = "rise",
+	dur = 0.95, hits = { { 0.3, 0.42 }, { 0.5, 0.62 } }, reach = 1.05, arc = 150, dmg = 0.85, heavy = true, weapon = "C", trail = { 0.24, 0.66 },
+	lunge = { 0.18, 0.48, 0.65 }, fx = "cross",
 	keys = {
 		K(0, {}),
-		K(0.22, { S = { -24, 0, 0 }, C = { -20, 0, 0 }, N = { 16, 0, 0 }, rUA = { -30, 0, 40 }, lUA = { -30, 0, -40 }, rLA = { 40, 0, 0 }, lLA = { 40, 0, 0 },
-			rUL = { 50, 0, 8 }, rLL = { -84, 0, 0 }, lUL = { 40, 0, -8 }, lLL = { -76, 0, 0 }, J = { -20, 0, 0 } }, { 0, -0.18, 0, 0 }, "io"),
-		K(0.38, { S = { 14, 0, 0 }, C = { 16, 0, 0 }, N = { -14, 0, 0 }, rUA = { 150, -20, 30 }, lUA = { 150, 20, -30 }, rLA = { 20, 0, 0 }, lLA = { 20, 0, 0 },
-			rUL = { 20, 0, 4 }, rLL = { -10, 0, 0 }, lUL = { -20, 0, -4 }, lF = { 20, 0, 0 }, J = { -36, 0, 0 } }, { 0, 0.05, -0.05, 0 }, "out"),
-		K(0.8, {}, nil, "io"),
+		K(0.2, { S = { 14, 0, 0 }, C = { 18, 0, 0 }, N = { -10, 0, 0 }, rUA = { 168, -24, 62 }, rLA = { 56, 0, 0 }, lUA = { 168, 24, -62 }, lLA = { 56, 0, 0 },
+			rUL = { 40, 0, 8 }, rLL = { -70, 0, 0 }, lUL = { 30, 0, -8 }, lLL = { -60, 0, 0 }, J = { -30, 0, 0 } }, { 0, -0.12, 0, 0 }, "out"),
+		K(0.38, { S = { -22, 0, 0 }, C = { -26, 0, 0 }, N = { 16, 0, 0 }, rUA = { 44, 52, 26 }, rLA = { 14, 0, 0 }, lUA = { 44, -52, -26 }, lLA = { 14, 0, 0 },
+			rUL = { 56, 0, 8 }, rLL = { -70, 0, 0 }, lUL = { -18, 0, -8 }, lLL = { -30, 0, 0 }, J = { -40, 0, 0 } }, { 0, -0.14, -0.04, 0 }, "in"),
+		K(0.58, { S = { -16, 0, 0 }, C = { -14, 0, 0 }, rUA = { 66, -36, 86 }, rLA = { 8, 0, 0 }, lUA = { 66, 36, -86 }, lLA = { 8, 0, 0 },
+			rUL = { 50, 0, 10 }, rLL = { -66, 0, 0 }, lUL = { -14, 0, -10 }, lLL = { -34, 0, 0 }, J = { -44, 0, 0 } }, { 0, -0.12, -0.06, 0 }, "out"),
+		K(0.95, {}, nil, "io"),
 	},
 }
 Mv.T4_Frenzy = {
@@ -1306,6 +1310,30 @@ Mv.T8_Descent = (function()
 	c.fx = "slam"
 	return c
 end)()
+-- TT8 (08/12): Halo do Juizo — substitui o JudgmentArc (giro decorativo cujo unico acerto vinha DEPOIS do giro).
+-- Duas voltas rapidas com a espada aberta na altura do peito; cada meia volta e um acerto em 360 graus, o arco
+-- de luz acompanha a lamina (VFX "spin" + assinatura judgment) e a ultima volta termina num corte descendente pesado.
+Mv.T8_HaloSpin = {
+	dur = 1.0, hits = { { 0.16, 0.27 }, { 0.29, 0.4 }, { 0.42, 0.53 }, { 0.6, 0.72 } }, reach = 1.3, arc = 360, dmg = 0.62, weapon = "R",
+	trail = { 0.12, 0.74 }, lunge = { 0.1, 0.56, 0.55 }, fx = "spin",
+	keys = {
+		K(0, {}),
+		K(0.1, { S = { -10, -26, 0 }, C = { -8, -40, 0 }, rUA = { 26, -50, 64 }, rLA = { 30, 0, 0 }, lUA = { 30, 30, -14 }, lLA = { 90, 0, 0 },
+			rUL = { 34, 0, 10 }, rLL = { -50, 0, 0 }, lUL = { 20, 0, -10 }, lLL = { -40, 0, 0 } }, { 0, -0.1, 0, 30 }, "out"),
+		K(0.22, { S = { -6, 0, 0 }, C = { -8, 10, 0 }, rUA = { 28, 0, 64 }, rLA = { 22, 0, 0 }, lUA = { 30, 30, -14 }, lLA = { 90, 0, 0 },
+			rUL = { 16, 0, 14 }, rLL = { -24, 0, 0 }, lUL = { 16, 0, -14 }, lLL = { -24, 0, 0 } }, { 0, -0.06, 0, -150 }, "lin"),
+		K(0.34, { S = { -6, 0, 0 }, C = { -8, 10, 0 }, rUA = { 28, 0, 64 }, rLA = { 22, 0, 0 }, lUA = { 30, 30, -14 }, lLA = { 90, 0, 0 },
+			rUL = { 16, 0, 14 }, rLL = { -24, 0, 0 }, lUL = { 16, 0, -14 }, lLL = { -24, 0, 0 } }, { 0, -0.04, 0, -330 }, "lin"),
+		K(0.47, { S = { -6, 0, 0 }, C = { -8, 10, 0 }, rUA = { 34, 0, 64 }, rLA = { 22, 0, 0 }, lUA = { 30, 30, -14 }, lLA = { 90, 0, 0 },
+			rUL = { 16, 0, 14 }, rLL = { -24, 0, 0 }, lUL = { 16, 0, -14 }, lLL = { -24, 0, 0 } }, { 0, -0.06, 0, -510 }, "lin"),
+		K(0.56, { S = { 14, 0, 0 }, C = { 16, -6, 0 }, N = { -12, 0, 0 }, rUA = { 172, 0, 14 }, rLA = { 46, 0, 0 }, lUA = { 166, 0, -12 }, lLA = { 46, 0, 0 },
+			rUL = { 30, 0, 6 }, rLL = { -50, 0, 0 }, lUL = { 10, 0, -6 }, lLL = { -30, 0, 0 } }, { 0, 0.04, 0, -640 }, "out"),
+		K(0.68, { S = { -30, 0, 0 }, C = { -26, 6, 0 }, N = { 18, 0, 0 }, rUA = { 58, 10, 10 }, rLA = { 2, 0, 0 }, lUA = { 54, -8, 18 },
+			rUL = { 60, 0, 10 }, rLL = { -100, 0, 0 }, lUL = { -10, 0, -10 }, lLL = { -60, 0, 0 } }, { 0, -0.22, -0.06, -720 }, "in"),
+		K(1.0, {}, { 0, 0, 0, -720 }, "io"),
+	},
+}
+
 Mv.T8_Charge = {
 	dur = 0.95, hits = { { 0.4, 0.52 } }, reach = 1.25, arc = 140, dmg = 1.35, heavy = true, weapon = "R", trail = { 0.34, 0.56 },
 	lunge = { 0.04, 0.48, 1.5 },
@@ -1389,7 +1417,7 @@ flyify("T7_Skewer", "F7_Lance")
 -- TT8: espada do juizo em voo
 flyify("T8_AirVerdict", "F8_Verdict")
 flyify("T8_Sentence", "F8_Sentence")
-flyify("JudgmentArc", "F8_Halo")
+flyify("T8_HaloSpin", "F8_Halo")
 flyify("T8_Descent", "F8_Descent")
 
 
@@ -1447,6 +1475,34 @@ end
 for _, n in ipairs({ "Cleave", "Backhand", "Thrust", "Rising", "ClawR", "Fencer" }) do
 	local mv = M.mirror(Mv[n])
 	Mv[(if n == "ClawR" then "ClawL" else n .. "_L")] = mv
+end
+
+-- ===================== GOLPES EXCLUSIVOS DOS INIMIGOS (biblioteca Meshy convertida) =====================
+-- Rodada 08/12: cada inimigo ganhou golpes proprios vindos de clipes reais da biblioteca do Meshy (MeshyMoves),
+-- nenhum compartilhado com as evolucoes do jogador nem entre inimigos.
+do
+	local ok, G = pcall(function()
+		return require(script.Parent:WaitForChild("MeshyMoves", 10))
+	end)
+	if ok and type(G) == "table" then
+		for name, mv in pairs(G) do
+			Mv[name] = mv
+		end
+	end
+end
+-- cauda dos chefes (E04/E10): chicote proprio girando no sentido oposto ao TailWhip (que e golpe da evolucao TT5)
+Mv.TailLash = M.mirror(Mv.TailWhip)
+Mv.TailLash.weapon = "R"
+flyify("TailLash", "FA_TailLash")
+-- versoes aereas dos golpes exclusivos (pernas em planeio, sem pisar)
+for src, dst in pairs({
+	M_E04_GiroFoice = "FA_E04_Giro", M_E08_RitualDeAlmas = "FA_E08_Ritual", M_E10_TurbilhaoDuplo = "FA_E10_Turbilhao",
+	M_E10_SentencaDupla = "FA_E10_Sentenca", M_E11_CorteLeve = "FA_E11_Corte", M_E12_TrindadeSerafica = "FA_E12_Trindade",
+	M_E13_RajadaGemea = "FA_E13_Rajada", M_E14_EsgrimaDoGuardiao = "FA_E14_Esgrima", M_E15_JulgamentoSolar = "FA_E15_Julgamento",
+}) do
+	if Mv[src] then
+		flyify(src, dst)
+	end
 end
 
 -- ===================== AMOSTRAGEM =====================

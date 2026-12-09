@@ -12,6 +12,12 @@ local EnemyStyles = require(ReplicatedStorage:WaitForChild("EnemyStyles"))
 local VFXKit = require(ReplicatedStorage:WaitForChild("VFXKit"))
 local TEX = VFXKit.TEX
 local InkDash = require(ReplicatedStorage:WaitForChild("InkDash"))
+local WalkClip = (function()
+	local ok, m = pcall(function()
+		return require(ReplicatedStorage:WaitForChild("WalkClip", 10))
+	end)
+	return if ok then m else nil
+end)()
 local setInkHidden
 
 local Moves = EnemyMoves.Moves
@@ -320,7 +326,9 @@ local SIG_STYLE = {
 	sakura = { core = true, petals = 9 },
 	petal_crown = { core = true, line = true, petals = 5, sparks = 4, thin = true },
 	magma = { thick = true, embers = 16, core = true },
-	claw_magma = { rake = true, embers = 10 },
+	-- TT4 Garra de Ignivar (08/12): garras grandes de magma — quatro rasgos largos, crescente incandescente,
+	-- brasas e fumaca escura; bem maior que antes (big)
+	claw_magma = { rake = true, embers = 22, big = 1.8, magma = true, smoke = 3, core = true },
 	profane = { thick = true, dark = true, smoke = 5, sparks = 5 },
 	dual_abyss = { dark = true, shards = 5, core = true },
 	dawn = { line = true, sparks = 8, core = true, thin = true },
@@ -328,6 +336,8 @@ local SIG_STYLE = {
 	-- inimigos
 	fang = { line = true, sparks = 6 },
 	claw = { rake = true, sparks = 6 },
+	abyss_rend = { rake = true, dark = true, shards = 5, smoke = 3, big = 1.35 }, -- E09: rasgos do abismo (escuros)
+	lava_quake = { thick = true, embers = 12, smoke = 3 }, -- E02: lava pesada (nao reusa "magma" da TT3)
 	club = { thick = true, smoke = 4 },
 	eruption = { thick = true, embers = 18, core = true },
 	feather = { line = true, sparks = 6, celestial = true },
@@ -364,7 +374,7 @@ local function swingSources(st, mv)
 		end
 	end
 	if #list == 0 then
-		for _, hn in ipairs(if wsel == "B" then { "RightHand", "LeftHand" } elseif wsel == "L" then { "LeftHand" } else { "RightHand" }) do
+		for _, hn in ipairs(if wsel == "B" or wsel == "C" then { "RightHand", "LeftHand" } elseif wsel == "L" then { "LeftHand" } else { "RightHand" }) do
 			local b = st.bones[hn]
 			if b then
 				table.insert(list, { bone = b, left = hn == "LeftHand" })
@@ -398,7 +408,7 @@ local function heavyGroundFX(st, moveName, gp)
 	if cam and (cam.CFrame.Position - gp).Magnitude < 70 then
 		VFXKit.shake(if st.style.height >= 13 then 0.6 else 0.35, 7)
 	end
-	if sig == "eruption" or sig == "scythe" or sig == "magma" or sig == "claw_magma" then
+	if sig == "eruption" or sig == "scythe" or sig == "magma" or sig == "claw_magma" or sig == "lava_quake" then
 		VFXKit.emit("Embers", gp, 26, fx.a)
 	elseif sig == "sakura" or sig == "petal_crown" then
 		VFXKit.emit("Petals", gp + Vector3.new(0, 1.5, 0), 18, fx.a2 or fx.a)
@@ -437,7 +447,7 @@ local function heavyGroundFX(st, moveName, gp)
 			beam.Size = Vector3.new(hgt, w, w)
 			beam.Transparency = a ^ 1.5
 		end)
-	elseif sig == "dual_abyss" or sig == "claw" or sig == "reaver" or sig == "demon_dual" or sig == "horn_twin" then
+	elseif sig == "dual_abyss" or sig == "claw" or sig == "abyss_rend" or sig == "reaver" or sig == "demon_dual" or sig == "horn_twin" then
 		VFXKit.emit("Shards", gp, 8, fx.a)
 	end
 end
@@ -499,15 +509,32 @@ local function fireSwing(st, tr)
 	local radius = ((p0 - O).Magnitude + (pc - O).Magnitude) * 0.5 * 0.98 * scale
 	local tangent = n:Cross(m) -- sentido do movimento da lamina
 	if rake then
-		-- garras: tres rasgos paralelos no sentido do golpe, nucleo claro no do meio
-		for i = -1, 1 do
-			local off = n * i * H * 0.05
-			VFXKit.streakLine(pc + off - tangent * radius * 0.4, tangent, radius * 1.6, if i == 0 then fx.core else col, 0.2)
+		-- garras: rasgos paralelos no sentido do golpe, nucleo claro no do meio (big = garras maiores)
+		local big = style.big or 1
+		local nStreak = if big > 1.5 then 2 else 1
+		for i = -nStreak, nStreak do
+			local off = n * i * H * 0.05 * big / nStreak * (if nStreak > 1 then 1.4 else 1)
+			VFXKit.streakLine(pc + off - tangent * radius * 0.5 * big, tangent, radius * 1.6 * big, if i == 0 then fx.core else col, 0.2 * big)
 		end
-		VFXKit.crescent(CFrame.fromMatrix(O, n:Cross(-m), n), radius * 0.9, col, { sweep = 1, brightness = 2, duration = 0.22 })
+		local ccf = CFrame.fromMatrix(O, n:Cross(-m), n)
+		VFXKit.crescent(ccf, radius * 0.9 * big, col, { sweep = 1, brightness = 2.4, duration = 0.26 })
+		if style.magma then
+			-- crescente incandescente (nucleo) + borda escura de rocha: le como garra de magma, nao corte de espada
+			VFXKit.crescent(ccf, radius * 0.7 * big, fx.core or col, { sweep = 1, brightness = 4, duration = 0.2 })
+			VFXKit.crescent(ccf * CFrame.new(0, 0.05, 0), radius * 1.08 * big, fx.b or col, { sweep = 1, brightness = 1.6, duration = 0.4 })
+		end
+		if style.dark and fx.b then
+			VFXKit.crescent(ccf * CFrame.new(0, -0.05, 0), radius * 1.04 * big, fx.b, { sweep = 1, brightness = 1.2, duration = 0.36 })
+		end
 		VFXKit.emit("Sparks", pc, style.sparks or 6, col, tangent)
 		if style.embers then
 			VFXKit.emit("Embers", pc, style.embers, col, tangent)
+		end
+		if style.shards then
+			VFXKit.emit("Shards", pc, style.shards, fx.b or col, tangent)
+		end
+		if style.smoke then
+			VFXKit.emit("Smoke", pc, style.smoke, fx.b or col)
 		end
 		return
 	end
@@ -660,10 +687,55 @@ local function attachWeapon(st, side, wname, len)
 	local edge = side3:Cross(blade).Unit
 	local wcfg = st.style.weapon or {}
 	local roll = (if side == "L" then (wcfg.rollL or wcfg.roll) else wcfg.roll) or 0
+	-- 08/12: PUNHO FECHADO. As malhas foram refeitas com os dedos dobrados (fist.py, Blender) e o centro do punho
+	-- (G) e o eixo do cabo (a, atravessa o punho do mindinho ao polegar) foram medidos na propria malha. O cabo passa
+	-- exatamente por dentro do punho e uma correcao constante do pulso (Q) gira o punho para que a lamina continue
+	-- na direcao de repouso antiga (todos os golpes mantem o mesmo angulo de lamina).
+	local fistTbl = EnemyStyles.FIST and EnemyStyles.FIST[st.model:GetAttribute("Skin")]
+	local fs = fistTbl and fistTbl[side]
+	local Qp = nil
+	local gb = hand -- osso que carrega a arma
+	if fs and fs.bone == "LowerArm" then
+		-- malha cuja mao anatomica esta pesada no antebraco (o osso da mao fica numa fita de pano): a arma segue o
+		-- antebraco e o cabo atravessa o punho medido, na direcao do proprio punho (sem correcao do pulso)
+		local ax = Vector3.new(fs.a[1], fs.a[2], fs.a[3])
+		if ax.Magnitude > 1e-3 then
+			ax = ax.Unit
+			if ax:Dot(blade) < 0 then
+				ax = -ax
+			end
+			blade = ax
+			local s3 = blade:Cross(down)
+			if s3.Magnitude < 1e-3 then
+				s3 = blade:Cross(Vector3.new(0, 0, -1))
+			end
+			edge = s3.Unit:Cross(blade).Unit
+			palm = lp + Vector3.new(fs.G[1], fs.G[2], fs.G[3]) * (st.importH or st.H)
+			gb = lower
+		end
+		fs = nil
+	end
+	if fs then
+		local ax = Vector3.new(fs.a[1], fs.a[2], fs.a[3])
+		if ax.Magnitude > 1e-3 then
+			ax = ax.Unit
+			if ax:Dot(blade) < 0 then
+				ax = -ax -- lamina sai pelo lado do polegar
+			end
+			local Q = arcRotation(ax, blade)
+			st.corr[hand.Name] = Q
+			local g = Vector3.new(fs.G[1], fs.G[2], fs.G[3]) * (st.importH or st.H)
+			palm = hp + Q * g
+			Qp = CFrame.new(hp) * Q * CFrame.new(-hp)
+		end
+	end
 	local grip = CFrame.fromMatrix(palm, edge, blade) * CFrame.Angles(0, rad(roll), 0) -- Y local = lamina
 	local partRest = grip * CFrame.new(0, -gripY, 0)
+	if Qp then
+		partRest = Qp:Inverse() * partRest -- no repouso o pulso ja tem Q; a arma acompanha o osso da mao
+	end
 	st.weaponRel = st.weaponRel or {}
-	local rel = st.restModel[hand.Name]:Inverse() * partRest
+	local rel = st.restModel[gb.Name]:Inverse() * partRest
 	-- pontos do rastro
 	local a0 = Instance.new("Attachment")
 	a0.Name = "BladeBase"
@@ -684,7 +756,7 @@ local function attachWeapon(st, side, wname, len)
 		Size = ns(len * 0.06, 0), Lifetime = NumberRange.new(0.3, 0.5), Rate = 4, Speed = NumberRange.new(0, 0.5),
 	})
 	w.Parent = st.visual
-	table.insert(st.weapons, { part = w, hand = hand, rel = rel, trail = trail, glow = pe })
+	table.insert(st.weapons, { part = w, hand = gb, rel = rel, trail = trail, glow = pe })
 	return w
 end
 
@@ -1439,6 +1511,57 @@ local function basePose(st, dt, pose)
 	setPose(pose, "LeftUpperArm", armA * kL * s1 + (if armedL then 10 else 3), 0, (if armedL then -4 else 5) - 0.8 * breath)
 	setPose(pose, "RightLowerArm", (if armedR then 24 else 10) + elbow * (if armedR then 0.5 else 1), 0, 0)
 	setPose(pose, "LeftLowerArm", (if armedL then 24 else 10) + elbow * (if armedL then 0.5 else 1), 0, 0)
+	-- CAMINHADA DAS EVOLUCOES (pedido do criador 08/12): "Casual Walk" da biblioteca Meshy convertida em poses
+	-- canonicas (WalkClip). A cadencia segue a velocidade real e a passada cresce com ela: o pe de apoio acompanha o
+	-- chao (sem deslizar) e o estilo da caminhada casual (postura, balanco dos bracos, quadril) e preservado.
+	local wW = if st.pv and WalkClip then moving * (1 - run) else 0
+	if wW > 0.01 then
+		local Lg = st.legLen or H * 0.44
+		local s1 = WalkClip.strideL * Lg
+		local sinA = math.sin(rad(WalkClip.clipAmp))
+		local need = spd / 2.2 -- passada para no maximo 2.2 ciclos/s
+		local kA = clamp(math.deg(math.asin(math.min(0.97, need / math.max(0.1, s1) * sinA))) / WalkClip.clipAmp, 1, 2.3)
+		local stride = s1 * math.sin(rad(WalkClip.clipAmp * kA)) / sinA
+		local fw = clamp(spd / math.max(0.1, stride), 0.35, 2.6)
+		st.walkPh = ((st.walkPh or 0) + dt * fw) % 1
+		local n = WalkClip.N
+		local u = st.walkPh * n
+		local i0 = math.floor(u)
+		local fr = u - i0
+		local i1 = (i0 + 1) % n
+		i0 += 1
+		i1 += 1
+		local kArm = 1 + (kA - 1) * 0.45
+		for bn, arr in pairs(WalkClip.bones) do
+			local ax, ay, az = arr[1], arr[2], arr[3]
+			local x = ax[i0] + (ax[i1] - ax[i0]) * fr
+			local y = ay[i0] + (ay[i1] - ay[i0]) * fr
+			local z = az[i0] + (az[i1] - az[i0]) * fr
+			if bn:find("Leg") or bn:find("Foot") then
+				x *= kA
+			elseif bn:find("Arm") then
+				x *= kArm
+			end
+			-- braco da arma: balanca menos e fica um pouco a frente (segura a lamina)
+			if (bn == "RightUpperArm" and style.hands ~= "C") or (bn == "LeftUpperArm" and style.hands == "B") then
+				x = x * 0.45 + 10
+			elseif (bn == "RightLowerArm" and style.hands ~= "C") or (bn == "LeftLowerArm" and style.hands == "B") then
+				x = math.max(x, 22)
+			end
+			local p = pose[bn]
+			if p then
+				p[1] += (x - p[1]) * wW
+				p[2] += (y - p[2]) * wW
+				p[3] += (z - p[3]) * wW
+			else
+				pose[bn] = { x * wW, y * wW, z * wW }
+			end
+		end
+		local hy = WalkClip.hipsY
+		st.walkBob = (hy[i0] + (hy[i1] - hy[i0]) * fr) * kA * wW
+	else
+		st.walkBob = 0
+	end
 	-- VOO: pose dinamica pela velocidade (pairar ereto -> cruzeiro deitado como planador; subir/mergulhar)
 	local flyTarget = clamp((tonumber(A(st, "FlyH")) or 0) * 3, 0, 1)
 	st.flyK = (st.flyK or 0) + (flyTarget - (st.flyK or 0)) * clamp(dt * 3, 0, 1)
@@ -1515,6 +1638,10 @@ local function basePose(st, dt, pose)
 	-- sobe e desce com a passada: caminhada mais alta no apoio medio, corrida mais baixa (amortece)
 	local bobAmp = (0.01 + 0.018 * run) * (g.bounce or 1) * moving * (1 - fk)
 	local bob = bobAmp * cos(ph * 2) * (1 - 2 * run)
+	if st.pv and (st.walkBob or 0) ~= 0 then
+		local wk = moving * (1 - run)
+		bob = bob * (1 - wk) + st.walkBob * (1 - fk)
+	end
 	-- no voo o corpo acompanha a batida das asas
 	local wingBob = 0.012 * fk * (1 - (st.flyCruise or 0) * 0.7) * sin((st.wingPh or 0) + 1.2)
 	local hover = (g.hover or 0) * (0.05 + 0.02 * sin(t * 1.3))

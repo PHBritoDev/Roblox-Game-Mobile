@@ -76,43 +76,46 @@ function InkDash.run(o)
 	end
 	local tint = o.tint or Color3.fromRGB(8, 6, 8)
 	local holder = anchorPart(cf0)
-	-- faixa vertical do traco: da canela ao peito (no video o traco passa na altura do quadril)
-	local a0 = Instance.new("Attachment")
-	a0.Position = Vector3.new(0, H * 0.58, 0)
-	a0.Parent = holder
-	local a1 = Instance.new("Attachment")
-	a1.Position = Vector3.new(0, H * 0.12, 0)
-	a1.Parent = holder
-	local tr = Instance.new("Trail")
-	tr.Attachment0 = a0
-	tr.Attachment1 = a1
-	tr.Texture = InkDash.TEX_BRUSH
-	tr.TextureMode = Enum.TextureMode.Stretch
-	tr.Color = ColorSequence.new(tint)
-	tr.LightInfluence = 0
-	tr.LightEmission = 0
-	tr.FaceCamera = true
-	tr.Lifetime = 0.42
-	tr.MinLength = 0.05
-	tr.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.55, 0.15), NumberSequenceKeypoint.new(1, 1) })
-	tr.WidthScale = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.7), NumberSequenceKeypoint.new(0.3, 1), NumberSequenceKeypoint.new(1, 0.35) })
-	tr.Parent = holder
+	-- 08/12 (referencia do criador): o traco do video e FINO — duas pinceladas estreitas na altura da canela e do
+	-- quadril que somem em ~0.2 s. Antes era uma faixa unica da canela ao peito (0.46 H) que durava 0.42 s.
+	for _, band in ipairs({ { 0.4, 0.29 }, { 0.24, 0.14 } }) do
+		local a0 = Instance.new("Attachment")
+		a0.Position = Vector3.new(0, H * band[1], 0)
+		a0.Parent = holder
+		local a1 = Instance.new("Attachment")
+		a1.Position = Vector3.new(0, H * band[2], 0)
+		a1.Parent = holder
+		local tr = Instance.new("Trail")
+		tr.Attachment0 = a0
+		tr.Attachment1 = a1
+		tr.Texture = InkDash.TEX_BRUSH
+		tr.TextureMode = Enum.TextureMode.Stretch
+		tr.Color = ColorSequence.new(tint)
+		tr.LightInfluence = 0
+		tr.LightEmission = 0
+		tr.FaceCamera = true
+		tr.Lifetime = 0.2
+		tr.MinLength = 0.05
+		tr.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.05), NumberSequenceKeypoint.new(0.5, 0.3), NumberSequenceKeypoint.new(1, 1) })
+		tr.WidthScale = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.6), NumberSequenceKeypoint.new(0.35, 1), NumberSequenceKeypoint.new(1, 0.2) })
+		tr.Parent = holder
+	end
 	-- fiapos de tinta (o pincel solta tinta no comeco e no fim do traco)
 	local mid = Instance.new("Attachment")
-	mid.Position = Vector3.new(0, H * 0.35, 0)
+	mid.Position = Vector3.new(0, H * 0.27, 0)
 	mid.Parent = holder
 	local ink = Instance.new("ParticleEmitter")
 	ink.Texture = InkDash.TEX_BRUSH
 	ink.Color = ColorSequence.new(tint)
 	ink.LightInfluence = 0
-	ink.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, H * 0.28), NumberSequenceKeypoint.new(1, H * 0.42) })
+	ink.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, H * 0.1), NumberSequenceKeypoint.new(1, H * 0.16) })
 	ink.Squash = NumberSequence.new(-0.6)
-	ink.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.1), NumberSequenceKeypoint.new(1, 1) })
-	ink.Lifetime = NumberRange.new(0.18, 0.3)
+	ink.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.3), NumberSequenceKeypoint.new(1, 1) })
+	ink.Lifetime = NumberRange.new(0.1, 0.18)
 	ink.Speed = NumberRange.new(0, 1)
 	ink.Rotation = NumberRange.new(-12, 12)
 	ink.Orientation = Enum.ParticleOrientation.FacingCamera
-	ink.Rate = 70
+	ink.Rate = 24
 	ink.Parent = mid
 	if o.setHidden then
 		o.setHidden(true)

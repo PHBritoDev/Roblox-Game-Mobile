@@ -230,7 +230,7 @@ E.LIST = {
 		tempo = 1.55,
 		gait = { weight = 0.9, bounce = 0.5, swing = 0.8, hover = 0.0 },
 		stance = { crouch = 9, lean = 5, guard = 0.95 },
-		moves = { "T8_Verdict", "T8_Sentence", "T8_Ascension", "JudgmentArc", "T8_Judgment" },
+		moves = { "T8_Verdict", "T8_Sentence", "T8_Ascension", "T8_HaloSpin", "T8_Judgment" },
 		air = "T8_AirVerdict",
 		dash = "T8_Charge",
 		plunge = "T8_Descent",

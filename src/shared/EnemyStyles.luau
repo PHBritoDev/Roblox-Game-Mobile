@@ -54,7 +54,7 @@ S.E06 = {
 	name = "Presa Espinhenta", height = 7.5, biome = "Inferno",
 	weapon = { R = "W_E06", len = 4.6 }, hands = "R",
 	gait = { weight = 0.85, bounce = 0.8, swing = 1.2 }, stance = { crouch = 14, lean = 16, guard = 0.5 },
-	combos = { { "Cleave", "Backhand", "Thrust" }, { "Thrust", "Cleave", "Backhand", "Cleave" }, { "Backhand", "Rising", "Overhead" }, { "Fencer", "Cleave", "Backhand" } },
+	combos = { { "Cleave", "Backhand", "Thrust" }, { "Thrust", "Cleave", "Backhand", "Cleave" }, { "Backhand", "Rising", "Overhead" }, { "DashStrike", "Cleave", "Backhand" } },
 	ai = { tempo = 1.2, cancel = 0.06, reach = 8, pref = 7, aggr = 0.7, think = 0.3, evade = 0.32, feint = 0.2, punish = 0.55, dashIn = 0.5,
 		dashOut = 0.5, gapCloser = "DashStrike", gap = 0.4, comboGap = 0.06, armor = 0, speed = 1.15 },
 	fx = { core = Color3.fromRGB(255, 200, 210), a = Color3.fromRGB(230, 30, 60), b = Color3.fromRGB(60, 0, 12),
@@ -107,9 +107,9 @@ S.E11 = {
 	weapon = { R = "W_E11", len = 4.8 }, hands = "R",
 	fly = true, -- alado: decola, persegue pelo ar e mergulha
 	gait = { weight = 0.7, bounce = 0.5, swing = 0.8, hover = 0.6 }, stance = { crouch = 4, lean = 4, guard = 0.6 },
-	combos = { { "Cleave", "Backhand", "Fencer" }, { "Thrust", "Rising", "Overhead" }, { "Fencer", "Cleave", "Backhand", "Cleave" }, { "Feint", "Fencer", "Cleave" } },
+	combos = { { "Cleave", "Backhand", "DashStrike" }, { "Thrust", "Rising", "Overhead" }, { "DashStrike", "Cleave", "Backhand", "Cleave" }, { "Feint", "DashStrike", "Cleave" } },
 	ai = { tempo = 1.15, cancel = 0.07, reach = 8.5, pref = 7.5, aggr = 0.6, think = 0.32, evade = 0.4, feint = 0.22, punish = 0.5, dashIn = 0.4,
-		dashOut = 0.55, gapCloser = "Fencer", gap = 0.45, comboGap = 0.1, armor = 0, speed = 1.1 },
+		dashOut = 0.55, gapCloser = "DashStrike", gap = 0.45, comboGap = 0.1, armor = 0, speed = 1.1 },
 	fx = { core = Color3.fromRGB(255, 255, 240), a = Color3.fromRGB(255, 220, 130), b = Color3.fromRGB(150, 200, 255),
 		aura = "holy", sig = "feather" },
 }
@@ -129,9 +129,9 @@ S.E13 = {
 	weapon = { R = "W_E13a", L = "W_E13b", len = 8, roll = -17, rollL = 17 }, hands = "B",
 	fly = true, -- alado: decola, persegue pelo ar e mergulha
 	gait = { weight = 0.9, bounce = 0.4, swing = 0.5, hover = 0.8 }, stance = { crouch = 6, lean = 4, guard = 0.9 },
-	combos = { { "DualCross", "Flurry", "Spin" }, { "Fencer", "Fencer_L", "DualCross", "Flurry" }, { "Cleave", "Backhand_L", "Cleave", "Backhand_L" }, { "JumpSlash", "DualCross" } },
+	combos = { { "DualCross", "Flurry", "Spin" }, { "DashStrike", "Backhand_L", "DualCross", "Flurry" }, { "Cleave", "Backhand_L", "Cleave", "Backhand_L" }, { "JumpSlash", "DualCross" } },
 	ai = { tempo = 1.15, cancel = 0.06, reach = 13, pref = 11, aggr = 0.7, think = 0.28, evade = 0.35, feint = 0.2, punish = 0.6, dashIn = 0.45,
-		dashOut = 0.5, gapCloser = "Fencer", gap = 0.5, comboGap = 0.08, armor = 1, speed = 1.05 },
+		dashOut = 0.5, gapCloser = "DashStrike", gap = 0.5, comboGap = 0.08, armor = 1, speed = 1.05 },
 	fx = { core = Color3.fromRGB(255, 255, 255), a = Color3.fromRGB(120, 210, 255), a2 = Color3.fromRGB(255, 215, 120),
 		b = Color3.fromRGB(60, 120, 255), aura = "radiant", sig = "twin_seraph" },
 }
@@ -154,10 +154,10 @@ S.E14 = {
 	fly = true,
 	gait = { weight = 0.95, bounce = 0.4, swing = 0.6, hover = 0.6 }, stance = { crouch = 8, lean = 6, guard = 0.85 },
 	-- esgrima celeste: estocadas em sequencia, cortes ascendentes e giro
-	combos = { { "Fencer", "Thrust", "Cleave", "Backhand" }, { "Rising", "Overhead", "Spin" }, { "Thrust", "Thrust", "Fencer", "Cleave" },
+	combos = { { "DashStrike", "Thrust", "Cleave", "Backhand" }, { "Rising", "Overhead", "Spin" }, { "Thrust", "Thrust", "DashStrike", "Cleave" },
 		{ "JumpSlash", "Cleave", "Backhand" } },
 	ai = { tempo = 1.18, cancel = 0.06, reach = 12, pref = 10, aggr = 0.72, think = 0.26, evade = 0.38, feint = 0.22, punish = 0.6, dashIn = 0.5,
-		dashOut = 0.5, gapCloser = "Fencer", gap = 0.5, comboGap = 0.07, armor = 1, speed = 1.05 },
+		dashOut = 0.5, gapCloser = "DashStrike", gap = 0.5, comboGap = 0.07, armor = 1, speed = 1.05 },
 	fx = { core = Color3.fromRGB(255, 255, 255), a = Color3.fromRGB(255, 226, 150), b = Color3.fromRGB(200, 150, 60),
 		aura = "holy", sig = "judgment" },
 }
@@ -167,10 +167,10 @@ S.E15 = {
 	fly = true, -- seis asas: decola com frequencia, recua pelo ar e mergulha
 	gait = { weight = 1.0, bounce = 0.3, swing = 0.5, hover = 1.0 }, stance = { crouch = 6, lean = 6, guard = 0.9 },
 	-- esgrima solar: estocadas em rajada, cortes ascendentes, giros e mergulho com salto
-	combos = { { "Fencer", "Thrust", "Cleave", "Backhand", "Spin" }, { "Rising", "Overhead", "Spin" }, { "Thrust", "Thrust", "Fencer", "Rising" },
-		{ "JumpSlash", "Cleave", "Backhand", "Overhead" }, { "Feint", "Fencer", "Rising", "Overhead" } },
+	combos = { { "DashStrike", "Thrust", "Cleave", "Backhand", "Spin" }, { "Rising", "Overhead", "Spin" }, { "Thrust", "Thrust", "DashStrike", "Rising" },
+		{ "JumpSlash", "Cleave", "Backhand", "Overhead" }, { "Feint", "DashStrike", "Rising", "Overhead" } },
 	ai = { tempo = 1.15, cancel = 0.05, reach = 17, pref = 13, aggr = 0.85, think = 0.24, evade = 0.35, feint = 0.25, punish = 0.7, dashIn = 0.55,
-		dashOut = 0.45, gapCloser = "Fencer", gap = 0.6, comboGap = 0.06, armor = 3, speed = 1.05, roar = true },
+		dashOut = 0.45, gapCloser = "DashStrike", gap = 0.6, comboGap = 0.06, armor = 3, speed = 1.05, roar = true },
 	fx = { core = Color3.fromRGB(255, 255, 255), a = Color3.fromRGB(255, 214, 110), a2 = Color3.fromRGB(150, 210, 255),
 		b = Color3.fromRGB(200, 140, 40), aura = "radiant", sig = "judgment" },
 }
@@ -224,95 +224,114 @@ S.FURY = {
 }
 
 -- =====================================================================================
--- ESGRIMA PROPRIA POR INIMIGO (rodada 08/12): correntes novas, combos aereos (airCombos, so em voo),
--- anti-aereo (antiAir: salto que alcanca quem voa) e assinaturas de VFX separadas das evolucoes do jogador.
+-- ESGRIMA PROPRIA POR INIMIGO (rodada 08/12, refeita): cada inimigo usa golpes EXCLUSIVOS convertidos da biblioteca
+-- de animacoes do Meshy (M_Exx_*) somados a golpes-base de inimigo. NENHUM golpe das evolucoes do jogador
+-- (T1..T8, Claw*, DualCross, Flurry, Thrust, TailWhip, JudgmentArc, F4..F8) aparece aqui (verificado no Studio
+-- ao sincronizar). airCombos = combos em voo; antiAir = salto que alcanca quem voa.
 -- =====================================================================================
--- Lava 1 — Ticao Rachado (o mais fraco): mais variedade, le melhor o jogador, golpes de clava pesados
+-- Lava 1 — Ticao Rachado: clava, marretada dupla do Meshy
 S.E01.combos = {
-	{ "Cleave", "Backhand", "T3_Uppercut" }, { "T5_Chop", "T5_Hook", "Overhead" }, { "Bash", "Cleave", "Backhand", "T3_Heave" },
-	{ "Rising", "Overhead", "Bash" }, { "Feint", "T5_Chop", "Backhand", "Overhead" },
+	{ "Cleave", "Backhand", "M_E01_Marreta" }, { "Bash", "M_E01_Marreta" }, { "Rising", "Overhead", "Bash" },
+	{ "Feint", "Cleave", "M_E01_Marreta" }, { "Cleave", "Backhand", "Overhead" },
 }
 S.E01.ai.think, S.E01.ai.evade, S.E01.ai.punish, S.E01.ai.feint, S.E01.ai.comboGap = 0.34, 0.26, 0.45, 0.12, 0.09
--- Lava 2 — Brutamontes de Magma: esgrima pesada propria (estocada longa, contra-ataque, esmagamento)
+-- Lava 2 — Brutamontes de Magma: terremoto (tres pancadas no chao) e machadada carregada
 S.E02.combos = {
-	{ "T2_Lunge", "Cleave", "Backhand", "Overhead" }, { "Thrust", "T2_Riposte", "Overhead" }, { "Overhead", "Bash", "T3_Quake" },
-	{ "Cleave", "Backhand", "Rising", "LeapSlam" }, { "Feint", "T2_Lunge", "T3_Uppercut" },
+	{ "Overhead", "Bash", "M_E02_Terremoto" }, { "Cleave", "Backhand", "M_E02_Machadada" }, { "M_E02_Machadada", "Bash" },
+	{ "Feint", "Overhead", "M_E02_Terremoto" }, { "Bash", "Cleave", "LeapSlam" },
 }
 S.E02.ai.feint, S.E02.ai.punish = 0.2, 0.5
--- Lava mini boss — Colosso da Erupcao: espada de lava gigante, peso real, salto anti-voo
+S.E02.fx.sig = "lava_quake"
+-- Lava mini boss — Colosso da Erupcao: investida e corte carregado, salto anti-voo
 S.E03.combos = {
-	{ "T3_Heave", "T3_Wheel", "LeapSlam" }, { "Cleave", "Backhand", "T3_Uppercut", "T3_Eruption" }, { "Overhead", "Rising", "T3_Quake" },
-	{ "Thrust", "Cleave", "Backhand", "Spin" }, { "JumpSlash", "T3_Heave", "Spin" }, { "Feint", "T3_Heave", "T3_Uppercut", "T3_Quake" },
+	{ "M_E03_Investida", "Cleave", "M_E03_CorteCarregado" }, { "Overhead", "Rising", "M_E03_CorteCarregado" }, { "JumpSlash", "Backhand", "Spin" },
+	{ "Cleave", "Backhand", "Spin", "LeapSlam" }, { "Feint", "M_E03_CorteCarregado", "LeapSlam" }, { "M_E03_Investida", "Overhead" },
 }
 S.E03.antiAir = "AntiAirSlam"
--- Lava boss — Ignivar: foice + cauda + asas (combos de chao com a cauda e combos aereos proprios)
+-- Lava boss — Ignivar: foice (ceifa longa, giro), cauda (chicote invertido, martelo) e asas
 S.E04.combos = {
-	{ "Reap", "SpinRev", "Reap", "TailWhip" }, { "Rising", "Overhead", "Reap", "TailSlam" }, { "TailWhip", "SpinRev", "LeapSlam" },
-	{ "Feint", "Reap", "Rising", "Reap" }, { "JumpSlash", "Reap", "TailWhip" }, { "Reap", "TailSlam", "SpinRev", "Overhead" },
+	{ "Reap", "SpinRev", "M_E04_GiroFoice" }, { "M_E04_Ceifa", "TailSlam" }, { "TailLash", "SpinRev", "LeapSlam" },
+	{ "Feint", "Reap", "Rising", "M_E04_GiroFoice" }, { "JumpSlash", "Reap", "TailLash" }, { "Reap", "TailSlam", "M_E04_Ceifa" },
 }
-S.E04.airCombos = { { "FA_Reap", "FA_SpinRev", "FA_Rising" }, { "FA_Reap", "FA_TailWhip", "FA_Reap" }, { "FA_Rising", "FA_Reap", "DiveStrike" } }
--- Inferno 1 — Diabrete das Brasas (chifre, duas laminas curtas): tesouras rapidas e VFX proprio
+S.E04.airCombos = { { "FA_Reap", "FA_SpinRev", "FA_E04_Giro" }, { "FA_Reap", "FA_TailLash", "FA_Rising" }, { "FA_E04_Giro", "FA_Reap", "DiveStrike" } }
+-- Inferno 1 — Diabrete das Brasas: tesoura dupla e chute giratorio
 S.E05.height *= 1.12
 S.E05.combos = {
-	{ "Thrust", "Thrust_L", "T6_Scissor" }, { "DualCross", "Flurry", "Cleave", "Backhand_L" }, { "Cleave", "Backhand_L", "Spin" },
-	{ "DashStrike", "T6_Scissor", "Thrust_L" }, { "Flurry", "DualCross", "T6_Scissor" },
+	{ "M_E05_TesouraDupla", "Cleave", "Backhand_L" }, { "DashStrike", "M_E05_ChuteGiro" }, { "Cleave", "Backhand_L", "Spin" },
+	{ "DashStrike", "Backhand_L", "M_E05_TesouraDupla" }, { "Feint", "M_E05_ChuteGiro", "M_E05_TesouraDupla" },
 }
 S.E05.fx.sig = "horn_twin"
 S.E05.fx.a2 = Color3.fromRGB(255, 190, 70)
+-- Inferno — Presa Espinhenta: estocada dupla
 S.E06.height *= 1.12
--- Inferno — Arauto Alado das Almas: roxo + tom complementar (verde-limao espectral), combos no chao e no ar
+S.E06.combos = {
+	{ "Cleave", "Backhand", "M_E06_Estocada" }, { "M_E06_Estocada", "Cleave", "Backhand", "Cleave" }, { "Backhand", "Rising", "Overhead" },
+	{ "DashStrike", "Cleave", "Backhand" }, { "Feint", "M_E06_Estocada", "Rising" },
+}
+-- Inferno — Ceifador Encapuzado: ceifa ascendente e corte reverso
+S.E07.combos = {
+	{ "Reap", "ReapBack", "M_E07_CeifaAscendente" }, { "M_E07_CorteReverso", "Overhead", "Reap" }, { "Cleave", "ReapBack", "Spin" },
+	{ "Feint", "M_E07_CorteReverso", "M_E07_CeifaAscendente" },
+}
+-- Inferno — Arauto Alado das Almas: ritual de almas e salto; combos aereos
 S.E08.fx.a2 = Color3.fromRGB(170, 255, 120)
 S.E08.combos = {
-	{ "Spin", "Overhead", "Rising" }, { "Thrust", "Cleave", "Backhand_L", "Overhead" }, { "Rising", "Spin", "LeapSlam" },
-	{ "Cleave", "Backhand", "JumpSlash" }, { "Feint", "Thrust", "Spin" },
+	{ "Spin", "Overhead", "M_E08_SaltoDasAlmas" }, { "M_E08_RitualDeAlmas", "Overhead" }, { "Rising", "Spin", "LeapSlam" },
+	{ "Cleave", "Backhand", "JumpSlash" }, { "Feint", "M_E08_RitualDeAlmas" },
 }
-S.E08.airCombos = { { "FA_Cleave", "FA_Backhand", "FA_Spin" }, { "FA_Thrust", "FA_Overhead", "DiveStrike" }, { "FA_Spin", "FA_Cleave", "FA_Overhead" } }
--- Inferno mini boss — Garra do Abismo: rasgos encadeados e salto anti-voo que esmaga no chao
+S.E08.airCombos = { { "FA_Cleave", "FA_Backhand", "FA_E08_Ritual" }, { "FA_Overhead", "FA_Spin", "DiveStrike" }, { "FA_E08_Ritual", "FA_Cleave", "FA_Overhead" } }
+-- Inferno mini boss — Garra do Abismo: SEM os golpes da Garra de Ignivar (TT4). Dilacerar, rasgos e bote voador
+-- (punhos/garras do Meshy), bote e salto anti-voo; VFX proprio (abyss_rend: rasgos escuros com estilhacos)
 S.E09.combos = {
-	{ "ClawR", "ClawL", "T4_Rend" }, { "ClawL", "ClawR", "Pounce" }, { "ClawR", "ClawL", "ClawR", "T4_Frenzy" },
-	{ "ClawStorm", "ClawR", "ClawL" }, { "Pounce", "ClawRake", "ClawL", "ClawR" }, { "T4_Rend", "ClawStorm", "Pounce" },
+	{ "M_E09_Dilacerar", "M_E09_Rasgos" }, { "M_E09_Rasgos", "M_E09_BoteVoador" }, { "M_E09_BoteVoador", "M_E09_Dilacerar" },
+	{ "Spin", "M_E09_Rasgos" }, { "M_E09_BoteVoador", "M_E09_Dilacerar", "M_E09_Rasgos" },
 }
 S.E09.antiAir = "AntiAirSlam"
--- Inferno boss — Emperathor: duas espadas, cauda e quatro asas
+S.E09.fx.sig = "abyss_rend"
+-- Inferno boss — Emperathor: turbilhao e sentenca de duas laminas, cauda
 S.E10.combos = {
-	{ "DualCross", "T6_Scissor", "Flurry", "TailWhip" }, { "Cleave", "Backhand_L", "Cleave", "T6_Abyss" }, { "Flurry", "TailSlam", "LeapSlam" },
-	{ "Thrust", "Thrust_L", "T6_Scissor", "Spin" }, { "JumpSlash", "DualCross", "TailWhip" }, { "Feint", "DualCross", "TailSlam", "Flurry" },
+	{ "M_E10_SentencaDupla", "TailLash" }, { "Cleave", "Backhand_L", "Cleave", "M_E10_TurbilhaoDuplo" }, { "TailSlam", "LeapSlam" },
+	{ "JumpSlash", "M_E10_SentencaDupla" }, { "Feint", "M_E10_TurbilhaoDuplo", "TailSlam" }, { "DashStrike", "Backhand_L", "Spin", "TailLash" },
 }
-S.E10.airCombos = { { "FA_DualCross", "FA_Scissor", "FA_Spin" }, { "FA_Scissor", "FA_TailWhip", "DiveStrike" }, { "FA_Cleave", "FA_DualCross", "FA_Scissor" } }
+S.E10.airCombos = { { "FA_E10_Turbilhao", "FA_TailLash" }, { "FA_Cleave", "FA_Spin", "DiveStrike" }, { "FA_E10_Sentenca", "FA_Cleave", "FA_Spin" } }
 S.E10.fx.sig = "demon_dual"
--- Ceu 1 — Querubim: no chao e no ar
+-- Ceu 1 — Querubim: corte leve rapido e chute celeste
 S.E11.combos = {
-	{ "Cleave", "Backhand", "Fencer" }, { "Thrust", "Rising", "Overhead" }, { "Fencer", "Cleave", "Backhand", "Cleave" },
-	{ "Feint", "Fencer", "Rising" }, { "T2_Lunge", "Backhand", "Overhead" },
+	{ "Cleave", "Backhand", "M_E11_CorteLeve" }, { "M_E11_ChuteCeleste", "Overhead" }, { "DashStrike", "Cleave", "Backhand", "M_E11_CorteLeve" },
+	{ "Feint", "DashStrike", "Rising" }, { "M_E11_CorteLeve", "M_E11_CorteLeve", "M_E11_ChuteCeleste" },
 }
-S.E11.airCombos = { { "FA_Fencer", "FA_Cleave", "FA_Backhand" }, { "FA_Rising", "FA_Overhead", "DiveStrike" } }
--- Serafim do Juizo: esgrima refeita (estocada, contra-ataque, veredito) e combate aereo
+S.E11.airCombos = { { "FA_Rising", "FA_E11_Corte", "FA_Backhand" }, { "FA_Rising", "FA_Overhead", "DiveStrike" }, { "FA_E11_Corte", "FA_E11_Corte", "FA_Cleave" } }
+-- Serafim do Juizo: trindade serafica (quatro cortes com avanco)
 S.E12.combos = {
-	{ "T2_Lunge", "T2_Riposte", "Overhead" }, { "Fencer", "Thrust", "T8_Verdict" }, { "Feint", "T2_Lunge", "Rising", "Overhead" },
-	{ "Cleave", "Backhand", "T2_PetalCross" }, { "T2_Riposte", "T8_Sentence" },
+	{ "M_E12_TrindadeSerafica" }, { "DashStrike", "Overhead", "M_E12_TrindadeSerafica" }, { "Feint", "Rising", "Overhead" },
+	{ "Cleave", "Backhand", "Rising" }, { "Overhead", "Spin", "Overhead" },
 }
-S.E12.airCombos = { { "FA_Lunge", "FA_Riposte", "FA_Overhead" }, { "FA_Fencer", "FA_Rising", "DiveStrike" } }
+S.E12.airCombos = { { "FA_E12_Trindade", "FA_Overhead" }, { "FA_Rising", "FA_Rising", "DiveStrike" }, { "FA_Rising", "FA_E12_Trindade" } }
 S.E12.fx.sig = "seraph"
--- Arcanjo das Seis Asas: laminas gemeas celestes
+-- Arcanjo das Seis Asas: rajada gemea
 S.E13.combos = {
-	{ "DualCross", "T6_Scissor", "Flurry" }, { "Fencer", "Fencer_L", "DualCross", "Flurry" }, { "Cleave", "Backhand_L", "T6_Scissor" },
-	{ "JumpSlash", "DualCross", "Spin" }, { "Thrust", "Thrust_L", "DualCross" },
+	{ "M_E13_RajadaGemea", "Cleave", "Backhand_L" }, { "DashStrike", "Backhand_L", "M_E13_RajadaGemea" }, { "Cleave", "Backhand_L", "Spin" },
+	{ "JumpSlash", "M_E13_RajadaGemea", "Spin" }, { "Rising", "Overhead", "Backhand_L" },
 }
-S.E13.airCombos = { { "FA_DualCross", "FA_Scissor", "FA_Fencer" }, { "FA_Scissor", "FA_Spin", "DiveStrike" } }
--- Ceu mini boss — Seraphel
+S.E13.airCombos = { { "FA_E13_Rajada", "FA_Rising", "FA_Spin" }, { "FA_Cleave", "FA_E13_Rajada", "DiveStrike" } }
+-- Ceu mini boss — Seraphel: esgrima do guardiao (cinco golpes)
 S.E14.combos = {
-	{ "Fencer", "Thrust", "T2_Riposte", "Cleave" }, { "Rising", "Overhead", "JudgmentArc" }, { "Thrust", "Thrust", "Fencer", "T8_Sentence" },
-	{ "JumpSlash", "Cleave", "Backhand" }, { "Feint", "T2_Lunge", "Rising", "Overhead" },
+	{ "M_E14_EsgrimaDoGuardiao" }, { "Rising", "Overhead", "Spin" }, { "DashStrike", "Cleave", "Backhand", "Rising" },
+	{ "JumpSlash", "Cleave", "Backhand" }, { "Feint", "DashStrike", "M_E14_EsgrimaDoGuardiao" },
 }
-S.E14.airCombos = { { "FA_Fencer", "F8_Verdict", "F8_Halo" }, { "FA_Lunge", "FA_Rising", "DiveStrike" } }
+S.E14.airCombos = { { "FA_E14_Esgrima", "FA_Rising" }, { "FA_Rising", "FA_Rising", "DiveStrike" }, { "FA_Overhead", "FA_E14_Esgrima" } }
 S.E14.fx.sig = "seraph_guard"
--- Ceu boss — Aurelion: esgrima divina refeita, combate aereo longo
+-- Ceu boss — Aurelion: julgamento solar (giro + salto + golpe de cima)
 S.E15.combos = {
-	{ "T2_Lunge", "T2_Riposte", "T8_Verdict", "Spin" }, { "Rising", "T8_Sentence", "JudgmentArc" }, { "Fencer", "Thrust", "T2_PetalCross", "T8_Judgment" },
-	{ "JumpSlash", "Cleave", "Backhand", "Overhead" }, { "Feint", "T2_Fleche", "Rising", "T8_Ascension" },
+	{ "DashStrike", "Cleave", "Backhand", "M_E15_JulgamentoSolar" }, { "Rising", "Overhead", "Spin" }, { "JumpSlash", "Cleave", "Backhand", "Overhead" },
+	{ "Feint", "DashStrike", "Rising", "M_E15_JulgamentoSolar" }, { "M_E15_JulgamentoSolar", "Spin" },
 }
-S.E15.airCombos = { { "F8_Verdict", "F8_Sentence", "F8_Halo" }, { "FA_Lunge", "FA_Riposte", "F8_Descent" }, { "FA_Fencer", "F8_Halo", "DiveStrike" } }
+S.E15.airCombos = { { "FA_E15_Julgamento", "FA_Rising", "FA_Spin" }, { "FA_Overhead", "FA_E15_Julgamento" }, { "FA_Rising", "FA_Overhead", "DiveStrike" } }
 S.E15.fx.sig = "divine"
+-- golpe de aproximacao proprio (antes alguns usavam golpes das evolucoes)
+S.E06.ai.gapCloser = "M_E06_Estocada"
+S.E09.ai.gapCloser = "M_E09_BoteVoador"
+S.E11.ai.gapCloser = "DashStrike"
 
 -- Corpos 25% maiores (igual ao jogador, CharacterRigBuilder.BODY_SCALE): altura, arma e distancias de luta
 S.BODY_SCALE = 1.25
@@ -379,6 +398,32 @@ S.HANDS.TT5 = { R = { 0.0069, -0.0777, 0.0201 }, L = { -0.0054, -0.0808, 0.0249 
 S.HANDS.TT6 = { R = { 0.008, -0.0792, 0.0155 }, L = { -0.008, -0.0792, 0.0155 } }
 S.HANDS.TT7 = { R = { -0.0006, -0.0522, 0.0145 }, L = { 0.0011, -0.0513, 0.0155 } }
 S.HANDS.TT8 = { R = { -0.03, -0.055, 0.01 }, L = { 0.03, -0.055, 0.01 } }
+
+-- FIST_BEGIN (gerado por fist.py: punho fechado medido na malha; G = centro do punho a partir do osso da mao,
+-- a = eixo do cabo; quadro do modelo X dir, Y cima, Z tras; fracoes da altura da malha)
+S.FIST = S.FIST or {}
+S.FIST.E01 = { R = { G = { -0.0289, 0.0732, 0.0056 }, a = { -0.2716, 0.2433, -0.9311 } } }
+S.FIST.E02 = { R = { G = { -0.0113, -0.0352, 0.0134 }, a = { -0.8964, 0.1256, -0.4251 } } }
+S.FIST.E03 = { R = { G = { 0.0186, -0.065, -0.0255 }, a = { 0.8454, 0.387, -0.3683 } } }
+S.FIST.E04 = { R = { G = { -0.0225, -0.0767, -0.0254 }, a = { -0.3776, 0.3887, -0.8404 } } }
+S.FIST.E05 = { R = { G = { 0.0109, -0.0571, 0.0093 }, a = { -0.7415, -0.243, -0.6254 } }, L = { G = { -0.0085, -0.0577, 0.0103 }, a = { -0.6791, 0.225, 0.6987 } } }
+S.FIST.E06 = { R = { G = { -0.0196, -0.044, 0.0019 }, a = { -0.6727, 0.2699, -0.6889 } } }
+S.FIST.E07 = { R = { G = { -0.0302, -0.0292, -0.0071 }, a = { 0.0132, 0.2243, -0.9744 } } }
+S.FIST.E08 = { R = { G = { 0.0231, -0.0585, -0.0319 }, a = { -0.617, 0.1749, -0.7673 } } }
+S.FIST.E10 = { R = { G = { -0.0067, -0.0556, -0.029 }, a = { 0.9512, 0.045, -0.3054 } }, L = { G = { -0.0076, 0.0268, 0.0011 }, a = { -0.6906, 0.4519, 0.5647 } } }
+S.FIST.E11 = { R = { G = { 0.0107, -0.0569, -0.0403 }, a = { -0.2356, 0.345, -0.9085 }, bone = "LowerArm" } }
+S.FIST.E12 = { R = { G = { -0.0152, -0.05, -0.0301 }, a = { -0.1907, 0.3345, -0.9229 }, bone = "LowerArm" } }
+S.FIST.E13 = { R = { G = { -0.0075, -0.0369, -0.0386 }, a = { -0.4985, 0.0214, -0.8666 }, bone = "LowerArm" }, L = { G = { -0.0073, -0.0357, -0.0383 }, a = { -0.497, -0.0104, 0.8677 }, bone = "LowerArm" } }
+S.FIST.E14 = { R = { G = { 0.0047, -0.0142, 0.0078 }, a = { 0.3528, -0.0391, -0.9349 } } }
+S.FIST.E15 = { R = { G = { 0.0169, -0.0313, -0.0311 }, a = { 0.6446, 0.6856, -0.3385 } } }
+S.FIST.TT1 = { R = { G = { 0.0121, -0.0799, 0.0025 }, a = { -0.3185, -0.0774, -0.9447 } } }
+S.FIST.TT2 = { R = { G = { 0.0302, -0.0672, 0.0108 }, a = { -0.6314, -0.3917, -0.6692 } } }
+S.FIST.TT3 = { R = { G = { 0.0207, -0.0835, -0.0036 }, a = { -0.5248, -0.0933, -0.8461 } } }
+S.FIST.TT5 = { R = { G = { -0.0296, -0.0598, -0.001 }, a = { -0.4918, 0.2578, -0.8317 } } }
+S.FIST.TT6 = { R = { G = { -0.0319, -0.067, 0.0064 }, a = { -0.6045, 0.214, -0.7674 } }, L = { G = { 0.0218, -0.0703, 0.0044 }, a = { -0.5456, -0.1174, 0.8298 } } }
+S.FIST.TT7 = { R = { G = { -0.0171, -0.0448, -0.003 }, a = { -0.4729, 0.2378, -0.8484 } } }
+S.FIST.TT8 = { R = { G = { 0.0421, -0.0243, -0.0331 }, a = { 0.5852, 0.7948, 0.1611 } } }
+-- FIST_END
 
 -- So ativa a skin se o modelo ja estiver em ReplicatedStorage.EnemySkins (fallback seguro para o rig antigo)
 function S.available(skin)
