@@ -8,8 +8,8 @@ from scene_quality import navigation_failures
 def valid_navigation():
     routes = []
     for name, offsets in (
-        ("main", (-4, 0, 4)), ("bridge", (-3, 0, 3)),
-        ("lake", (-3, 0, 3)), ("river", (-3, 0, 3))
+        ("main", (-4, 0, 4)), ("east", (-3, 0, 3)),
+        ("west", (-3, 0, 3)), ("south", (-3, 0, 3))
     ):
         for offset in offsets:
             count = 140 if name == "main" else 10

@@ -40,7 +40,7 @@ local function part(parent, name, size, cf, color, material, props)
 end
 
 local function lanternProxy(parent, name, pos, yaw, scale)
-	local p = part(parent, name, Vector3.new(2.2, 6, 2.2) * scale, CFrame.new(pos + Vector3.new(0, 3 * scale, 0)), STONE, nil, { Transparency = 1 })
+	local p = part(parent, name, Vector3.new(2.2, 6, 2.2) * scale, CFrame.new(pos + Vector3.new(0, 3 * scale, 0)), STONE, nil, { Transparency = 1, CanTouch = false })
 	p:SetAttribute("CollisionRole", "Prop3D")
 	p:SetAttribute("PropShadow", true)
 	p:SetAttribute("PropScale", scale)
@@ -66,7 +66,7 @@ local function treeProxy(parent, pos, scale, yaw, palette)
 	m:SetAttribute("TreeBasePos", pos)
 	m:SetAttribute("TreeScale", scale)
 	m:SetAttribute("PaletteIdx", palette)
-	local trunk = part(m, "Colisao de tronco", Vector3.new(5.5 * scale, 16 * scale, 5.5 * scale), CFrame.new(pos + Vector3.new(0, 8 * scale, 0)), WOOD, nil, { Transparency = 1 })
+	local trunk = part(m, "Colisao de tronco", Vector3.new(5.5 * scale, 16 * scale, 5.5 * scale), CFrame.new(pos + Vector3.new(0, 8 * scale, 0)), WOOD, nil, { Transparency = 1, CanTouch = false })
 	trunk:SetAttribute("CollisionRole", "Trunk")
 	trunk:SetAttribute("BlenderVisualProxy", true)
 	m.PrimaryPart = trunk

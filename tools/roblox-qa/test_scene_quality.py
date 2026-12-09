@@ -7,8 +7,8 @@ from scene_quality import evaluate
 
 def flat_scene():
     routes = []
-    for name, offsets in (("main", (-4, 0, 4)), ("bridge", (-3, 0, 3)),
-                          ("lake", (-3, 0, 3)), ("river", (-3, 0, 3))):
+    for name, offsets in (("main", (-4, 0, 4)), ("east", (-3, 0, 3)),
+                          ("west", (-3, 0, 3)), ("south", (-3, 0, 3))):
         for offset in offsets:
             routes.append({"name": f"{name}:{offset}", "samples": [
                 {"x": offset, "z": 24-index*2, "y": 0, "normalY": 1,

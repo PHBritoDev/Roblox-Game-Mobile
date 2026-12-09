@@ -35,8 +35,8 @@ def navigation_failures(navigation):
     if not isinstance(navigation, dict) or not navigation:
         return ["Missing or malformed engine navigation measurements"]
     expected = {f"{name}:{offset}" for name, offsets in (
-        ("main", (-4, 0, 4)), ("bridge", (-3, 0, 3)),
-        ("lake", (-3, 0, 3)), ("river", (-3, 0, 3))) for offset in offsets}
+        ("main", (-4, 0, 4)), ("east", (-3, 0, 3)),
+        ("west", (-3, 0, 3)), ("south", (-3, 0, 3))) for offset in offsets}
     routes = navigation.get("routes", [])
     if not isinstance(routes, list) or not all(isinstance(route, dict) and isinstance(route.get("name"), str) for route in routes):
         return ["Malformed navigation routes: expected named route objects"]

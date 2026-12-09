@@ -131,41 +131,30 @@ local function addRoute(name, positions)
  for _,position in positions do table.insert(route.samples,sampleFooting(position)) end
  table.insert(navigation.routes,route)
 end
-for _,offset in {-4,0,4} do
- local positions = {}
- for index=0,139 do
-  local z=24-index*2
-  table.insert(positions,Vector3.new(pathX(z)+offset,0,z))
- end
- addRoute("main:"..offset,positions)
-end
-local actualBridge = world:FindFirstChild("Ponte de madeira antiga",true)
-if actualBridge and actualBridge:IsA("BasePart") then
- local alongX = actualBridge.Size.X > actualBridge.Size.Z
- local halfLength = (if alongX then actualBridge.Size.X else actualBridge.Size.Z)*0.5
- for _,offset in {-3,0,3} do
+-- V37: rotas sobre as trilhas reais (planas em Y=0) a partir da borda da Praca Central.
+-- main = Corredor Norte; east/west/south = corredores Leste/Oeste/Sul.
+local QA_ROUTES = {
+ {name="main", a=Vector2.new(0,-75), b=Vector2.new(0,-353), offsets={-4,0,4}},
+ {name="east", a=Vector2.new(70,-11), b=Vector2.new(165,-45), offsets={-3,0,3}},
+ {name="west", a=Vector2.new(-70,-15), b=Vector2.new(-330,-165), offsets={-3,0,3}},
+ {name="south", a=Vector2.new(5,75), b=Vector2.new(15,330), offsets={-3,0,3}},
+}
+for _,spec in QA_ROUTES do
+ local delta = spec.b-spec.a
+ local length = delta.Magnitude
+ local along = delta.Unit
+ local side = Vector2.new(-along.Y,along.X)
+ local steps = math.ceil(length/2)
+ for _,offset in spec.offsets do
   local positions = {}
-  local steps = math.ceil((halfLength+10)*2/2)
   for index=0,steps do
-   local distance = -(halfLength+10)+(halfLength+10)*2*index/steps
-   local localPosition = if alongX then Vector3.new(distance,0,offset) else Vector3.new(offset,0,distance)
-   table.insert(positions,actualBridge.CFrame:PointToWorldSpace(localPosition))
+   local point = spec.a+along*(length*index/steps)+side*offset
+   table.insert(positions,Vector3.new(point.X,0,point.Y))
   end
-  addRoute("bridge:"..offset,positions)
+  addRoute(spec.name..":"..offset,positions)
  end
 end
-for _,destination in {{name="lake",x=-62,z=-151},{name="river",x=105,z=-89}} do
- for _,offset in {-3,0,3} do
-  local positions = {}
-  local startX = pathX(destination.z)
-  local steps = math.ceil(math.abs(destination.x-startX)/2)
-  for index=0,steps do
-   table.insert(positions,Vector3.new(startX+(destination.x-startX)*index/steps,0,destination.z+offset))
-  end
-  addRoute(destination.name..":"..offset,positions)
- end
-end
-local actualSpawn = world:FindFirstChildWhichIsA("SpawnLocation",true)
+local actualSpawn = world:FindFirstChildWhichIsA("SpawnLocation",true) or Workspace:FindFirstChild("Nascimento Dreamcore")
 if actualSpawn then
  navigation.spawn = {
   present=true, anchored=actualSpawn.Anchored, collidable=actualSpawn.CanCollide,
