@@ -2473,43 +2473,6 @@ do
 		local hit = Workspace:Raycast(pos + V3(0, 8, 0), V3(0, -40, 0), rp)
 		return if hit then hit.Position.Y + 0.1 else pos.Y - 2.8
 	end
-	-- fenda de lava: faixa neon fina deitada no chao com borda escura, que acende e esfria
-	local function fissure(token, from, to, w, life, delay)
-		local len = (to - from).Magnitude
-		if len < 0.2 then
-			return
-		end
-		local mid = (from + to) / 2
-		local cf = CFrame.lookAt(mid, to)
-		local lava = own(token, part({ Size = V3(w, 0.14, len), CFrame = cf, Color = LAVA_HOT, Transparency = 1 }))
-		local rim = own(token, part({ Size = V3(w * 3.4, 0.1, len + w), CFrame = cf * CF(0, -0.03, 0), Color = Color3.fromRGB(20, 12, 10), Material = Enum.Material.Basalt, Transparency = 1 }))
-		task.delay(delay or 0, function()
-			if not lava.Parent then
-				return
-			end
-			local t0 = os.clock()
-			local conn
-			conn = RunService.Heartbeat:Connect(function()
-				local t = os.clock() - t0
-				if t > life or not lava.Parent then
-					conn:Disconnect()
-					if lava.Parent then
-						lava:Destroy()
-						rim:Destroy()
-					end
-					return
-				end
-				local open = clamp(t / 0.12, 0, 1)
-				local cool = clamp((t - life * 0.45) / (life * 0.55), 0, 1)
-				lava.Size = V3(w * open, 0.12, len * open)
-				lava.Color = LAVA_HOT:Lerp(MAGMA, cool):Lerp(MAGMA_D, cool * cool)
-				lava.Transparency = cool ^ 2 * 0.9 + 0.05 * sin(t * 18)
-				rim.Size = V3(w * 3.4 * open, 0.1, (len + w) * open)
-				rim.Transparency = 0.15 + 0.85 * clamp((t - life + 0.6) / 0.6, 0, 1)
-			end)
-			ownConn(token, conn)
-		end)
-	end
 	-- geiser de lava: coluna de fogo em flipbook + jato de gotas incandescentes + anel no chao
 	local function geyser(token, pos, h, low)
 		if not VFXKit.budgetOk(pos) then
@@ -2537,32 +2500,163 @@ do
 		tw(l, 0.6, { Brightness = 0 })
 		kill(host, 0.9)
 	end
-	-- rocha basaltica que irrompe do chao (cunha inclinada com fenda acesa) e afunda depois
-	local function rockSpike(token, pos, outDir, h, delay, life)
-		task.delay(delay, function()
-			local w = h * (0.75 + rand() * 0.3)
-			local spike = own(token, part({ Size = V3(w, h, w * (0.8 + rand() * 0.3)), Color = ROCK, Material = Enum.Material.Basalt, Transparency = 0 }))
-			local wm = Instance.new("SpecialMesh")
-			wm.MeshType = Enum.MeshType.Wedge
-			wm.Parent = spike
-			local glow = own(token, part({ Size = V3(w * 0.12, h * 0.55, w * 0.7), Color = MAGMA, Transparency = 0.1 }))
-			local tilt = CFrame.Angles(rad(-22 - rand() * 18), rad(rand() * 50 - 25), rad(rand() * 24 - 12))
-			local base = CFrame.lookAt(pos, pos + outDir) * tilt
-			every(token, life, function(a, _, t)
-				local rise = clamp(t / 0.12, 0, 1)
-				rise = 1 - (1 - rise) ^ 3
-				local sink = clamp((a - 0.75) / 0.25, 0, 1)
-				local y = h * (rise - 1) * 0.5 - sink * h
-				spike.CFrame = base * CF(0, h * 0.5 + y, 0)
-				glow.CFrame = spike.CFrame * CF(0, -h * 0.1, 0)
-				glow.Color = MAGMA_Y:Lerp(MAGMA_D, a)
-				glow.Transparency = 0.1 + 0.9 * a
-			end, function()
-				spike:Destroy()
-				glow:Destroy()
+	-- CRATERA REAL (tecnica "battlegrounds crater"/Rock Module do DevForum): raycast le o MATERIAL e a COR do chao
+	-- atingido; o chao se parte em placas (crosta do proprio chao + corpo de terra/rocha por baixo) que saltam em anel
+	-- inclinadas para fora, ficam alguns segundos e afundam de volta; detritos do mesmo solo voam em arco, quicam e
+	-- assentam; poeira na cor da terra. Identidade vulcanica: brilho de magma so nas frestas na base das placas.
+	local function groundInfo(pos, ignore)
+		local rp = RaycastParams.new()
+		rp.FilterType = Enum.RaycastFilterType.Exclude
+		rp.FilterDescendantsInstances = { folder, VFXKit.folder(), Workspace:FindFirstChild("DreamcoreRPGEnemies") or folder, ignore or folder }
+		local hit = Workspace:Raycast(pos + V3(0, 8, 0), V3(0, -40, 0), rp)
+		if not hit then
+			return pos.Y - 2.8, Enum.Material.Ground, Color3.fromRGB(86, 70, 58)
+		end
+		local mat = hit.Material
+		local col
+		if hit.Instance:IsA("Terrain") then
+			local ok, c = pcall(function()
+				return Workspace.Terrain:GetMaterialColor(mat)
 			end)
-			VFXKit.emit("Smoke", pos + V3(0, 0.5, 0), 2, Color3.fromRGB(70, 56, 50))
+			col = if ok then c else Color3.fromRGB(86, 70, 58)
+		else
+			col = hit.Instance.Color
+		end
+		return hit.Position.Y, mat, col
+	end
+	local EARTH = Color3.fromRGB(64, 48, 40)
+	local function earthOf(col)
+		-- corpo da placa: terra escura puxando levemente o tom do chao
+		return EARTH:Lerp(col, 0.18)
+	end
+	local function crater(token, center, R, opts)
+		opts = opts or {}
+		local low = opts.low
+		local life = opts.life or 3
+		local hot = opts.hot ~= false
+		local _, mat, col = groundInfo(center, opts.ignore)
+		local earth = earthOf(col)
+		local dustCol = col:Lerp(Color3.fromRGB(150, 130, 112), 0.55)
+		local rings = opts.rings or { { r = R * 0.5, n = if low then 5 else 8, s = 0.75 }, { r = R, n = if low then 7 else 12, s = 1 } }
+		local plates = {}
+		for ri, rg in ipairs(rings) do
+			for i = 1, rg.n do
+				local ang = (i + rand() * 0.5) / rg.n * math.pi * 2 + ri * 0.4
+				local dirv = V3(cos(ang), 0, sin(ang))
+				local p = center + dirv * (rg.r * (0.88 + rand() * 0.24))
+				local gy2 = groundInfo(p, opts.ignore)
+				local sz = R * 0.34 * rg.s * (0.75 + rand() * 0.5)
+				local wv = sz * (0.8 + rand() * 0.5)
+				local lv = sz * (0.6 + rand() * 0.4)
+				local th = sz * (0.35 + rand() * 0.15)
+				local body = own(token, part({ Size = V3(wv, th, lv), Color = earth, Material = Enum.Material.Slate }))
+				local skin = own(token, part({ Size = V3(wv * 1.02, th * 0.28, lv * 1.02), Color = col, Material = mat }))
+				body.Material = Enum.Material.Slate
+				skin.Material = mat
+				local glow = nil
+				if hot and not low then
+					glow = own(token, part({ Size = V3(wv * 0.9, 0.12, 0.35), Color = MAGMA, Transparency = 0.15 }))
+				end
+				-- inclinada para fora: a borda voltada ao centro sobe (o chao foi empurrado de dentro para fora)
+				local tilt = rad(22 + rand() * 26) * (if ri == 1 then 1.25 else 1)
+				local yaw = rad(rand() * 24 - 12)
+				local base = CFrame.lookAt(V3(p.X, gy2, p.Z), V3(center.X, gy2, center.Z)) * CFrame.Angles(0, yaw, 0) * CFrame.Angles(tilt, 0, rad(rand() * 14 - 7))
+				table.insert(plates, { body = body, skin = skin, glow = glow, base = base, th = th, lv = lv, delay = (ri - 1) * 0.05 + rand() * 0.04 })
+			end
+		end
+		local t0 = os.clock()
+		local conn
+		conn = RunService.Heartbeat:Connect(function()
+			local t = os.clock() - t0
+			if t > life + 0.1 then
+				conn:Disconnect()
+				for _, P in ipairs(plates) do
+					P.body:Destroy()
+					P.skin:Destroy()
+					if P.glow then
+						P.glow:Destroy()
+					end
+				end
+				return
+			end
+			for _, P in ipairs(plates) do
+				local lt = t - P.delay
+				local k = clamp(lt / 0.11, 0, 1)
+				-- sobe com sobra (ease-out-back) e treme ao assentar
+				local back = 1 + 2.4 * (k - 1) ^ 3 + 1.4 * (k - 1) ^ 2
+				local settle = if lt > 0.11 and lt < 0.4 then sin((lt - 0.11) * 60) * 0.04 * (1 - (lt - 0.11) / 0.29) else 0
+				local sink = clamp((t - (life - 0.7)) / 0.7, 0, 1)
+				local y = -P.th * 1.6 * (1 - back) - sink * (P.th + P.lv * 0.6) + settle
+				local cf = P.base * CF(0, y + P.th * 0.2, 0)
+				P.body.CFrame = cf
+				P.skin.CFrame = cf * CF(0, P.th * 0.5, 0)
+				if P.glow then
+					-- fresta de magma na base da placa (lado voltado ao centro), esfria com o tempo
+					P.glow.CFrame = P.base * CF(0, -P.th * 0.1 + y * 0.3, -P.lv * 0.5)
+					local cool = clamp(t / life, 0, 1)
+					P.glow.Color = Color3.fromRGB(255, 150, 50):Lerp(MAGMA_D, cool)
+					P.glow.Transparency = if lt < 0 then 1 else 0.15 + 0.85 * cool ^ 1.5
+				end
+			end
 		end)
+		ownConn(token, conn)
+		-- centro: depressao escura (solo compactado) + poeira na cor da terra
+		local pit = own(token, part({ Shape = Enum.PartType.Cylinder, Size = V3(0.2, R * 0.9, R * 0.9), Color = earth:Lerp(Color3.new(0, 0, 0), 0.35), Material = Enum.Material.Slate,
+			CFrame = CF(V3(center.X, center.Y + 0.04, center.Z)) * CFrame.Angles(0, 0, math.pi / 2) }))
+		pit.Material = Enum.Material.Slate
+		task.delay(life - 0.5, function()
+			if pit.Parent then
+				tw(pit, 0.5, { Transparency = 1 })
+			end
+		end)
+		VFXKit.emit("Smoke", center + V3(0, 1, 0), if low then 6 else 12, dustCol)
+		for i = 1, (if low then 3 else 6) do
+			local ang = i / 6 * math.pi * 2
+			VFXKit.emit("Smoke", center + V3(cos(ang) * R * 0.8, 0.8, sin(ang) * R * 0.8), 2, dustCol)
+		end
+		-- detritos do mesmo solo: arco balistico, quicam uma vez e assentam
+		for _ = 1, (opts.debris or (if low then 5 else 10)) do
+			local s = R * 0.07 * (0.6 + rand() * 0.9)
+			local chunk = own(token, part({ Size = V3(s, s * (0.6 + rand() * 0.5), s * (0.7 + rand() * 0.6)), Color = if rand() < 0.5 then col else earth, Material = Enum.Material.Slate }))
+			chunk.Material = if rand() < 0.5 then mat else Enum.Material.Slate
+			local p0 = center + V3(rand() * 2 - 1, 0.6, rand() * 2 - 1)
+			local v = V3(rand() * 2 - 1, 0, rand() * 2 - 1)
+			v = (if v.Magnitude > 0.01 then v.Unit else V3(1, 0, 0)) * (R * (0.9 + rand() * 1.2)) + V3(0, R * (1.2 + rand() * 0.8), 0)
+			local spin = V3(rand() * 12 - 6, rand() * 12 - 6, rand() * 12 - 6)
+			local pos, vel, landed, rest = p0, v, false, nil
+			local c0 = os.clock()
+			local cc
+			cc = RunService.Heartbeat:Connect(function(dt)
+				local t = os.clock() - c0
+				if t > life or not chunk.Parent then
+					cc:Disconnect()
+					if chunk.Parent then
+						chunk:Destroy()
+					end
+					return
+				end
+				if not landed then
+					vel += V3(0, -70 * dt, 0)
+					pos += vel * dt
+					local gy3 = groundInfo(pos, opts.ignore)
+					if pos.Y <= gy3 + s * 0.4 and vel.Y < 0 then
+						if math.abs(vel.Y) > 14 then
+							vel = V3(vel.X * 0.45, -vel.Y * 0.32, vel.Z * 0.45) -- quica
+							VFXKit.emit("Smoke", pos, 1, dustCol)
+						else
+							landed = true
+							rest = CF(V3(pos.X, gy3 + s * 0.25, pos.Z)) * CFrame.Angles(rand() * 0.6, rand() * 6, rand() * 0.6)
+						end
+						pos = V3(pos.X, gy3 + s * 0.4, pos.Z)
+					end
+					chunk.CFrame = CF(pos) * CFrame.Angles(spin.X * t, spin.Y * t, spin.Z * t)
+				else
+					local sink = clamp((t - (life - 0.6)) / 0.6, 0, 1)
+					chunk.CFrame = rest * CF(0, -sink * s, 0)
+				end
+			end)
+			ownConn(token, cc)
+		end
 	end
 
 	FX["VolcanicLeap:crouch"] = function(d, token)
@@ -2573,11 +2667,7 @@ do
 		local y = gY(root.Position, d.char)
 		local g = V3(root.Position.X, y, root.Position.Z)
 		-- o chao cede: fendas curtas sob os pes e anel de calor
-		for i = 1, 5 do
-			local ang = i / 5 * math.pi * 2 + rand() * 0.4
-			fissure(token, g + V3(0, 0.05, 0), g + V3(cos(ang), 0, sin(ang)) * (3 + rand() * 2) + V3(0, 0.05, 0), 0.35, 1.6, 0.05 * i)
-		end
-		VFXKit.shockRing(g + V3(0, 0.2, 0), 7, MAGMA, 0.35)
+		crater(token, g, 3.4, { low = lowQv(), life = 1.8, debris = 3, ignore = d.char, rings = { { r = 3.4, n = if lowQv() then 4 else 6, s = 1 } } })
 		VFXKit.emit("Embers", g + V3(0, 0.5, 0), 14, MAGMA)
 		VFXKit.emit("Smoke", g + V3(0, 0.5, 0), 3, Color3.fromRGB(80, 64, 58))
 		local _, _, w = bladeEnds(d.char)
@@ -2609,7 +2699,7 @@ do
 		local g0 = V3(root.Position.X, gY(root.Position, char), root.Position.Z)
 		VFXKit.shockRing(g0 + V3(0, 0.3, 0), 12, MAGMA, 0.45)
 		VFXKit.emit("Smoke", g0 + V3(0, 0.6, 0), 8, Color3.fromRGB(80, 64, 58))
-		debris(token, g0, if low then 4 else 8, 30, 0.9, false)
+		crater(token, g0, 5, { low = low, life = 2.2, debris = if low then 3 else 6, ignore = char, rings = { { r = 5, n = if low then 5 else 8, s = 1 } } })
 		sfx(BOOM, g0, 0.55, 0.7)
 		-- marca de pouso: circulo de calor que se fecha ate o impacto (leitura clara do golpe)
 		local mark, mL = VFXKit.plane("VolcLandMark", CF(landG + V3(0, 0.15, 0)), Vector2.new(30, 30), TEX.Ring, MAGMA, 2.2)
@@ -2754,48 +2844,25 @@ do
 		VFXKit.screenFlash(MAGMA_Y, if me then 0.3 else 0.08, 0.22)
 		VFXKit.emit("Embers", g + V3(0, 1, 0), if low then 20 else 45, MAGMA)
 		VFXKit.emit("Smoke", g + V3(0, 1, 0), if low then 8 else 16, Color3.fromRGB(70, 56, 50))
-		-- 2) fissura em estrela: fendas principais longas + ramificacoes
-		local nMain = if low then 5 else 8
-		for i = 1, nMain do
-			local ang = i / nMain * math.pi * 2 + rand() * 0.3
-			local dirv = V3(cos(ang), 0, sin(ang))
-			local len = R * (0.7 + rand() * 0.45)
-			local mid = g + dirv * len * 0.55 + V3(dirv.Z, 0, -dirv.X) * (rand() * 2 - 1) * 1.2
-			local tipP = g + dirv * len
-			fissure(token, g + V3(0, 0.06, 0), V3(mid.X, gY(mid, d.char) + 0.06, mid.Z), 0.7, 3.2, 0)
-			fissure(token, V3(mid.X, gY(mid, d.char) + 0.06, mid.Z), V3(tipP.X, gY(tipP, d.char) + 0.06, tipP.Z), 0.45, 3.0, 0.06)
-			if not low and rand() < 0.6 then
-				local bdir = (dirv + V3(dirv.Z, 0, -dirv.X) * (rand() < 0.5 and 0.8 or -0.8)).Unit
-				local bend = mid + bdir * len * 0.35
-				fissure(token, V3(mid.X, gY(mid, d.char) + 0.06, mid.Z), V3(bend.X, gY(bend, d.char) + 0.06, bend.Z), 0.3, 2.6, 0.1)
-			end
-		end
-		VFXKit.groundCrack(g + V3(0, 1, 0), R * 0.6, MAGMA, 3)
-		-- 3) onda de pressao de calor (aneis) e rochas erguidas em anel
-		VFXKit.shockRing(g + V3(0, 0.4, 0), R * 1.4, MAGMA, 0.5)
+		-- 2) o chao se parte: cratera com placas do proprio chao em dois aneis, magma nas frestas, detritos e poeira
+		crater(token, g, R * 0.95, { low = low, life = 3.2, ignore = d.char })
+		-- 3) onda de pressao de calor rente ao chao
+		VFXKit.shockRing(g + V3(0, 0.4, 0), R * 1.5, MAGMA, 0.5)
 		task.delay(0.1, function()
-			VFXKit.shockRing(g + V3(0, 0.6, 0), R * 2, MAGMA_D, 0.65)
+			VFXKit.shockRing(g + V3(0, 0.6, 0), R * 2.1, MAGMA_D, 0.65)
 		end)
-		local nR = if low then 5 else 8
-		for i = 1, nR do
-			local ang = i / nR * math.pi * 2 + rand() * 0.25
-			local dirv = V3(cos(ang), 0, sin(ang))
-			local p = g + dirv * (R * 0.55 + rand() * 2)
-			rockSpike(token, V3(p.X, gY(p, d.char), p.Z), dirv, 2.4 + rand() * 2.2, 0.03 + i * 0.012, 2.2)
-		end
 		-- 4) geiseres em sequencia, de dentro para fora (coreografia)
 		local nG = if low then 3 else 6
 		for i = 1, nG do
 			local ang = rand() * math.pi * 2
-			local dist = R * (0.3 + 0.6 * (i / nG))
+			local dist = R * (0.35 + 0.5 * (i / nG))
 			local p = g + V3(cos(ang), 0, sin(ang)) * dist
 			task.delay(0.12 + i * 0.08, function()
 				geyser(token, V3(p.X, gY(p, d.char), p.Z), 12 + rand() * 6, low)
 				shake(p, 0.25)
 			end)
 		end
-		-- 5) detritos e coluna de fumaça/cinza
-		debris(token, g, if low then 6 else 12, 44, 1.4, true)
+		-- 5) coluna de fumaça/cinza
 		local sh = own(token, part({ Transparency = 1, Size = V3(4, 1, 4), CFrame = CF(g + V3(0, 1, 0)) }))
 		local ash = emitter(sh, {
 			Texture = TEX.Smoke, Color = ColorSequence.new(Color3.fromRGB(110, 70, 50), Color3.fromRGB(40, 32, 30)), Size = ns(4, 9), Transparency = ns(0.35, 1),
