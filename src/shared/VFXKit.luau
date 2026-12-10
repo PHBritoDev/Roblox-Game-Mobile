@@ -675,4 +675,112 @@ function VFXKit.setAuraIntensity(att, k)
 	end
 end
 
+
+---------------------------------------------------------------------------
+-- 09/12: primitivas expostas para as habilidades das evolucoes (EvoAbilitiesFX)
+---------------------------------------------------------------------------
+VFXKit.animate = animate
+VFXKit.easeOut = easeOut
+VFXKit.folder = getFolder
+VFXKit.budgetOk = budgetOk
+VFXKit.part = anchoredPart
+function VFXKit.plane(name, cf, size2, texture, color, brightness)
+	local p, labels = texturedPlane(name, cf, size2, texture, color, brightness)
+	p.Parent = getFolder()
+	return p, labels
+end
+function VFXKit.billboard(name, pos, size, texture, color, brightness)
+	local p, bb, img = billboard(name, pos, size, texture, color, brightness)
+	p.Parent = getFolder()
+	return p, bb, img
+end
+
+-- Meia-lua VIAJANTE (mesmas camadas do corte do Tung Tung: halo colorido + nucleo branco quente + rastro).
+-- getCF(a, dt) devolve o CFrame no instante a (0..1): LookVector = direcao do voo, o plano do arco fica no XZ local.
+function VFXKit.travelCrescent(opts)
+	local cf0 = opts.getCF(0, 0)
+	if not budgetOk(cf0.Position) then
+		if opts.onDone then
+			task.spawn(opts.onDone, cf0)
+		end
+		return
+	end
+	local color = opts.color
+	local radius = opts.radius or 4
+	local dur = opts.duration or 0.6
+	local layers = {
+		{ col = color, scale = 1.18, bright = 4.2 },
+		{ col = Color3.new(1, 1, 1):Lerp(color, 0.1), scale = 0.98, bright = 7 },
+		{ col = opts.accent or color, scale = 0.8, bright = 3.2 },
+	}
+	local planes = {}
+	for _, L in ipairs(layers) do
+		local s = radius * 2 * L.scale
+		local p, labels = texturedPlane("TravelCrescent", cf0, Vector2.new(s, s), TEX.Crescent, L.col, L.bright)
+		for _, img in ipairs(labels) do
+			img.ImageTransparency = 1
+		end
+		p.Parent = getFolder()
+		table.insert(planes, { p = p, labels = labels, s = s })
+	end
+	local host = planes[1].p
+	local a0 = Instance.new("Attachment")
+	a0.Position = Vector3.new(-radius * 0.95, 0, radius * 0.15)
+	a0.Parent = host
+	local a1 = Instance.new("Attachment")
+	a1.Position = Vector3.new(radius * 0.95, 0, radius * 0.15)
+	a1.Parent = host
+	local tr = Instance.new("Trail")
+	tr.Attachment0 = a0
+	tr.Attachment1 = a1
+	tr.Texture = TEX.Trail
+	tr.TextureMode = Enum.TextureMode.Stretch
+	tr.LightEmission = 1
+	tr.LightInfluence = 0
+	tr.Brightness = 3
+	tr.Lifetime = opts.trailLife or 0.22
+	tr.MinLength = 0.05
+	tr.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, Color3.new(1, 1, 1)), ColorSequenceKeypoint.new(0.3, color), ColorSequenceKeypoint.new(1, opts.accent or color) })
+	tr.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.15), NumberSequenceKeypoint.new(0.6, 0.55), NumberSequenceKeypoint.new(1, 1) })
+	tr.Parent = host
+	local spin = opts.spin or 0
+	local petalAcc = 0
+	local t0 = os.clock()
+	local lastA = 0
+	animate(host, dur, function(a)
+		local dt = (a - lastA) * dur
+		lastA = a
+		local cf = opts.getCF(a, dt)
+		local reveal = math.clamp(a / 0.12, 0, 1)
+		local fade = math.clamp((a - 0.82) / 0.18, 0, 1)
+		local grow = 0.75 + 0.35 * easeOut(math.min(1, a / 0.3), 2)
+		for i, P in ipairs(planes) do
+			local s = P.s * grow
+			P.p.Size = Vector3.new(s, 0.05, s)
+			P.p.CFrame = cf * CFrame.Angles(0, math.pi + spin * a, 0)
+			local tr2 = 1 - reveal * (1 - fade)
+			if i == 2 then
+				tr2 = math.min(1, tr2 + 0.08)
+			end
+			for _, img in ipairs(P.labels) do
+				img.ImageTransparency = tr2
+			end
+		end
+		petalAcc += dt
+		if opts.emitKey and petalAcc > 0.05 then
+			petalAcc = 0
+			VFXKit.emit(opts.emitKey, cf.Position, opts.emitCount or 2, opts.accent or color)
+		end
+	end)
+	for i = 2, #planes do
+		animate(planes[i].p, dur + 0.02, function() end)
+	end
+	if opts.onDone then
+		task.delay(dur * (tonumber(Workspace:GetAttribute("VFXTimeScale")) or 1), function()
+			opts.onDone(opts.getCF(1, 0))
+		end)
+	end
+	return os.clock() - t0
+end
+
 return VFXKit

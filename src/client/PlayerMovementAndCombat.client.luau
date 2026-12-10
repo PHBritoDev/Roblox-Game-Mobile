@@ -36,7 +36,8 @@ local function playLocalEvoMove(kind, comboIdx)
 		else ev.moves[comboIdx or 1]
 	if mvName and EnemyMoves.Moves[mvName] then
 		char:SetAttribute("LAct", mvName)
-		char:SetAttribute("LActS", (ev.tempo or 1) * (localPlayer:GetAttribute("AttackSpeedMult") or 1))
+		char:SetAttribute("LActS", (ev.tempo or 1) * (localPlayer:GetAttribute("AttackSpeedMult") or 1)
+			* (if (tonumber(localPlayer:GetAttribute("AxeEmpowerUntil")) or 0) > Workspace:GetServerTimeNow() then 1.3 else 1))
 		char:SetAttribute("LActT", Workspace:GetServerTimeNow())
 	end
 end
@@ -62,7 +63,14 @@ local lastAttackAt = 0
 -- ritmo de ataque do jogador (-30%): os clipes tocam mais devagar e o cooldown/impacto acompanham (CombatConfig)
 -- Tung Tung classico 15% mais lento (o servidor aplica o mesmo fator em AttackSpeedMult)
 local function classicK()
-	return if (localPlayer:GetAttribute("Evo") or 0) == 0 then 0.85 else 1
+	if (localPlayer:GetAttribute("Evo") or 0) == 0 then
+		return 0.85
+	end
+	-- Fortalecimento Demoniaco (TT5): +30% de velocidade de ataque enquanto durar (o servidor aplica o mesmo fator)
+	if (tonumber(localPlayer:GetAttribute("AxeEmpowerUntil")) or 0) > Workspace:GetServerTimeNow() then
+		return 1.3
+	end
+	return 1
 end
 local function ATK_SPEED()
 	return (CombatConfig.PLAYER.AttackSpeed or 1) * classicK()
@@ -92,6 +100,16 @@ local function getDashCooldown()
 	local lvl = tonumber(localPlayer:GetAttribute("Upgrade_Dash")) or 0
 	return math.max(CombatConfig.PLAYER.DashCooldownFloor, CombatConfig.PLAYER.DashCooldown - lvl * CombatConfig.UPGRADES.Dash.bonusPerLevel)
 end
+
+-- 09/12: habilidades das evolucoes travam o personagem pelo servidor (AbilityLock = horario do servidor)
+local function abilityLocked()
+	local ch = localPlayer.Character
+	local t = ch and tonumber(ch:GetAttribute("AbilityLock"))
+	return t ~= nil and Workspace:GetServerTimeNow() < t
+end
+local lockRef = Instance.new("ObjectValue")
+lockRef.Name = "LockTargetRef"
+lockRef.Parent = localPlayer
 
 local function getBaseSpeed()
 	local lvl = tonumber(localPlayer:GetAttribute("Upgrade_Speed")) or 0
@@ -286,7 +304,7 @@ local function triggerDash()
 	local char = localPlayer.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart")
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if not root or not hum or hum.Health <= 0 or now < grabHoldUntil then
+	if not root or not hum or hum.Health <= 0 or now < grabHoldUntil or abilityLocked() then
 		return
 	end
 	-- o dash nao consome energia: so o cooldown limita
@@ -305,6 +323,9 @@ end
 
 local function triggerAttack()
 	local now = os.clock()
+	if abilityLocked() then
+		return
+	end
 	-- Cancelamento: o proximo golpe so entra depois do quadro de impacto do atual (com buffer de entrada)
 	local clipNow = CombatClips.find("PlayerTungTung", "Strike", animStepOverride or math.max(1, swingComboIdx))
 	local elapsed = swingAnimDuration - swingAnimTimer
@@ -467,38 +488,10 @@ local function triggerAttack()
 	CombatAction:FireServer("Attack", aimDir, variant)
 end
 
-local function triggerSpecial()
-	local now = os.clock()
-	if now - lastSpecialAt < CombatConfig.PLAYER.SpecialCooldown then
-		return
-	end
-	local char = localPlayer.Character
-	local root = char and char:FindFirstChild("HumanoidRootPart")
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if not root or not hum or hum.Health <= 0 then
-		return
-	end
-	lastSpecialAt = now
-	swingIsSpecial = true
-	animStepOverride = nil
-	swingComboIdx = 5
-	local spClip = CombatClips.find("PlayerTungTung", "Special", 5)
-	swingAnimDuration = if spClip then spClip.duration / ATK_SPEED() else 0.6 / ATK_SPEED()
-	swingAnimTimer = swingAnimDuration
-	swingRecoverTimer = 0.22
-
-	local aimDir = getCombatAimDir(root)
-	root.CFrame = CFrame.lookAt(root.Position, root.Position + aimDir)
-	applyDirectionalImpulse(root, aimDir, 34, 0.24)
-	VFXKit.speedLines(Color3.fromRGB(255, 236, 214), 0.35, 0.5)
-	playLocalEvoMove("Special", 5)
-	CombatAction:FireServer("Special", aimDir)
-end
-
 -- Ressonancia Tung: habilidade inicial de todos os jogadores (tres ondas de energia ambar)
 local function triggerWaves()
 	local now = os.clock()
-	if now < wavesReadyAt or now < grabHoldUntil then
+	if now < wavesReadyAt or now < grabHoldUntil or abilityLocked() or (localPlayer:GetAttribute("Evo") or 0) ~= 0 then
 		return
 	end
 	local char = localPlayer.Character
@@ -512,7 +505,7 @@ local function triggerWaves()
 	local aimDir = getCombatAimDir(root)
 	root.CFrame = CFrame.lookAt(root.Position, root.Position + aimDir)
 	cameraShakeAmp = math.max(cameraShakeAmp, 0.35)
-	CombatAction:FireServer("TungWaves", aimDir)
+	CombatAction:FireServer("TungWaves", aimDir, lockedEnemyModel)
 end
 
 local function triggerDoubleJump()
@@ -650,7 +643,6 @@ end
 
 actionBtn("AttackBtn", "GOLPE\n[F/Click]", UDim2.fromOffset(78, 78), UDim2.fromOffset(148, 84), Color3.fromRGB(196, 62, 134), triggerAttack)
 actionBtn("DashBtn", "DASH\n[Q]", UDim2.fromOffset(62, 62), UDim2.fromOffset(76, 102), Color3.fromRGB(98, 78, 178), triggerDash)
-actionBtn("SpecialBtn", "FLORADA\n[E]", UDim2.fromOffset(64, 64), UDim2.fromOffset(154, 10), Color3.fromRGB(224, 96, 172), triggerSpecial)
 local runBtn = actionBtn("RunBtn", "CORRER\n[Shift]", UDim2.fromOffset(56, 56), UDim2.fromOffset(82, 26), Color3.fromRGB(64, 118, 132), function()
 	isSprinting = not isSprinting
 end)
@@ -840,8 +832,6 @@ UserInputService.InputBegan:Connect(function(input, processed)
 		triggerDash()
 	elseif input.KeyCode == Enum.KeyCode.F or input.UserInputType == Enum.UserInputType.MouseButton1 then
 		triggerAttack()
-	elseif input.KeyCode == Enum.KeyCode.E then
-		triggerSpecial()
 	elseif input.KeyCode == Enum.KeyCode.R then
 		triggerWaves()
 	elseif input.KeyCode == Enum.KeyCode.Tab or input.UserInputType == Enum.UserInputType.MouseButton3 then
@@ -964,6 +954,10 @@ RunService.RenderStepped:Connect(function(dt)
 	if now < wavesUntil or now < flourishUntil then
 		targetSpd *= 0.35
 	end
+	if abilityLocked() then
+		targetSpd = 0
+		hum.WalkSpeed = 0
+	end
 	hum.WalkSpeed += (targetSpd - hum.WalkSpeed) * math.clamp(stepDt * 8, 0, 1)
 	runBtn.BackgroundColor3 = if isSprinting then Color3.fromRGB(118, 214, 210) else Color3.fromRGB(64, 118, 132)
 
@@ -991,6 +985,8 @@ RunService.RenderStepped:Connect(function(dt)
 	if char:GetAttribute("ClientThrown") == true and now >= thrownUntil then
 		char:SetAttribute("ClientThrown", nil)
 	end
+	lockRef.Value = lockedEnemyModel
+	wavesBtn.Visible = (localPlayer:GetAttribute("Evo") or 0) == 0
 	local wavesLeft = wavesReadyAt - now
 	wavesCdLbl.Text = if wavesLeft > 0 then tostring(math.ceil(wavesLeft)) else ""
 	wavesBtn.BackgroundColor3 = if wavesLeft > 0 then Color3.fromRGB(92, 70, 52) else Color3.fromRGB(196, 126, 44)
