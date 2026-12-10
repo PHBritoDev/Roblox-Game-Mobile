@@ -475,8 +475,12 @@ RUN.VolcanicLeap = function(ctx)
 		return
 	end
 	local n = ctx:hitRadius(land, ab.impactR, ab.dmgImpact, "impact", { heavy = true, push = true })
-	ctx:hitRadius(land, ab.edgeR, ab.dmgEdge, "edge", { counter = "leap", max = 1 })
-	ctx:fx("impact", { pos = land, hits = n })
+	ctx:fx("impact", { pos = land, hits = n, r = ab.impactR })
+	-- erupcao: os geiseres saem em anel logo depois (dano separado, inclusive para quem estava na borda)
+	if not ctx:at(ab.crouchT + ab.airT + ab.eruptT) then
+		return
+	end
+	ctx:hitRadius(land, ab.edgeR, ab.dmgEdge, "erupt", {})
 	ctx:at(ab.lock)
 end
 

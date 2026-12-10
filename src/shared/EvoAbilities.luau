@@ -55,9 +55,11 @@ A.LIST = {
 	},
 	-- ===================== VULCAO (Evo3: Brasa Viva) =====================
 	{
-		id = "VolcanicLeap", name = "Salto Vulcanico", short = "SALTO\nVULCANICO", evo = 3, slot = 1,
-		cd = 11, energy = 30, range = 48, lock = 1.75,
-		crouchT = 0.32, airT = 0.85, apex = 24, dmgImpact = 2.8, impactR = 15, dmgEdge = 1.1, edgeR = 24,
+		-- 10/12: Investida Vulcanica — agacha (o chao racha), salta alto ate o alvo carregando a arma em magma no ar e
+		-- explode no pouso: impacto direto + erupcao (geiseres) em anel como dano separado
+		id = "VolcanicLeap", name = "Investida Vulcanica", short = "INVESTIDA\nVULCANICA", evo = 3, slot = 1,
+		cd = 11, energy = 30, range = 50, lock = 2.15,
+		crouchT = 0.38, airT = 1.05, apex = 28, dmgImpact = 2.8, impactR = 15, dmgEdge = 1.2, edgeR = 24, eruptT = 0.3,
 		color = Color3.fromRGB(255, 110, 30), color2 = Color3.fromRGB(255, 214, 120),
 	},
 	{
