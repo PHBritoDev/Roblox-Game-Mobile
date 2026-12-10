@@ -756,7 +756,7 @@ local function attachWeapon(st, side, wname, len)
 		Size = ns(len * 0.06, 0), Lifetime = NumberRange.new(0.3, 0.5), Rate = 4, Speed = NumberRange.new(0, 0.5),
 	})
 	w.Parent = st.visual
-	table.insert(st.weapons, { part = w, hand = gb, rel = rel, trail = trail, glow = pe })
+	table.insert(st.weapons, { part = w, hand = gb, rel = rel, trail = trail, glow = pe, size0 = w.Size, gripY = gripY })
 	return w
 end
 
@@ -1341,6 +1341,17 @@ local function setup(model)
 	do
 		local ul, ft = st.restModel.RightUpperLeg or st.restModel.LeftUpperLeg, st.restModel.RightFoot or st.restModel.LeftFoot
 		st.legLen = if ul and ft and ul.Position.Y - ft.Position.Y > 0.3 then (ul.Position.Y - ft.Position.Y) * 1.08 else nil
+		-- comprimentos REAIS de coxa e canela (o IK precisa deles para o pe de apoio nao deslizar)
+		local rm = st.restModel
+		for _, sd in ipairs({ "Right", "Left" }) do
+			local a, b, c = rm[sd .. "UpperLeg"], rm[sd .. "LowerLeg"], rm[sd .. "Foot"]
+			if a and b and c and not st.legL1 then
+				local l1, l2 = (b.Position - a.Position).Magnitude, (c.Position - b.Position).Magnitude
+				if l1 > 0.2 and l2 > 0.2 then
+					st.legL1, st.legL2 = l1, l2
+				end
+			end
+		end
 	end
 	-- correcao canonica dos bracos (A-pose/T-pose -> bracos levemente abertos)
 	for _, sd in ipairs({ { "Left", -1 }, { "Right", 1 } }) do
@@ -1421,6 +1432,216 @@ end
 -- pose procedural (base) + golpe (camada) + extras
 ---------------------------------------------------------------------------
 local tmpPose = {}
+
+---------------------------------------------------------------------------
+-- 09/12: LOCOMOCAO DAS EVOLUCOES DO JOGADOR (refeita do zero)
+-- Maquina de estados Idle / Andar / Correr / Pulo / Queda / Pouso. Pes plantados por IK de duas juntas: durante o
+-- apoio o pe recua exatamente na velocidade do chao (sem deslizar); no balanco ele volta por uma curva suave.
+-- A cadencia sai da velocidade horizontal REAL e da passada (proporcional ao comprimento da perna de cada rig).
+-- Personalidade por mundo: Sakura elegante, Vulcao pesado, Inferno ameacador, Ceu imponente.
+---------------------------------------------------------------------------
+local PERSONA = {
+	-- lean (graus p/ frente), chest (peito aberto), arm (balanco), elbow, out (bracos abertos), stride, cadence,
+	-- bob (sobe-desce), head (cabeca), sway (quadril), land (amortecimento), width (afastamento dos pes, graus)
+	sakura = { lean = 2, chest = 2, arm = 0.85, elbow = 0.9, out = 3, stride = 1.0, cadence = 1.0, bob = 0.85, head = 0, sway = 1.0, land = 0.9, width = 1.2 },
+	volcano = { lean = 6, chest = -1, arm = 1.05, elbow = 1.1, out = 9, stride = 0.92, cadence = 0.92, bob = 1.35, head = 3, sway = 1.4, land = 1.35, width = 2.4 },
+	inferno = { lean = 9, chest = -3, arm = 0.75, elbow = 1.25, out = 7, stride = 1.0, cadence = 0.96, bob = 0.9, head = 7, sway = 0.8, land = 1.1, width = 1.8 },
+	sky = { lean = 1, chest = 4, arm = 0.7, elbow = 0.8, out = 4, stride = 1.08, cadence = 0.95, bob = 0.75, head = -2, sway = 0.7, land = 0.85, width = 1.5 },
+}
+local function personaOf(st)
+	if st.persona then
+		return st.persona
+	end
+	local skin = tostring(st.skin or "")
+	local n = tonumber(skin:match("^TT(%d)")) or 1
+	st.persona = if n <= 2 then PERSONA.sakura elseif n <= 4 then PERSONA.volcano elseif n <= 6 then PERSONA.inferno else PERSONA.sky
+	return st.persona
+end
+
+local function smooth01(x)
+	x = clamp(x, 0, 1)
+	return x * x * (3 - 2 * x)
+end
+
+-- IK planar (sagital) de duas juntas: devolve coxa (+ = para frente) e joelho (graus, sempre >= 0)
+local function legIK(x, y, l1, l2)
+	local d = math.sqrt(x * x + y * y)
+	d = clamp(d, 0.05, (l1 + l2) * 0.9995)
+	local cosK = clamp((l1 * l1 + l2 * l2 - d * d) / (2 * l1 * l2), -1, 1)
+	local knee = math.pi - math.acos(cosK)
+	local cosA = clamp((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1, 1)
+	local thigh = math.atan2(x, y) + math.acos(cosA)
+	return math.deg(thigh), math.deg(knee)
+end
+
+local WALK_REF = 23 -- velocidade de caminhada do jogador (CombatConfig.PLAYER.WalkSpeed)
+local RUN_REF = 36
+
+local function playerLoco(st, dt, pose, spd, vy)
+	local P = personaOf(st)
+	local H = st.H
+	local l1, l2 = st.legL1, st.legL2
+	if not l1 then
+		local L0 = (st.legLen or H * 0.46) / 1.08
+		l1, l2 = L0 * 0.5, L0 * 0.5
+	end
+	local Lc = l1 + l2 -- quadril -> tornozelo (perna esticada)
+	local hum = st.hum
+	local flying = (tonumber(A(st, "FlyH")) or 0) > 0.5
+	local grounded = flying or (hum and hum.FloorMaterial ~= Enum.Material.Air)
+	-- pouso: mede a queda enquanto esta no ar
+	if not grounded then
+		st.airT = (st.airT or 0) + dt
+		st.fallV = math.min(st.fallV or 0, vy)
+	elseif (st.airT or 0) > 0.18 then
+		st.landK = clamp(-(st.fallV or 0) / 70, 0.35, 1) * P.land
+		st.airT = 0
+		st.fallV = 0
+	else
+		st.airT = 0
+		st.fallV = 0
+	end
+	st.landK = math.max(0, (st.landK or 0) - dt * 3.2)
+	st.groundK = (st.groundK or 1) + ((if grounded then 1 else 0) - (st.groundK or 1)) * clamp(dt * 14, 0, 1)
+	local gK = st.groundK
+	-- estados de passo (suavizados): parado -> andar -> correr
+	local moveT = clamp((spd - 1.2) / 4, 0, 1)
+	st.moveK = (st.moveK or 0) + (moveT - (st.moveK or 0)) * clamp(dt * 10, 0, 1)
+	local runT = clamp((spd - (WALK_REF + 3)) / (RUN_REF - WALK_REF - 4), 0, 1)
+	st.runK = (st.runK or 0) + (runT - (st.runK or 0)) * clamp(dt * 6, 0, 1)
+	local mv, run = st.moveK, st.runK
+	-- passada e cadencia: andar = passada de 2.15 pernas com apoio duplo; correr = 3.3 pernas com fase de voo
+	local duty = 0.58 - 0.24 * run
+	local strideL = Lc * (2.15 + 1.15 * run) * P.stride * clamp(0.55 + 0.45 * spd / WALK_REF, 0.55, 1.15)
+	local f = clamp(spd / math.max(0.5, strideL), 0.55, 2.9) * P.cadence
+	if mv > 0.01 then
+		st.phase01 = ((st.phase01 or 0) + dt * f) % 1
+	end
+	local S = spd / math.max(0.4, f) -- passada efetiva (garante pe parado no chao)
+	local half = S * duty * 0.5
+	local lift = Lc * (0.1 + 0.2 * run)
+	local p0 = st.phase01 or 0
+	-- quadril: no andar sobe no meio do apoio; na corrida comprime no apoio e sobe no voo
+	local bobPh = math.cos(4 * math.pi * (p0 - duty * 0.5))
+	local restV = if st.legLen then st.legLen / 1.08 else Lc * 0.985
+	local baseH = math.min(Lc * 0.985, restV)
+	local hipH = baseH - Lc * (0.035 * run + (0.012 * (1 - run) * -bobPh + 0.022 * run * bobPh) * P.bob * mv)
+	local function legPose(side, ph)
+		local x, h, extraKnee = 0, 0, 0
+		if ph < duty then
+			local u = ph / duty
+			x = half * (1 - 2 * u) -- recua com o chao
+		else
+			local u = (ph - duty) / (1 - duty)
+			local e = smooth01(u)
+			x = -half + 2 * half * e + half * 0.12 * math.sin(math.pi * e) -- volta com leve sobrepasso
+			h = lift * math.sin(math.pi * u) ^ 0.85
+			extraKnee = run * 38 * math.sin(math.pi * math.min(1, u * 1.25)) -- calcanhar sobe na corrida
+		end
+		x *= mv
+		h *= mv
+		local thigh, knee = legIK(x, hipH - h, l1, l2)
+		knee += extraKnee * mv
+		thigh += extraKnee * mv * 0.35
+		-- pe: plano no apoio; empurra com a ponta no fim do apoio e aponta na recepcao
+		local toe = 0
+		if ph < duty then
+			local u = ph / duty
+			toe = -(16 + 14 * run) * smooth01((u - 0.72) / 0.28) * mv
+		else
+			local u = (ph - duty) / (1 - duty)
+			toe = (10 * math.sin(math.pi * u) - 6 * smooth01((u - 0.75) / 0.25)) * mv
+		end
+		local foot = knee - thigh + toe
+		local sgn = if side == "Right" then 1 else -1
+		-- compensa o giro do quadril na coxa: o balanco do quadril nao arrasta o pe de apoio
+		local cw = if ph < duty then 1 else 0.4
+		pose[side .. "UpperLeg"] = { thigh, -st.hipYawNow * cw, sgn * P.width - st.hipRollNow * cw }
+		pose[side .. "LowerLeg"] = { -knee, 0, 0 }
+		pose[side .. "Foot"] = { foot, 0, -sgn * P.width }
+	end
+	st.hipYawNow = (5 + 3 * run) * P.sway * math.cos(2 * math.pi * p0) * mv
+	st.hipRollNow = -2.5 * P.sway * math.sin(2 * math.pi * p0) * mv
+	legPose("Right", p0)
+	legPose("Left", (p0 + 0.5) % 1)
+	-- tronco: contra-rotacao do quadril, inclinacao cresce com a corrida, cabeca estavel
+	local c2 = math.cos(2 * math.pi * p0)
+	local s2 = math.sin(2 * math.pi * p0)
+	local breath = math.sin(st.t * 1.6)
+	local lean = (P.lean * 0.4 + (3 + P.lean * 0.6) * mv + 9 * run) * gK
+	pose.Hips = { 0, st.hipYawNow, st.hipRollNow }
+	pose.Spine = { -lean * 0.55 + 0.4 * breath, -(4 + 3 * run) * c2 * mv, 1.2 * s2 * mv }
+	pose.Chest = { -lean * 0.45 + P.chest * 0.5 + 1.1 * breath, -(3 + 5 * run) * c2 * mv, 0 }
+	pose.Neck = { lean * 0.5 + P.head * 0.6 - 0.4 * breath, (3 + 2 * run) * c2 * mv, 0 }
+	pose.Head = { lean * 0.4 + P.head * 0.4, (2 + 2 * run) * c2 * mv * 0.5, 0 }
+	pose.Jaw = { -1.2 * (0.5 + 0.5 * breath), 0, 0 }
+	-- bracos: contraponto das pernas (braco direito vai a frente quando a perna esquerda vai)
+	local style = st.style
+	local armedR = style.hands ~= "C"
+	local armedL = style.hands == "B"
+	local armA = (16 + 30 * run) * P.arm * mv
+	local elb = (12 + 62 * run) * P.elbow
+	local function arm(side, armed, phSign)
+		local sgn = if side == "Right" then 1 else -1
+		local sw = armA * phSign * c2
+		if armed then
+			-- braco da arma: segura a lamina pronta a frente do corpo, balanca pouco
+			pose[side .. "UpperArm"] = { 12 + sw * 0.35 + 6 * run, 0, sgn * (P.out * 0.6 + 4) }
+			pose[side .. "LowerArm"] = { 26 + 14 * run, 0, 0 }
+		else
+			pose[side .. "UpperArm"] = { 4 + sw + 4 * run, 0, sgn * (P.out + 2 * run) + sgn * 0.8 * breath }
+			pose[side .. "LowerArm"] = { 10 + elb * mv * (0.55 + 0.45 * math.max(0, phSign * c2)), 0, 0 }
+		end
+	end
+	arm("Right", armedR, -1)
+	arm("Left", armedL, 1)
+	-- NO AR (pulo/queda): sem passada; encolhe subindo, estende as pernas caindo
+	local air = 1 - gK
+	if air > 0.01 and not flying then
+		local up = clamp(vy / 30, 0, 1)
+		local down = clamp(-vy / 40, 0, 1)
+		local tgt = {
+			RightUpperLeg = { 34 * up + 12 * down, 0, 3 }, LeftUpperLeg = { 12 * up - 4 * down, 0, -3 },
+			RightLowerLeg = { -(58 * up + 16 * down), 0, 0 }, LeftLowerLeg = { -(26 * up + 24 * down), 0, 0 },
+			RightFoot = { 18 * up - 8 * down, 0, 0 }, LeftFoot = { 10 * up - 4 * down, 0, 0 },
+			Spine = { -6 * up + 2 * down, 0, 0 }, Chest = { -2 * up + 3 * down, 0, 0 },
+		}
+		if not armedR then
+			tgt.RightUpperArm = { 20 * up - 8 * down, 0, 18 + 16 * down }
+			tgt.RightLowerArm = { 30, 0, 0 }
+		end
+		if not armedL then
+			tgt.LeftUpperArm = { 20 * up - 8 * down, 0, -(18 + 16 * down) }
+			tgt.LeftLowerArm = { 30, 0, 0 }
+		end
+		for n, v in pairs(tgt) do
+			local p = pose[n] or { 0, 0, 0 }
+			pose[n] = { p[1] + (v[1] - p[1]) * air, p[2] + (v[2] - p[2]) * air, p[3] + (v[3] - p[3]) * air }
+		end
+	end
+	-- POUSO: flexiona joelhos e quadril e recupera (peso proporcional a altura da queda)
+	local lk = st.landK
+	local drop = 0
+	if lk > 0.01 then
+		local k = math.sin(math.min(1, lk) * math.pi * 0.5)
+		local dh = Lc * 0.16 * k
+		local th, kn = legIK(0, hipH - dh, l1, l2)
+		local th0, kn0 = legIK(0, hipH, l1, l2)
+		for _, side in ipairs({ "Right", "Left" }) do
+			local p = pose[side .. "UpperLeg"]
+			pose[side .. "UpperLeg"] = { p[1] + (th - th0) * gK, p[2], p[3] }
+			local q = pose[side .. "LowerLeg"]
+			pose[side .. "LowerLeg"] = { q[1] - (kn - kn0) * gK, 0, 0 }
+			local r = pose[side .. "Foot"]
+			pose[side .. "Foot"] = { r[1] + ((kn - kn0) - (th - th0)) * gK, r[2], r[3] }
+		end
+		pose.Spine[1] -= 8 * k
+		drop = dh * gK
+	end
+	-- deslocamento vertical do corpo (fracao da altura) para manter o pe de apoio no chao
+	return -((restV - hipH) * gK + drop) / H
+end
+
 
 local function basePose(st, dt, pose)
 	local style = st.style
@@ -1514,7 +1735,7 @@ local function basePose(st, dt, pose)
 	-- CAMINHADA DAS EVOLUCOES (pedido do criador 08/12): "Casual Walk" da biblioteca Meshy convertida em poses
 	-- canonicas (WalkClip). A cadencia segue a velocidade real e a passada cresce com ela: o pe de apoio acompanha o
 	-- chao (sem deslizar) e o estilo da caminhada casual (postura, balanco dos bracos, quadril) e preservado.
-	local wW = if st.pv and WalkClip then moving * (1 - run) else 0
+	local wW = 0 -- 09/12: jogadores usam playerLoco (WalkClip aposentado)
 	if wW > 0.01 then
 		local Lg = st.legLen or H * 0.44
 		local s1 = WalkClip.strideL * Lg
@@ -1561,6 +1782,9 @@ local function basePose(st, dt, pose)
 		st.walkBob = (hy[i0] + (hy[i1] - hy[i0]) * fr) * kA * wW
 	else
 		st.walkBob = 0
+	end
+	if st.pv then
+		st.walkBob = playerLoco(st, dt, pose, spd, vy)
 	end
 	-- VOO: pose dinamica pela velocidade (pairar ereto -> cruzeiro deitado como planador; subir/mergulhar)
 	local flyTarget = clamp((tonumber(A(st, "FlyH")) or 0) * 3, 0, 1)
@@ -1610,7 +1834,7 @@ local function basePose(st, dt, pose)
 		st.flyPitch = 0
 	end
 	-- guarda de combate
-	local c = stc.crouch * ek * (1 - fk) * (1 - 0.6 * moving)
+	local c = stc.crouch * ek * (1 - fk) * (if st.pv then (1 - moving) * (st.groundK or 1) else (1 - 0.6 * moving))
 	setPose(pose, "RightUpperLeg", c, 0, 2 * ek)
 	setPose(pose, "LeftUpperLeg", c * 0.6, 0, -2 * ek)
 	setPose(pose, "RightLowerLeg", -c * 1.8, 0, 0)
@@ -1638,9 +1862,8 @@ local function basePose(st, dt, pose)
 	-- sobe e desce com a passada: caminhada mais alta no apoio medio, corrida mais baixa (amortece)
 	local bobAmp = (0.01 + 0.018 * run) * (g.bounce or 1) * moving * (1 - fk)
 	local bob = bobAmp * cos(ph * 2) * (1 - 2 * run)
-	if st.pv and (st.walkBob or 0) ~= 0 then
-		local wk = moving * (1 - run)
-		bob = bob * (1 - wk) + st.walkBob * (1 - fk)
+	if st.pv then
+		bob = (st.walkBob or 0) * (1 - fk)
 	end
 	-- no voo o corpo acompanha a batida das asas
 	local wingBob = 0.012 * fk * (1 - (st.flyCruise or 0) * 0.7) * sin((st.wingPh or 0) + 1.2)
@@ -1765,6 +1988,12 @@ local function updateEnemy(st, dt, camPos)
 	end
 	if st.pv then
 		updatePlayerValues(st)
+		-- habilidades: o corpo some (desaparecer/teleporte) enquanto o servidor marcar AbHidden
+		local hid = m:GetAttribute("AbHidden") == true
+		if hid ~= (st.abHid == true) then
+			st.abHid = hid
+			setInkHidden(st, hid)
+		end
 	end
 	local state = A(st, "ActionState")
 	-- morto / escondido
@@ -2026,6 +2255,16 @@ local function updateEnemy(st, dt, camPos)
 	else
 		st.lastPose = nil
 	end
+	-- personagens de tunica longa: pernas e asas presas ao manto mexem pouco (sem rasgar a malha)
+	local robe = st.style.robe
+	if robe then
+		for n, p in pairs(pose) do
+			local k = if n:find("Leg") or n:find("Foot") then robe.legs elseif n:find("WingC") then robe.wingC elseif n:find("WingB") then (robe.wingB or 1) else nil
+			if k then
+				pose[n] = { p[1] * k, p[2] * k, p[3] * k }
+			end
+		end
+	end
 	-- posiciona o visual
 	local scale = H
 	local vcf = st.smoothCF * CFrame.new(rootOff[1] * scale, rootOff[2] * scale, rootOff[3] * scale) * CFrame.Angles(0, rad(rootOff[4]), 0)
@@ -2040,8 +2279,22 @@ local function updateEnemy(st, dt, camPos)
 		p.CFrame = vcf * off
 	end
 	applyPose(st, pose)
+	-- 09/12: arma ampliada por habilidade (Fortalecimento Demoniaco: machado 3x), crescendo a partir do punho
+	local wsT = if st.pv then (tonumber(m:GetAttribute("WeaponScale")) or 1) else 1
+	st.wsK = (st.wsK or 1) + (wsT - (st.wsK or 1)) * clamp(dt * 5, 0, 1)
+	local wk = st.wsK
 	for _, w in ipairs(st.weapons) do
-		w.part.CFrame = w.hand.TransformedWorldCFrame * w.rel
+		if math.abs(wk - 1) > 0.004 then
+			w.part.Size = w.size0 * wk
+			w.part.CFrame = w.hand.TransformedWorldCFrame * w.rel * CFrame.new(0, -(w.gripY or 0) * (wk - 1), 0)
+			w.scaled = true
+		else
+			if w.scaled then
+				w.part.Size = w.size0
+				w.scaled = false
+			end
+			w.part.CFrame = w.hand.TransformedWorldCFrame * w.rel
+		end
 	end
 	updateSwingTracks(st)
 	-- pulso da luz/halo
@@ -2082,6 +2335,24 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 	end
 end)
+
+-- 09/12: consulta local dos rigs (EvoAbilitiesFX usa ossos e armas reais para nascer os efeitos no lugar certo)
+do
+	local q = ReplicatedStorage:FindFirstChild("SkinRigQuery") or Instance.new("BindableFunction")
+	q.Name = "SkinRigQuery"
+	q.OnInvoke = function(model)
+		local st = live[model]
+		if not st then
+			return nil
+		end
+		local ws = {}
+		for _, w in ipairs(st.weapons) do
+			table.insert(ws, w.part)
+		end
+		return { visual = st.visual, bones = st.bones, weapons = ws, H = st.H, skin = st.skin }
+	end
+	q.Parent = ReplicatedStorage
+end
 
 local function consider(m)
 	if m:IsA("Model") then

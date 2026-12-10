@@ -769,15 +769,62 @@ end
 CombatVFXEvent.OnClientEvent:Connect(function(kind, pos, color, arg1, arg2)
 	if typeof(pos) ~= "Vector3" then return end
 	if kind == "PlayerWaves" then
+		-- 09/12: Ondas [R] refeitas no estilo dos cortes do Tung Tung (meia-lua com nucleo branco quente + halo + rastro):
+		-- tres cortes que nascem da arma, abrem em leque (direita, esquerda, centro) e CURVAM ate o alvo, seguindo-o
 		local ab = require(ReplicatedStorage:WaitForChild("CombatConfig")).PLAYER_ABILITY
-		local dir = if typeof(arg2) == "Vector3" then arg2 else Vector3.new(0, 0, -1)
-		spawnShockwave(pos - Vector3.new(0, 2.4, 0), ab.Color, 1.0, 0.35, 40)
+		local VK = require(ReplicatedStorage:WaitForChild("VFXKit"))
+		local info = if typeof(arg2) == "table" then arg2 else { dir = arg2 }
+		local dir = if typeof(info.dir) == "Vector3" then info.dir else Vector3.new(0, 0, -1)
+		local goal0 = if typeof(info.goal) == "Vector3" then info.goal else pos + dir * ab.WaveRange * 0.8
+		local tModel = if typeof(info.target) == "Instance" then info.target else nil
+		local warm = Color3.fromRGB(255, 214, 148)
+		local pink = Color3.fromRGB(255, 160, 214)
+		spawnShockwave(pos - Vector3.new(0, 2.4, 0), ab.Color, 1.1, 0.4, 60)
+		VK.emit("Petals", pos + dir * 2, 10, pink)
 		for w = 1, (tonumber(arg1) or 3) do
-			task.delay((w - 1) * ab.WaveInterval + 0.12, function()
-				-- cortes inclinados (direita, esquerda) e o terceiro vertical: legiveis da camera em terceira pessoa
-				local roll = if w == 1 then math.rad(62) elseif w == 2 then math.rad(-62) else math.rad(90)
-				spawnTravelingWave(pos + Vector3.new(0, 1.4, 0), dir, ab.Color, ab.Accent, ab.WaveSpeed, ab.WaveRange, if w == 3 then 1.25 else 0.95, roll)
-				spawnCoreFlash(pos + dir * 3, ab.Accent, 1, 4.5, 0.18, w == 3)
+			task.delay((w - 1) * ab.WaveInterval + 0.16, function()
+				local side = if w == 1 then 1 elseif w == 2 then -1 else 0
+				local roll = if w == 1 then math.rad(38) elseif w == 2 then math.rad(-38) else math.rad(90)
+				local start = pos + Vector3.new(0, 1.2, 0) + dir * 2.5
+				local function goalNow()
+					local r = tModel and tModel.Parent and tModel:FindFirstChild("HumanoidRootPart")
+					if r and r:IsA("BasePart") then
+						return r.Position + Vector3.new(0, math.min(3, r.Size.Y * 0.2), 0)
+					end
+					return goal0 + Vector3.new(0, 1.2, 0)
+				end
+				local dist = (goalNow() - start).Magnitude
+				local dur = math.clamp(dist / ab.WaveSpeed, 0.22, 0.9)
+				local right = dir:Cross(Vector3.yAxis)
+				right = if right.Magnitude > 0.01 then right.Unit else Vector3.xAxis
+				local ctrl = start + dir * dist * 0.45 + right * side * dist * 0.38 + Vector3.new(0, 1.5 + (if side == 0 then 2 else 0), 0)
+				local prevP = start
+				local col = if w == 2 then pink else warm
+				spawnCoreFlash(start, ab.Accent, 1, 4.5, 0.18, w == 3)
+				VK.travelCrescent({
+					color = col, accent = if w == 2 then warm else pink, radius = if w == 3 then 4.4 else 3.6, duration = dur,
+					emitKey = "Petals", emitCount = 1, trailLife = 0.26,
+					getCF = function(a)
+						local g = goalNow()
+						local u = 1 - (1 - a) ^ 1.35
+						local p = start:Lerp(ctrl, u):Lerp(ctrl:Lerp(g, u), u)
+						local tan = p - prevP
+						prevP = p
+						if tan.Magnitude < 0.01 then
+							tan = (g - start)
+						end
+						return CFrame.lookAt(p, p + tan.Unit) * CFrame.Angles(0, 0, roll)
+					end,
+					onDone = function(cf)
+						local hp = cf.Position
+						VK.impact(hp, col, if w == 3 then 1.5 else 1.1, dir)
+						VK.crescent(CFrame.lookAt(hp, hp + dir) * CFrame.Angles(0, 0, roll), if w == 3 then 5.5 else 4.2, col, { duration = 0.26, line = w == 3 })
+						if w == 3 then
+							VK.shockRing(hp - Vector3.new(0, 1.5, 0), 9, col, 0.4)
+							VK.emit("Petals", hp, 14, pink)
+						end
+					end,
+				})
 			end)
 		end
 	elseif kind == "ComboFinisher" then

@@ -152,6 +152,8 @@ S.E14 = {
 	name = "Seraphel, Guardião Celeste", title = "MINI BOSS", height = 14, biome = "Sky",
 	weapon = { R = "W_E14", len = 7 }, hands = "R",
 	fly = true,
+	-- 09/12: tunica longa pesada nas pernas e asas inferiores presas ao manto: amplitude contida (antes o manto rasgava)
+	robe = { legs = 0.22, wingC = 0.25, wingB = 0.6 },
 	gait = { weight = 0.95, bounce = 0.4, swing = 0.6, hover = 0.6 }, stance = { crouch = 8, lean = 6, guard = 0.85 },
 	-- esgrima celeste: estocadas em sequencia, cortes ascendentes e giro
 	combos = { { "DashStrike", "Thrust", "Cleave", "Backhand" }, { "Rising", "Overhead", "Spin" }, { "Thrust", "Thrust", "DashStrike", "Cleave" },

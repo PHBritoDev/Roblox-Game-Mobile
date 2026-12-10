@@ -1,0 +1,2924 @@
+-- Habilidades das evolucoes (09/12) — CLIENTE: entrada/HUD, animacao local, deslocamento planejado do proprio
+-- personagem e os efeitos visuais de cada etapa. Nada aqui decide dano: o servidor (EvoAbilityServer) e a autoridade.
+-- Identidade por mundo: Sakura (petalas reais, rosa/branco), Vulcao (magma, basalto, brasas), Inferno (sombra, fendas,
+-- cosmos), Ceu (luz branca/dourada, penas, espelhos). Cada efeito e registrado por conjuracao e limpo no fim/cancelamento.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+local Lighting = game:GetService("Lighting")
+local Debris = game:GetService("Debris")
+
+local lp = Players.LocalPlayer
+local CombatConfig = require(ReplicatedStorage:WaitForChild("CombatConfig"))
+local VFXKit = require(ReplicatedStorage:WaitForChild("VFXKit"))
+local EvoAbilities = require(ReplicatedStorage:WaitForChild("EvoAbilities"))
+local remotes = ReplicatedStorage:WaitForChild("RPGRemotes", 30)
+if not remotes then
+	return
+end
+local CombatAction = remotes:WaitForChild("CombatAction")
+local CombatVFXEvent = remotes:WaitForChild("CombatVFXEvent")
+local TEX = VFXKit.TEX
+local SFX = (CombatConfig.AUDIO and CombatConfig.AUDIO.SFX) or {}
+
+local V3, CF = Vector3.new, CFrame.new
+local rad, sin, cos, clamp, rand = math.rad, math.sin, math.cos, math.clamp, math.random
+
+local folder = Instance.new("Folder")
+folder.Name = "EvoAbilityFX"
+folder.Parent = Workspace
+
+---------------------------------------------------------------------------
+-- registro por conjuracao (tudo que nasce e limpo no fim, no cancelamento ou na morte)
+---------------------------------------------------------------------------
+local casts = {} -- [token] = { objs = {}, conns = {}, data = {} }
+local function castOf(token)
+	local c = casts[token]
+	if not c then
+		c = { objs = {}, conns = {}, data = {}, t0 = os.clock() }
+		casts[token] = c
+	end
+	return c
+end
+local function own(token, inst)
+	if token and inst then
+		table.insert(castOf(token).objs, inst)
+	end
+	return inst
+end
+local function ownConn(token, conn)
+	if token then
+		table.insert(castOf(token).conns, conn)
+	end
+	return conn
+end
+local function cleanup(token, fade)
+	local c = casts[token]
+	if not c then
+		return
+	end
+	casts[token] = nil
+	for _, conn in ipairs(c.conns) do
+		conn:Disconnect()
+	end
+	for _, o in ipairs(c.objs) do
+		if o.Parent then
+			if fade and o:IsA("BasePart") then
+				TweenService:Create(o, TweenInfo.new(0.35), { Transparency = 1 }):Play()
+				Debris:AddItem(o, 0.4)
+			else
+				o:Destroy()
+			end
+		end
+	end
+	if c.onEnd then
+		pcall(c.onEnd)
+	end
+end
+
+---------------------------------------------------------------------------
+-- utilidades
+---------------------------------------------------------------------------
+local function part(props)
+	local p = Instance.new("Part")
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.Material = Enum.Material.Neon
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	for k, v in pairs(props) do
+		p[k] = v
+	end
+	p.Parent = folder
+	return p
+end
+local function tw(inst, t, props, style, dir)
+	local x = TweenService:Create(inst, TweenInfo.new(t, style or Enum.EasingStyle.Quad, dir or Enum.EasingDirection.Out), props)
+	x:Play()
+	return x
+end
+local function kill(inst, t)
+	Debris:AddItem(inst, t)
+end
+-- laco por quadro durante 'dur' segundos: fn(a, dt, t)
+local function every(token, dur, fn, onDone)
+	local t0 = os.clock()
+	local conn
+	conn = RunService.RenderStepped:Connect(function(dt)
+		local t = os.clock() - t0
+		local a = if dur > 0 then clamp(t / dur, 0, 1) else 1
+		local ok, err = pcall(fn, a, dt, t)
+		if not ok then
+			warn("[EvoAbilitiesFX]", err)
+			conn:Disconnect()
+			return
+		end
+		if a >= 1 then
+			conn:Disconnect()
+			if onDone then
+				pcall(onDone)
+			end
+		end
+	end)
+	ownConn(token, conn)
+	return conn
+end
+local function emitter(parent, props)
+	local pe = Instance.new("ParticleEmitter")
+	pe.LightEmission = 1
+	pe.LightInfluence = 0
+	pe.Rate = 0
+	for k, v in pairs(props) do
+		pe[k] = v
+	end
+	pe.Parent = parent
+	return pe
+end
+local function ns(...)
+	local a = { ... }
+	if #a == 1 then
+		return NumberSequence.new(a[1])
+	end
+	local kp = {}
+	for i, v in ipairs(a) do
+		table.insert(kp, NumberSequenceKeypoint.new((i - 1) / (#a - 1), v))
+	end
+	return NumberSequence.new(kp)
+end
+local function cs(a, b)
+	return ColorSequence.new(a, b or a)
+end
+local function light(parent, color, range, bright)
+	local l = Instance.new("PointLight")
+	l.Color = color
+	l.Range = range or 16
+	l.Brightness = bright or 2
+	l.Shadows = false
+	l.Parent = parent
+	return l
+end
+local function rootOf(char)
+	return char and char:FindFirstChild("HumanoidRootPart")
+end
+local rigQuery = nil
+local function rig(char)
+	rigQuery = rigQuery or ReplicatedStorage:FindFirstChild("SkinRigQuery")
+	if not rigQuery or not char then
+		return nil
+	end
+	local ok, r = pcall(function()
+		return rigQuery:Invoke(char)
+	end)
+	return if ok then r else nil
+end
+local function boneCF(char, name)
+	local r = rig(char)
+	local b = r and r.bones and r.bones[name]
+	if b and b.Parent then
+		return b.TransformedWorldCFrame
+	end
+	return nil
+end
+local function weaponOf(char, i)
+	local r = rig(char)
+	local w = r and r.weapons and r.weapons[i or 1]
+	return if w and w.Parent then w else nil
+end
+local function charH(char)
+	local r = rig(char)
+	return (r and r.H) or 9
+end
+-- ponta e base da lamina (mundo)
+local function bladeEnds(char)
+	local w = weaponOf(char, 1)
+	if not w then
+		local r = rootOf(char)
+		local p = if r then r.Position else Vector3.zero
+		return p, p + V3(0, 4, 0), nil
+	end
+	local tip = w:FindFirstChild("BladeTip")
+	local base = w:FindFirstChild("BladeBase")
+	return if base then base.WorldPosition else w.Position, if tip then tip.WorldPosition else w.Position + w.CFrame.UpVector * w.Size.Y * 0.5, w
+end
+local function handPos(char, side)
+	local b = boneCF(char, side .. "Hand")
+	if b then
+		return b.Position
+	end
+	local r = rootOf(char)
+	return if r then (r.CFrame * CF(if side == "Left" then -2 else 2, 1, -2)).Position else Vector3.zero
+end
+local function camPos()
+	local c = Workspace.CurrentCamera
+	return if c then c.CFrame.Position else Vector3.zero
+end
+local function near(pos, d)
+	return (camPos() - pos).Magnitude < (d or 220)
+end
+local function shake(pos, amp)
+	local d = (camPos() - pos).Magnitude
+	if d < 160 then
+		VFXKit.shake(amp * clamp(1 - d / 160, 0.15, 1))
+	end
+end
+local function sfx(id, pos, vol, pitch)
+	if not id or not near(pos, 160) then
+		return
+	end
+	local p = part({ Transparency = 1, Size = V3(0.2, 0.2, 0.2), CFrame = CF(pos) })
+	local s = Instance.new("Sound")
+	s.SoundId = id
+	s.Volume = vol or 0.6
+	s.PlaybackSpeed = pitch or 1
+	s.RollOffMaxDistance = 160
+	s.Parent = p
+	s:Play()
+	kill(p, 3)
+end
+local SWING = "rbxasset://sounds/swordslash.wav"
+local LUNGE = "rbxasset://sounds/swordlunge.wav"
+local BOOM = SFX.HeavyImpact
+local HIT = SFX.Hit
+local WHOOSH = SFX.Dash
+
+local function isMe(data)
+	return data and data.caster == lp
+end
+-- FOV do conjurador (sempre volta ao valor original)
+local baseFov = nil
+local function fovKick(delta, tIn, hold, tOut)
+	local cam = Workspace.CurrentCamera
+	if not cam then
+		return
+	end
+	baseFov = baseFov or cam.FieldOfView
+	tw(cam, tIn or 0.15, { FieldOfView = baseFov + delta })
+	task.delay((tIn or 0.15) + (hold or 0.1), function()
+		tw(cam, tOut or 0.5, { FieldOfView = baseFov })
+	end)
+end
+
+-- pétala real (peca fina) com cor variada
+local PINKS = { Color3.fromRGB(255, 182, 214), Color3.fromRGB(255, 150, 200), Color3.fromRGB(255, 214, 232), Color3.fromRGB(250, 120, 180) }
+local function petal(token, size)
+	local s = size or 1
+	local p = part({ Size = V3(0.55 * s, 0.06, 0.4 * s), Color = PINKS[rand(1, #PINKS)], Material = Enum.Material.SmoothPlastic, Transparency = 0.05 })
+	local m = Instance.new("SpecialMesh")
+	m.MeshType = Enum.MeshType.Sphere
+	m.Parent = p
+	return own(token, p)
+end
+
+-- brasas/rochas
+local function rock(token, size, hot)
+	local p = part({
+		Size = V3(size, size * (0.7 + rand() * 0.5), size * (0.8 + rand() * 0.4)),
+		Color = if hot then Color3.fromRGB(60, 22, 14) else Color3.fromRGB(70, 60, 58),
+		Material = if hot then Enum.Material.CrackedLava else Enum.Material.Basalt,
+	})
+	return own(token, p)
+end
+
+-- arremesso balistico de um objeto (detritos)
+local function toss(token, p, vel, life, spin)
+	local p0 = p.Position
+	local rot = CFrame.Angles(rand() * 6, rand() * 6, rand() * 6)
+	local sp = spin or V3(rand() * 8 - 4, rand() * 8 - 4, rand() * 8 - 4)
+	every(token, life, function(a, _, t)
+		local pos = p0 + vel * t + V3(0, -55 * t * t, 0)
+		p.CFrame = CF(pos) * rot * CFrame.Angles(sp.X * t, sp.Y * t, sp.Z * t)
+		if a > 0.7 then
+			p.Transparency = (a - 0.7) / 0.3
+		end
+	end, function()
+		p:Destroy()
+	end)
+end
+
+local function debris(token, pos, n, speed, size, hot)
+	for _ = 1, n do
+		local r = rock(token, (size or 1) * (0.5 + rand()), hot)
+		r.CFrame = CF(pos + V3(rand() * 2 - 1, 0.5, rand() * 2 - 1))
+		local dir = V3(rand() * 2 - 1, 0.6 + rand() * 1.2, rand() * 2 - 1).Unit
+		toss(token, r, dir * (speed or 40) * (0.5 + rand() * 0.7), 0.8 + rand() * 0.5)
+	end
+end
+
+-- esfera de luz que expande (explosoes)
+local function dome(token, pos, r, color, dur, mat)
+	local shell = mat == nil
+	local t0 = if shell then 0 else 0.15
+	local s = own(token, part({ Shape = Enum.PartType.Ball, Size = V3(1, 1, 1), CFrame = CF(pos), Color = color, Transparency = t0, Material = mat or Enum.Material.ForceField }))
+	every(token, dur, function(a)
+		local e = 1 - (1 - a) ^ 3
+		local d = r * 2 * (0.1 + 0.9 * e)
+		s.Size = V3(d, d, d)
+		s.Transparency = t0 + (1 - t0) * a ^ 1.2
+	end, function()
+		s:Destroy()
+	end)
+	return s
+end
+
+-- coluna vertical (pilares de luz/fogo)
+local function pillar(token, pos, h, w, color, dur)
+	local p = own(token, part({ Shape = Enum.PartType.Cylinder, Size = V3(h, w, w), CFrame = CF(pos + V3(0, h * 0.5, 0)) * CFrame.Angles(0, 0, math.pi / 2), Color = color, Transparency = 0.2 }))
+	every(token, dur, function(a)
+		local ww = w * (1 + a * 0.6) * (1 - a * 0.7)
+		p.Size = V3(h * (0.3 + 0.7 * (1 - (1 - a) ^ 4)), ww, ww)
+		p.CFrame = CF(pos + V3(0, p.Size.X * 0.5, 0)) * CFrame.Angles(0, 0, math.pi / 2)
+		p.Transparency = 0.2 + 0.8 * a ^ 1.6
+	end, function()
+		p:Destroy()
+	end)
+end
+
+-- explosao padrao com camadas (cada mundo passa a paleta)
+local function blast(token, pos, r, c1, c2, opts)
+	opts = opts or {}
+	VFXKit.impact(pos, c1, math.clamp(r / 7, 1, 3.2))
+	dome(token, pos, r * 0.75, c2, 0.45)
+	dome(token, pos, r * 0.28, Color3.new(1, 1, 1):Lerp(c1, 0.25), 0.16, Enum.Material.Neon)
+	VFXKit.shockRing(pos - V3(0, 1.5, 0), r * 1.1, c1, 0.5)
+	task.delay(0.08, function()
+		VFXKit.shockRing(pos - V3(0, 1.2, 0), r * 0.8, c2, 0.45)
+	end)
+	if opts.crack ~= false then
+		VFXKit.groundCrack(pos, r * 0.7, c1, opts.crackDur or 2.2)
+	end
+	local fl = own(token, part({ Transparency = 1, Size = V3(0.2, 0.2, 0.2), CFrame = CF(pos + V3(0, 3, 0)) }))
+	local l = light(fl, c1, r * 2.2, 6)
+	tw(l, 0.7, { Brightness = 0 })
+	kill(fl, 0.8)
+end
+
+-- lamina reta feita de partes (espadas de energia/magma/luz)
+local function buildBlade(token, len, width, core, edge, mat)
+	local m = Instance.new("Model")
+	m.Name = "AbilityBlade"
+	local blade = part({ Size = V3(width, len, width * 0.22), Color = edge, Material = mat or Enum.Material.Neon, Transparency = 0.1 })
+	local coreP = part({ Size = V3(width * 0.4, len * 0.96, width * 0.3), Color = core, Transparency = 0.05 })
+	local tip = part({ Size = V3(width * 0.22, width * 0.7, width * 0.7), Color = edge, Material = mat or Enum.Material.Neon })
+	local tipMesh = Instance.new("SpecialMesh")
+	tipMesh.MeshType = Enum.MeshType.Wedge
+	tipMesh.Parent = tip
+	local guard = part({ Size = V3(width * 2.6, width * 0.35, width * 0.5), Color = edge:Lerp(Color3.new(0, 0, 0), 0.25), Material = Enum.Material.Metal })
+	local grip = part({ Size = V3(width * 0.35, len * 0.16, width * 0.35), Color = Color3.fromRGB(40, 30, 30), Material = Enum.Material.Metal })
+	for _, p in ipairs({ blade, coreP, tip, guard, grip }) do
+		p.Parent = m
+		own(token, p)
+	end
+	m.Parent = folder
+	own(token, m)
+	-- pivo no fim do cabo; Y = direcao da lamina
+	local function place(cf, k)
+		k = k or 1
+		local L, W = len * k, width * k
+		blade.Size = V3(W, L, W * 0.22)
+		coreP.Size = V3(W * 0.4, L * 0.96, W * 0.3)
+		tip.Size = V3(W * 0.22, W * 0.9, W * 0.7)
+		guard.Size = V3(W * 2.6, W * 0.35, W * 0.5)
+		grip.Size = V3(W * 0.35, L * 0.16, W * 0.35)
+		grip.CFrame = cf * CF(0, L * 0.08, 0)
+		guard.CFrame = cf * CF(0, L * 0.16, 0)
+		blade.CFrame = cf * CF(0, L * 0.16 + L * 0.5, 0)
+		coreP.CFrame = blade.CFrame
+		tip.CFrame = cf * CF(0, L * 0.16 + L + W * 0.45, 0) * CFrame.Angles(0, math.pi / 2, 0) * CFrame.Angles(math.pi / 2, 0, 0)
+	end
+	local function setT(t)
+		blade.Transparency = 0.1 + 0.9 * t
+		coreP.Transparency = 0.05 + 0.95 * t
+		tip.Transparency = t
+		guard.Transparency = t
+		grip.Transparency = t
+	end
+	return { model = m, place = place, setT = setT, blade = blade, parts = { blade, coreP, tip, guard, grip } }
+end
+
+local function addTrail(token, p, c1, c2, life, w)
+	local a0 = Instance.new("Attachment")
+	a0.Position = V3(0, -(w or 1), 0)
+	a0.Parent = p
+	local a1 = Instance.new("Attachment")
+	a1.Position = V3(0, w or 1, 0)
+	a1.Parent = p
+	local tr = Instance.new("Trail")
+	tr.Attachment0 = a0
+	tr.Attachment1 = a1
+	tr.Texture = TEX.Trail
+	tr.LightEmission = 1
+	tr.LightInfluence = 0
+	tr.Lifetime = life or 0.3
+	tr.Color = ColorSequence.new(c1, c2)
+	tr.Transparency = ns(0.1, 1)
+	tr.FaceCamera = true
+	tr.Parent = p
+	return tr
+end
+
+-- voo de um objeto entre dois pontos (com arco opcional), orientado pelo deslocamento
+local function fly(token, p, from, to, dur, arcH, onDone, orient)
+	local prev = from
+	every(token, dur, function(a)
+		local pos = from:Lerp(to, a) + V3(0, (arcH or 0) * 4 * a * (1 - a), 0)
+		local d = pos - prev
+		prev = pos
+		if orient and d.Magnitude > 1e-3 then
+			p.CFrame = CFrame.lookAt(pos, pos + d) * orient
+		else
+			p.CFrame = CF(pos) * (p.CFrame - p.CFrame.Position)
+		end
+	end, onDone)
+end
+
+---------------------------------------------------------------------------
+-- animacao local do conjurador (o proprio jogador ve o clipe sem atraso de rede)
+---------------------------------------------------------------------------
+local function setLocalAct(name, speed, t)
+	local char = lp.Character
+	if not char then
+		return
+	end
+	char:SetAttribute("LAct", name)
+	char:SetAttribute("LActS", speed or 1)
+	char:SetAttribute("LActT", t or Workspace:GetServerTimeNow())
+end
+
+---------------------------------------------------------------------------
+-- deslocamento planejado do proprio personagem (sem fisica: o servidor usa o mesmo destino)
+---------------------------------------------------------------------------
+local mover = nil
+local moveToken = nil
+local function easeF(e, a)
+	if e == "out" then
+		return 1 - (1 - a) ^ 3
+	elseif e == "in" then
+		return a * a
+	end
+	return a * a * (3 - 2 * a)
+end
+local stepSignal = RunService.PreSimulation or RunService.Stepped
+stepSignal:Connect(function()
+	local m = mover
+	if not m then
+		return
+	end
+	local char = lp.Character
+	local root = rootOf(char)
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not root or not hum or hum.Health <= 0 then
+		mover = nil
+		return
+	end
+	local a = if m.dur > 0 then clamp((os.clock() - m.c0) / m.dur, 0, 1) else 1
+	local e = easeF(m.ease, a)
+	local pos = m.from:Lerp(m.to, e)
+	if m.kind == "arc" then
+		pos += V3(0, (m.apex or 0) * 4 * a * (1 - a), 0)
+	end
+	local face = m.face or root.CFrame.LookVector
+	face = V3(face.X, 0, face.Z)
+	if face.Magnitude < 0.05 then
+		face = root.CFrame.LookVector
+	end
+	root.CFrame = CFrame.lookAt(pos, pos + face.Unit)
+	root.AssemblyLinearVelocity = Vector3.zero
+	root.AssemblyAngularVelocity = Vector3.zero
+	hum.AutoRotate = false
+	if a >= 1 and not m.hold then
+		mover = nil
+		hum.AutoRotate = true
+	end
+end)
+
+local function onMove(abId, d)
+	if typeof(d) ~= "table" then
+		return
+	end
+	local char = lp.Character
+	local root = rootOf(char)
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not root or not hum then
+		return
+	end
+	if d.kind == "face" then
+		moveToken = d.token
+		if typeof(d.dir) == "Vector3" and d.dir.Magnitude > 0.05 then
+			root.CFrame = CFrame.lookAt(root.Position, root.Position + V3(d.dir.X, 0, d.dir.Z))
+		end
+	elseif d.kind == "release" then
+		if moveToken == d.token or moveToken == nil then
+			mover = nil
+			hum.AutoRotate = true
+			if typeof(d.restore) == "CFrame" then
+				root.CFrame = d.restore
+				root.AssemblyLinearVelocity = Vector3.zero
+			end
+		end
+	elseif typeof(d.to) == "Vector3" then
+		moveToken = d.token
+		mover = {
+			kind = d.kind, from = if typeof(d.from) == "Vector3" then d.from else root.Position, to = d.to,
+			dur = tonumber(d.dur) or 0.2, apex = tonumber(d.apex) or 0, ease = d.ease, face = d.face, hold = d.hold == true,
+			c0 = os.clock(),
+		}
+	end
+end
+
+---------------------------------------------------------------------------
+-- EFEITOS POR HABILIDADE / ETAPA
+---------------------------------------------------------------------------
+local FX = {}
+local SAKURA, SAKURA_W = Color3.fromRGB(255, 140, 200), Color3.fromRGB(255, 238, 248)
+local MAGMA, MAGMA_Y, MAGMA_D = Color3.fromRGB(255, 96, 20), Color3.fromRGB(255, 210, 110), Color3.fromRGB(90, 24, 10)
+local VOID, VOID_D, BLOOD = Color3.fromRGB(150, 80, 255), Color3.fromRGB(12, 4, 20), Color3.fromRGB(220, 40, 70)
+local HOLY, GOLD, SKYB = Color3.fromRGB(255, 252, 238), Color3.fromRGB(255, 214, 120), Color3.fromRGB(160, 214, 255)
+
+-- ========== 1) SAKURA — Investida da Lamina Sakura ==========
+FX["SakuraBladeCharge:charge"] = function(d, token)
+	local char = d.char
+	local dur = tonumber(d.dur) or 3
+	local petals = {}
+	for i = 1, 18 do
+		petals[i] = { p = petal(token, 0.9 + rand() * 0.4), off = rand() * math.pi * 2, h = rand(), spin = V3(rand() * 6, rand() * 6, rand() * 6) }
+	end
+	local _, _, w = bladeEnds(char)
+	local glowE, wl
+	if w then
+		glowE = own(token, emitter(w, {
+			Texture = TEX.Glow, Color = cs(SAKURA_W, SAKURA), Size = ns(0.6, 0), Lifetime = NumberRange.new(0.5, 0.9), Rate = 10,
+			Speed = NumberRange.new(1, 3), Acceleration = V3(0, 9, 0), Shape = Enum.ParticleEmitterShape.Box, Brightness = 3,
+		}))
+		wl = own(token, light(w, SAKURA, 10, 1))
+	end
+	local r0 = rootOf(char)
+	local ringP, ringL
+	if r0 then
+		ringP, ringL = VFXKit.plane("SakuraSigil", CF(r0.Position - V3(0, 3, 0)), Vector2.new(16, 16), TEX.Ring, SAKURA, 2.2)
+		own(token, ringP)
+	end
+	if near(r0 and r0.Position or Vector3.zero, 160) then
+		sfx(SWING, r0.Position, 0.35, 0.55)
+	end
+	every(token, dur, function(a, dt, t)
+		local base, tip = bladeEnds(char)
+		local axis = tip - base
+		local up = if axis.Magnitude > 0.1 then axis.Unit else V3(0, 1, 0)
+		local side = up:Cross(V3(0, 1, 0))
+		side = if side.Magnitude > 0.05 then side.Unit else V3(1, 0, 0)
+		local side2 = up:Cross(side).Unit
+		local rr = 2.2 - 1.2 * a
+		local speed = 3 + 9 * a
+		for i, P in ipairs(petals) do
+			local ang = P.off + t * speed
+			local along = (P.h + t * 0.25) % 1
+			local pos = base + axis * along + (side * cos(ang) + side2 * sin(ang)) * rr * (0.7 + 0.3 * sin(t * 3 + i))
+			P.p.CFrame = CF(pos) * CFrame.Angles(P.spin.X * t, P.spin.Y * t, P.spin.Z * t)
+		end
+		if glowE then
+			glowE.Rate = 10 + 70 * a
+			glowE.Size = ns(0.5 + a * 0.9, 0)
+		end
+		if wl then
+			wl.Brightness = 1 + 5 * a
+			wl.Range = 10 + 10 * a
+		end
+		local rp = rootOf(char)
+		if ringP and rp then
+			local s = 10 + 8 * a
+			ringP.Size = V3(s, 0.05, s)
+			ringP.CFrame = CF(rp.Position - V3(0, 3, 0)) * CFrame.Angles(0, t * 1.5, 0)
+			for _, img in ipairs(ringL) do
+				img.ImageTransparency = 0.6 - 0.45 * a
+			end
+		end
+		if rand() < dt * 10 then
+			VFXKit.emit("Petals", (rp and rp.Position or base) + V3(rand() * 8 - 4, -2, rand() * 8 - 4), 1, SAKURA)
+		end
+	end, function()
+		local _, tip = bladeEnds(char)
+		VFXKit.impact(tip, SAKURA_W, 1.2)
+	end)
+	if isMe(d) then
+		task.delay(dur - 0.4, function()
+			fovKick(-6, 0.35, 0.05, 0.3)
+		end)
+	end
+end
+FX["SakuraBladeCharge:strike"] = function(d, token)
+	local from, to, dir = d.from, d.to, d.dir
+	if typeof(from) ~= "Vector3" then
+		return
+	end
+	-- rastro rosa do avanco (fita que desvanece) + meia-lua viajante
+	local mid = (from + to) / 2
+	local len = (to - from).Magnitude
+	if len > 1 then
+		local rib = own(token, part({ Size = V3(0.4, 3.2, len), CFrame = CFrame.lookAt(mid, to), Color = SAKURA, Transparency = 0.3 }))
+		tw(rib, 0.5, { Transparency = 1, Size = V3(0.1, 0.5, len) })
+		kill(rib, 0.55)
+	end
+	for i = 1, 8 do
+		VFXKit.emit("Petals", from:Lerp(to, i / 8), 3, SAKURA)
+	end
+	local goal = if typeof(d.goal) == "Vector3" then d.goal else to + dir * 8
+	VFXKit.travelCrescent({
+		color = SAKURA, accent = SAKURA_W, radius = 6, duration = 0.2, emitKey = "Petals", emitCount = 3,
+		getCF = function(a)
+			local p = (from + V3(0, 1.5, 0)):Lerp(goal + V3(0, 1, 0), a)
+			return CFrame.lookAt(p, p + dir) * CFrame.Angles(0, 0, rad(25))
+		end,
+	})
+	sfx(LUNGE, from, 0.7, 1.1)
+	if isMe(d) then
+		VFXKit.speedLines(SAKURA_W, 0.3, 0.6)
+		fovKick(10, 0.08, 0.15, 0.4)
+	end
+end
+FX["SakuraBladeCharge:impact"] = function(d, token)
+	local pos = d.pos
+	if typeof(pos) ~= "Vector3" then
+		return
+	end
+	blast(token, pos, 11, SAKURA, SAKURA_W, {})
+	VFXKit.crescent(CFrame.lookAt(pos, pos + (d.dir or V3(0, 0, -1))) * CFrame.Angles(0, 0, rad(35)), 9, SAKURA, { duration = 0.35, line = true })
+	VFXKit.crescent(CFrame.lookAt(pos, pos + (d.dir or V3(0, 0, -1))) * CFrame.Angles(0, 0, rad(-35)), 8, SAKURA_W, { duration = 0.32, sweep = -1 })
+	VFXKit.emit("Petals", pos, 40, SAKURA)
+	for _ = 1, 14 do
+		local p = petal(token, 1.4)
+		p.CFrame = CF(pos)
+		toss(token, p, V3(rand() * 2 - 1, rand() * 1.5, rand() * 2 - 1) * 34, 1.1)
+	end
+	shake(pos, 1.0)
+	sfx(BOOM, pos, 0.8, 1.05)
+	sfx(HIT, pos, 0.6, 1)
+end
+
+-- ========== 2) SAKURA — Florada Colossal ==========
+FX["SakuraColossus:aura"] = function(d, token)
+	local char = d.char
+	local R = tonumber(d.r) or 18
+	local dur = tonumber(d.dur) or 2.8
+	local ring = {}
+	for i = 1, 42 do
+		ring[i] = { p = petal(token, 1.1 + rand() * 0.6), ang = i / 42 * math.pi * 2, tilt = (i % 3) - 1, h = rand() * 2 - 1, sp = V3(rand() * 5, rand() * 5, rand() * 5) }
+	end
+	local r = rig(char)
+	local hl
+	if r and r.visual then
+		hl = own(token, Instance.new("Highlight"))
+		hl.FillColor = SAKURA
+		hl.OutlineColor = SAKURA_W
+		hl.FillTransparency = 1
+		hl.OutlineTransparency = 1
+		hl.DepthMode = Enum.HighlightDepthMode.Occluded
+		hl.Parent = r.visual
+	end
+	local root = rootOf(char)
+	local host = own(token, part({ Transparency = 1, Size = V3(0.2, 0.2, 0.2), CFrame = root and root.CFrame or CF() }))
+	local motes = emitter(host, { Texture = TEX.Glow, Color = cs(SAKURA_W, SAKURA), Size = ns(0.8, 0), Lifetime = NumberRange.new(0.8, 1.4), Rate = 30,
+		Speed = NumberRange.new(2, 5), Acceleration = V3(0, 12, 0), SpreadAngle = Vector2.new(180, 180), Shape = Enum.ParticleEmitterShape.Cylinder,
+		ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume, Brightness = 3 })
+	local l = light(host, SAKURA, 30, 0)
+	sfx(WHOOSH, root and root.Position or Vector3.zero, 0.5, 0.7)
+	every(token, dur, function(a, _, t)
+		local rp = rootOf(char)
+		if not rp then
+			return
+		end
+		host.CFrame = rp.CFrame
+		host.Size = V3(R * 0.8, 10, R * 0.8)
+		local grow = clamp(t / 0.6, 0, 1)
+		for i, P in ipairs(ring) do
+			local ang = P.ang + t * (1.6 + 0.4 * P.tilt)
+			local rr = R * (0.35 + 0.65 * grow) * (0.85 + 0.15 * sin(t * 2 + i))
+			local y = P.h * 4 + P.tilt * sin(ang) * 3 + 1
+			P.p.CFrame = CF(rp.Position + V3(cos(ang) * rr, y, sin(ang) * rr)) * CFrame.Angles(P.sp.X * t, P.sp.Y * t, P.sp.Z * t)
+		end
+		if hl then
+			hl.FillTransparency = 1 - (0.45 + 0.15 * sin(t * 6)) * grow
+			hl.OutlineTransparency = 1 - 0.8 * grow
+		end
+		l.Brightness = 3 * grow
+	end, function()
+		motes.Enabled = false
+		if hl then
+			tw(hl, 0.4, { FillTransparency = 1, OutlineTransparency = 1 })
+		end
+		for _, P in ipairs(ring) do
+			tw(P.p, 0.5, { Transparency = 1 })
+		end
+	end)
+end
+FX["SakuraColossus:sword"] = function(d, token)
+	local char = d.char
+	local B = buildBlade(token, 34, 3.4, SAKURA_W, SAKURA)
+	local c = castOf(token)
+	c.data.colossal = B
+	local life = 1.55
+	B.setT(1)
+	local motes = emitter(B.blade, { Texture = TEX.Petal, Color = cs(SAKURA, SAKURA_W), Size = ns(0.9, 0.5), Lifetime = NumberRange.new(0.6, 1.1), Rate = 40,
+		Speed = NumberRange.new(1, 4), Rotation = NumberRange.new(0, 360), RotSpeed = NumberRange.new(-200, 200), Shape = Enum.ParticleEmitterShape.Box,
+		ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume, LightEmission = 0.3, Brightness = 1.8 })
+	light(B.blade, SAKURA, 40, 4)
+	every(token, life, function(a, _, t)
+		local _, _, w = bladeEnds(char)
+		local cf
+		if w then
+			local grip = w.CFrame * CF(0, -w.Size.Y * 0.38, 0)
+			cf = grip
+		else
+			local rp = rootOf(char)
+			if not rp then
+				return
+			end
+			cf = rp.CFrame * CF(1.5, 3, 0)
+		end
+		local k = clamp(t / 0.45, 0, 1)
+		k = 1 - (1 - k) ^ 3
+		B.place(cf, 0.15 + 0.85 * k)
+		B.setT(1 - k * (if a > 0.9 then (1 - (a - 0.9) / 0.1) else 1))
+	end, function()
+		motes.Enabled = false
+		B.model:Destroy()
+	end)
+end
+FX["SakuraColossus:strike"] = function(d, token)
+	local root = rootOf(d.char)
+	if not root then
+		return
+	end
+	local dir = d.dir or root.CFrame.LookVector
+	local reach = tonumber(d.reach) or 34
+	local o = root.Position
+	VFXKit.crescent(CFrame.lookAt(o + V3(0, 2, 0), o + V3(0, 2, 0) + dir), reach * 0.62, SAKURA, { duration = 0.45, line = true, grow = 1.3 })
+	VFXKit.crescent(CFrame.lookAt(o + V3(0, 1, 0), o + V3(0, 1, 0) + dir) * CFrame.Angles(0, 0, rad(8)), reach * 0.5, SAKURA_W, { duration = 0.4 })
+	-- vento e pressao: linhas de corrente varrendo a frente + anel horizontal + poeira
+	for i = -3, 3 do
+		local p = o + dir * (8 + rand() * reach * 0.6) + dir:Cross(V3(0, 1, 0)) * i * 4 + V3(0, 1 + rand() * 3, 0)
+		VFXKit.streakLine(p, dir, 14 + rand() * 10, SAKURA_W, 0.28)
+	end
+	VFXKit.shockRing(o + dir * reach * 0.45 - V3(0, 2, 0), reach * 0.8, SAKURA, 0.55)
+	VFXKit.emit("Smoke", o + dir * 10, 8, Color3.fromRGB(255, 226, 240))
+	VFXKit.emit("Petals", o + dir * 12, 40, SAKURA)
+	shake(o, 1.3)
+	sfx(BOOM, o, 0.85, 0.9)
+	sfx(SWING, o, 0.8, 0.7)
+	if isMe(d) then
+		fovKick(9, 0.1, 0.12, 0.5)
+		VFXKit.screenFlash(SAKURA_W, 0.25, 0.25)
+	end
+end
+-- espadas de petalas: posicoes iguais as do servidor
+local function swordSlot(base, look, i, n)
+	local a = (i - 1) / n * math.pi * 2
+	local right = look:Cross(V3(0, 1, 0))
+	right = if right.Magnitude > 0.05 then right.Unit else V3(1, 0, 0)
+	return base + V3(0, 11, 0) + (right * cos(a) + V3(0, 1, 0) * sin(a) * 0.5) * 7
+end
+FX["SakuraColossus:form"] = function(d, token)
+	local n = tonumber(d.count) or 6
+	local base, look = d.base, d.look or V3(0, 0, -1)
+	if typeof(base) ~= "Vector3" then
+		return
+	end
+	local c = castOf(token)
+	c.data.swords = {}
+	for i = 1, n do
+		local slot = swordSlot(base, look, i, n)
+		local B = buildBlade(token, 9, 1.1, SAKURA_W, SAKURA)
+		B.setT(1)
+		local aimCF = CFrame.lookAt(slot, slot + look) * CFrame.Angles(-math.pi / 2, 0, 0)
+		B.place(aimCF * CF(0, -4.5, 0), 1)
+		c.data.swords[i] = { B = B, slot = slot }
+		-- petalas reais se juntam e formam a espada
+		local ps = {}
+		for k = 1, 10 do
+			local p = petal(token, 1)
+			local start = base + V3(rand() * 24 - 12, rand() * 6, rand() * 24 - 12)
+			p.CFrame = CF(start)
+			ps[k] = { p = p, s = start, e = slot + aimCF.UpVector * ((k / 10) * 9 - 4.5) }
+		end
+		task.delay((i - 1) * 0.08, function()
+			every(token, 0.8, function(a, _, t)
+				local e = 1 - (1 - a) ^ 3
+				for k, P in ipairs(ps) do
+					local mid = P.s:Lerp(P.e, e) + V3(0, sin(e * math.pi) * 4, 0)
+					P.p.CFrame = CF(mid) * CFrame.Angles(t * 8 + k, t * 6, 0)
+					P.p.Transparency = clamp((a - 0.75) / 0.25, 0, 1)
+				end
+				B.setT(1 - clamp((a - 0.6) / 0.4, 0, 1))
+			end, function()
+				for _, P in ipairs(ps) do
+					P.p:Destroy()
+				end
+				VFXKit.impact(slot, SAKURA_W, 0.6)
+			end)
+		end)
+		-- flutuacao enquanto espera
+		local bob = rand() * 6
+		every(token, 2.2, function(_, _, t)
+			if c.data.swords[i] and not c.data.swords[i].launched then
+				B.place(aimCF * CF(0, -4.5, sin(t * 3 + bob) * 0.25), 1)
+			end
+		end)
+	end
+	sfx(WHOOSH, base, 0.5, 1.3)
+end
+FX["SakuraColossus:launch"] = function(d, token)
+	local c = casts[token]
+	local i = tonumber(d.i) or 1
+	local S = c and c.data.swords and c.data.swords[i]
+	local from, goal, travel = d.from, d.goal, tonumber(d.travel) or 0.3
+	if typeof(goal) ~= "Vector3" then
+		return
+	end
+	local B = if S then S.B else buildBlade(token, 9, 1.1, SAKURA_W, SAKURA)
+	if S then
+		S.launched = true
+	end
+	local start = if S then S.slot else from
+	addTrail(token, B.blade, SAKURA, SAKURA_W, 0.25, 0.6)
+	sfx(SWING, start, 0.45, 1.3 + rand() * 0.2)
+	local dirv = (goal - start)
+	every(token, travel, function(a)
+		local p = start:Lerp(goal, a * a)
+		local cf = CFrame.lookAt(p, p + dirv) * CFrame.Angles(-math.pi / 2, 0, 0)
+		B.place(cf * CF(0, -9, 0), 1)
+		B.setT(0)
+	end, function()
+		B.place(CFrame.lookAt(goal, goal + dirv) * CFrame.Angles(-math.pi / 2, 0, 0) * CF(0, -6, 0), 1)
+		VFXKit.impact(goal, SAKURA, 1.2)
+		VFXKit.shockRing(goal - V3(0, 1, 0), 8, SAKURA, 0.4)
+		VFXKit.emit("Petals", goal, 16, SAKURA)
+		shake(goal, 0.35)
+		task.delay(0.35, function()
+			for _, p in ipairs(B.parts) do
+				tw(p, 0.3, { Transparency = 1 })
+			end
+			kill(B.model, 0.35)
+		end)
+	end)
+end
+-- flor/arvore Sakura que brota no impacto e some depois de 2 s
+FX["SakuraColossus:bloom"] = function(d, token)
+	local pos = d.pos
+	if typeof(pos) ~= "Vector3" then
+		return
+	end
+	local life = tonumber(d.life) or 2
+	local tree = (tonumber(d.i) or 1) % 2 == 0
+	local items = {}
+	local function add(p, base, rot, size)
+		table.insert(items, { p = own(token, p), base = base, rot = rot, size = size, t0 = p.Transparency })
+	end
+	if tree then
+		-- arvorezinha Sakura: tronco inclinado + galhos + 4 tufos translucidos que balancam
+		local trunk = part({ Material = Enum.Material.Wood, Color = Color3.fromRGB(92, 58, 50) })
+		add(trunk, V3(0, 2.4, 0), CFrame.Angles(0, 0, rad(6)), V3(0.7, 4.8, 0.7))
+		for k = 1, 2 do
+			local br = part({ Material = Enum.Material.Wood, Color = Color3.fromRGB(92, 58, 50) })
+			add(br, V3((k * 2 - 3) * 0.9, 4.6, 0), CFrame.Angles(0, 0, rad((k * 2 - 3) * -40)), V3(0.35, 2.2, 0.35))
+		end
+		local tufts = { V3(-1.6, 5.6, 0.3), V3(1.5, 5.8, -0.4), V3(0, 6.6, 0.2), V3(0.2, 5.2, 1.4) }
+		for k, off in ipairs(tufts) do
+			local c = part({ Shape = Enum.PartType.Ball, Color = PINKS[(k % #PINKS) + 1], Transparency = 0.25 })
+			add(c, off, CFrame.identity, V3(2.8, 2.2, 2.8) * (0.85 + 0.1 * k))
+		end
+	else
+		-- flor: 5 petalas que abrem + miolo dourado
+		for k = 1, 5 do
+			local p = part({ Shape = Enum.PartType.Ball, Color = PINKS[(k % #PINKS) + 1], Transparency = 0.15 })
+			local ang = k / 5 * math.pi * 2
+			add(p, V3(cos(ang) * 1.2, 0.5, sin(ang) * 1.2), CFrame.Angles(0, -ang, 0) * CFrame.Angles(0, 0, rad(18)), V3(2.2, 0.25, 1.3))
+		end
+		local core = part({ Shape = Enum.PartType.Ball, Color = Color3.fromRGB(255, 226, 140) })
+		add(core, V3(0, 0.7, 0), CFrame.identity, V3(0.9, 0.6, 0.9))
+	end
+	local yaw = rand() * math.pi * 2
+	every(token, life, function(a, _, t)
+		local g = clamp(t / 0.3, 0, 1)
+		g = 1 - (1 - g) ^ 3
+		local fade = clamp((a - 0.78) / 0.22, 0, 1)
+		local sway = sin(t * 3) * 0.06
+		for _, it in ipairs(items) do
+			it.p.Size = it.size * math.max(0.02, g * (1 - fade * 0.4))
+			it.p.CFrame = CF(pos) * CFrame.Angles(0, yaw, sway * (it.base.Y / 6)) * CF(it.base * g) * it.rot
+			it.p.Transparency = it.t0 + (1 - it.t0) * fade
+		end
+		if rand() < 0.2 then
+			VFXKit.emit("Petals", pos + V3(0, if tree then 6 else 1, 0), 1, SAKURA)
+		end
+	end, function()
+		for _, it in ipairs(items) do
+			it.p:Destroy()
+		end
+	end)
+	VFXKit.emit("Petals", pos + V3(0, 2, 0), 10, SAKURA)
+	VFXKit.shockRing(pos + V3(0, 0.2, 0), 5, SAKURA_W, 0.35)
+end
+
+-- ========== 3) VULCAO — Salto Vulcanico ==========
+FX["VolcanicLeap:crouch"] = function(d, token)
+	local root = rootOf(d.char)
+	if not root then
+		return
+	end
+	VFXKit.emit("Embers", root.Position - V3(0, 2.5, 0), 20, MAGMA)
+	VFXKit.shockRing(root.Position - V3(0, 2.8, 0), 6, MAGMA, 0.35)
+	sfx(WHOOSH, root.Position, 0.5, 0.7)
+end
+FX["VolcanicLeap:leap"] = function(d, token)
+	local char = d.char
+	local dur = tonumber(d.dur) or 0.85
+	local root = rootOf(char)
+	if not root then
+		return
+	end
+	VFXKit.emit("Smoke", root.Position - V3(0, 2, 0), 8, Color3.fromRGB(90, 70, 60))
+	VFXKit.shockRing(root.Position - V3(0, 2.6, 0), 10, MAGMA, 0.4)
+	local host = own(token, part({ Transparency = 1, Size = V3(2, 4, 2), CFrame = root.CFrame }))
+	local fire = emitter(host, { Texture = TEX.AuraFlame, FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4, FlipbookMode = Enum.ParticleFlipbookMode.Loop,
+		FlipbookFramerate = NumberRange.new(24, 30), Color = cs(MAGMA_Y, MAGMA), Size = ns(2.2, 3, 0), Transparency = ns(0.1, 0.4, 1),
+		Lifetime = NumberRange.new(0.25, 0.45), Rate = 60, Speed = NumberRange.new(1, 4), Shape = Enum.ParticleEmitterShape.Box,
+		ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume, Brightness = 3 })
+	local embers = emitter(host, { Texture = TEX.Glow, Color = cs(MAGMA_Y, MAGMA), Size = ns(0.5, 0), Lifetime = NumberRange.new(0.6, 1.0), Rate = 50,
+		Speed = NumberRange.new(4, 10), SpreadAngle = Vector2.new(180, 180), Brightness = 4 })
+	addTrail(token, host, MAGMA_Y, MAGMA, 0.45, 1.6)
+	local l = light(host, MAGMA, 20, 3)
+	local _, _, w = bladeEnds(char)
+	local wl = w and own(token, light(w, MAGMA_Y, 12, 0))
+	every(token, dur, function(a)
+		local rp = rootOf(char)
+		if rp then
+			host.CFrame = rp.CFrame
+		end
+		if wl then
+			wl.Brightness = 6 * a
+		end
+		l.Brightness = 2 + 3 * a
+	end, function()
+		fire.Enabled = false
+		embers.Enabled = false
+		kill(host, 0.6)
+	end)
+	sfx(WHOOSH, root.Position, 0.7, 0.8)
+	if isMe(d) then
+		fovKick(8, 0.25, dur - 0.35, 0.4)
+	end
+end
+FX["VolcanicLeap:impact"] = function(d, token)
+	local pos = d.pos
+	if typeof(pos) ~= "Vector3" then
+		return
+	end
+	blast(token, pos + V3(0, 1, 0), 15, MAGMA, MAGMA_Y, { crackDur = 3 })
+	task.delay(0.12, function()
+		VFXKit.shockRing(pos + V3(0, 0.5, 0), 24, MAGMA_D, 0.6)
+	end)
+	pillar(token, pos, 22, 7, MAGMA_Y, 0.45)
+	debris(token, pos, 14, 46, 1.6, true)
+	for _ = 1, 10 do
+		local s = own(token, part({ Shape = Enum.PartType.Ball, Size = V3(0.9, 0.9, 0.9), Color = MAGMA, CFrame = CF(pos + V3(0, 1, 0)) }))
+		toss(token, s, V3(rand() * 2 - 1, 1 + rand(), rand() * 2 - 1) * 30, 0.9)
+	end
+	VFXKit.emit("Embers", pos, 40, MAGMA)
+	VFXKit.emit("Smoke", pos, 12, Color3.fromRGB(80, 60, 52))
+	shake(pos, 1.8)
+	sfx(BOOM, pos, 1, 0.75)
+	sfx(SFX.WoodLand, pos, 0.8, 0.6)
+	if isMe(d) then
+		VFXKit.screenFlash(MAGMA_Y, 0.25, 0.2)
+	end
+end
+
+-- ========== 4) VULCAO — Esfera de Lava ==========
+local function lavaBall(token, r)
+	local core = own(token, part({ Shape = Enum.PartType.Ball, Size = V3(r, r, r), Color = MAGMA_Y }))
+	local shell = own(token, part({ Shape = Enum.PartType.Ball, Size = V3(r * 1.25, r * 1.25, r * 1.25), Color = MAGMA_D, Material = Enum.Material.CrackedLava, Transparency = 0.15 }))
+	local l = light(core, MAGMA, 14, 3)
+	local fe = emitter(shell, { Texture = TEX.AuraFlame, FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4, FlipbookMode = Enum.ParticleFlipbookMode.Loop,
+		FlipbookFramerate = NumberRange.new(24, 30), Color = cs(MAGMA_Y, MAGMA), Size = ns(r * 0.8, r * 1.1, 0), Transparency = ns(0.2, 0.5, 1),
+		Lifetime = NumberRange.new(0.2, 0.35), Rate = 30, Speed = NumberRange.new(1, 3), Brightness = 3 })
+	return {
+		core = core, shell = shell, light = l, fire = fe,
+		set = function(cf, k, t)
+			local rr = r * k
+			core.Size = V3(rr, rr, rr) * 0.85
+			shell.Size = V3(rr, rr, rr) * 1.05
+			core.CFrame = cf
+			shell.CFrame = cf * CFrame.Angles(t * 2.1, t * 3.3, t * 1.4)
+			fe.Size = ns(rr * 0.7, rr, 0)
+			l.Range = 10 + rr * 4
+		end,
+	}
+end
+FX["LavaOrb:form"] = function(d, token)
+	local char = d.char
+	local dur = tonumber(d.dur) or 1.25
+	local ball = lavaBall(token, 2.4)
+	castOf(token).data.ball = ball
+	local orbit = {}
+	for i = 1, 8 do
+		orbit[i] = own(token, part({ Shape = Enum.PartType.Ball, Size = V3(0.35, 0.35, 0.35), Color = MAGMA_Y }))
+	end
+	every(token, dur + 0.05, function(a, _, t)
+		local hp = handPos(char, "Left") + V3(0, 0.9, 0)
+		ball.set(CF(hp), 0.15 + 0.85 * (1 - (1 - a) ^ 2), t)
+		for i, o in ipairs(orbit) do
+			local ang = i / 8 * math.pi * 2 + t * 7
+			local rr = 3.2 * (1 - a * 0.7)
+			o.CFrame = CF(hp + V3(cos(ang) * rr, sin(t * 5 + i) * 0.8, sin(ang) * rr))
+			o.Transparency = a ^ 2
+		end
+		if rand() < 0.2 then
+			VFXKit.emit("Embers", hp, 2, MAGMA)
+		end
+	end)
+	sfx(WHOOSH, handPos(char, "Left"), 0.4, 0.6)
+end
+FX["LavaOrb:throw"] = function(d, token)
+	local from, goal, travel = d.from, d.goal, tonumber(d.travel) or 0.5
+	if typeof(goal) ~= "Vector3" then
+		return
+	end
+	local c = castOf(token)
+	local ball = c.data.ball or lavaBall(token, 2.4)
+	c.data.ball = nil
+	local start = handPos(d.char, "Left")
+	addTrail(token, ball.shell, MAGMA_Y, MAGMA_D, 0.35, 1.2)
+	local smoke = emitter(ball.shell, { Texture = TEX.Smoke, Color = cs(Color3.fromRGB(70, 50, 44)), LightEmission = 0, Size = ns(1.5, 4), Transparency = ns(0.4, 1),
+		Lifetime = NumberRange.new(0.5, 0.8), Rate = 30, Speed = NumberRange.new(0.5, 2) })
+	sfx(WHOOSH, start, 0.7, 0.75)
+	every(token, travel, function(a, _, t)
+		local p = start:Lerp(goal, a) + V3(0, 6 * 4 * a * (1 - a), 0)
+		ball.set(CF(p), 1, t)
+	end, function()
+		smoke.Enabled = false
+		ball.core:Destroy()
+		ball.shell:Destroy()
+	end)
+end
+FX["LavaOrb:blast"] = function(d, token)
+	local pos = d.pos
+	if typeof(pos) ~= "Vector3" then
+		return
+	end
+	blast(token, pos + V3(0, 1, 0), 13, MAGMA, MAGMA_Y, {})
+	dome(token, pos + V3(0, 2, 0), 9, MAGMA_D, 0.6, Enum.Material.CrackedLava)
+	debris(token, pos, 8, 40, 1.2, true)
+	-- fragmentos de lava com gotas
+	for _ = 1, 12 do
+		local s = own(token, part({ Shape = Enum.PartType.Ball, Size = V3(1.1, 1.1, 1.1), Color = MAGMA, CFrame = CF(pos + V3(0, 1.5, 0)) }))
+		local drip = emitter(s, { Texture = TEX.Glow, Color = cs(MAGMA_Y, MAGMA), Size = ns(0.5, 0), Lifetime = NumberRange.new(0.3, 0.6), Rate = 20,
+			Speed = NumberRange.new(0, 1), Acceleration = V3(0, -40, 0), Brightness = 3 })
+		toss(token, s, V3(rand() * 2 - 1, 0.8 + rand() * 1.2, rand() * 2 - 1) * 32, 1.0)
+		task.delay(0.9, function()
+			drip.Enabled = false
+		end)
+	end
+	-- pocas de lava temporarias (queimadura limitada no servidor)
+	local life = tonumber(d.life) or 4.5
+	local r = tonumber(d.r) or 6
+	for _, p in ipairs(d.puddles or {}) do
+		local pd = own(token, part({ Shape = Enum.PartType.Cylinder, Size = V3(0.3, 0.1, 0.1), Color = MAGMA, Material = Enum.Material.Neon, CFrame = CF(p + V3(0, 0.15, 0)) * CFrame.Angles(0, 0, math.pi / 2) }))
+		local crust = own(token, part({ Shape = Enum.PartType.Cylinder, Size = V3(0.35, 0.1, 0.1), Color = MAGMA_D, Material = Enum.Material.CrackedLava, Transparency = 0.25, CFrame = pd.CFrame }))
+		local bub = emitter(pd, { Texture = TEX.Glow, Color = cs(MAGMA_Y, MAGMA), Size = ns(0.6, 0), Lifetime = NumberRange.new(0.4, 0.8), Rate = 8,
+			Speed = NumberRange.new(2, 5), Acceleration = V3(0, 4, 0), Shape = Enum.ParticleEmitterShape.Cylinder, Brightness = 3 })
+		local l = light(pd, MAGMA, r * 2.5, 2)
+		every(nil, life, function(a, _, t)
+			local g = clamp(t / 0.3, 0, 1)
+			local shrink = 1 - clamp((a - 0.8) / 0.2, 0, 1)
+			local s = r * 2 * g * shrink * (1 + 0.03 * sin(t * 4))
+			pd.Size = V3(0.3, s, s)
+			crust.Size = V3(0.36, s * 0.85, s * 0.85)
+			crust.CFrame = pd.CFrame * CFrame.Angles(t * 0.2, 0, 0)
+			l.Brightness = 2 * shrink
+		end, function()
+			bub.Enabled = false
+			pd:Destroy()
+			crust:Destroy()
+		end)
+	end
+	shake(pos, 1.1)
+	sfx(BOOM, pos, 0.9, 0.85)
+end
+
+-- ========== 5) VULCAO — Chuva de Meteoros ==========
+FX["MeteorShower:form1"] = function(d, token)
+	local char = d.char
+	local ball = lavaBall(token, 1.6)
+	local c = castOf(token)
+	c.data.ball = ball
+	c.data.stage = 1
+	every(token, 2.6, function(a, _, t)
+		if c.data.thrown then
+			return
+		end
+		local p
+		if c.data.stage == 1 then
+			p = handPos(char, "Right") + V3(0, 0.8, 0)
+			ball.set(CF(p), clamp(t / 0.6, 0.2, 1), t)
+		else
+			local mid = (handPos(char, "Right") + handPos(char, "Left")) / 2 + V3(0, 0.6, 0)
+			local k = clamp((t - (c.data.t2 or t)) / 0.6, 0, 1)
+			p = mid
+			ball.set(CF(mid), 1 + 1.4 * k + 0.08 * sin(t * 18), t)
+		end
+		if rand() < 0.3 then
+			VFXKit.emit("Embers", p, 2, MAGMA)
+		end
+	end)
+	sfx(WHOOSH, handPos(char, "Right"), 0.4, 0.55)
+end
+FX["MeteorShower:form2"] = function(d, token)
+	local c = castOf(token)
+	c.data.stage = 2
+	c.data.t2 = os.clock() - c.t0
+	local root = rootOf(d.char)
+	if root then
+		VFXKit.shockRing(root.Position, 7, MAGMA_Y, 0.35, CFrame.Angles(math.pi / 2, 0, 0))
+	end
+end
+FX["MeteorShower:throw"] = function(d, token)
+	local c = castOf(token)
+	c.data.thrown = true
+	local ball = c.data.ball or lavaBall(token, 1.6)
+	local apex, dur = d.apex, tonumber(d.dur) or 0.65
+	if typeof(apex) ~= "Vector3" then
+		return
+	end
+	local from = ball.core.Position
+	addTrail(token, ball.shell, MAGMA_Y, MAGMA_D, 0.5, 1.6)
+	sfx(WHOOSH, from, 0.8, 0.6)
+	every(token, dur, function(a, _, t)
+		local e = 1 - (1 - a) ^ 2
+		ball.set(CF(from:Lerp(apex, e)), 2.4 + 1.6 * a + 0.2 * sin(t * 30), t)
+	end)
+end
+FX["MeteorShower:burst"] = function(d, token)
+	local pos = d.pos
+	if typeof(pos) ~= "Vector3" then
+		return
+	end
+	local c = castOf(token)
+	if c.data.ball then
+		c.data.ball.core:Destroy()
+		c.data.ball.shell:Destroy()
+		c.data.ball = nil
+	end
+	VFXKit.impact(pos, MAGMA_Y, 3)
+	dome(token, pos, 10, MAGMA, 0.4)
+	VFXKit.shockRing(pos, 18, MAGMA, 0.5, CFrame.Angles(math.pi / 2, 0, 0))
+	VFXKit.emit("Embers", pos, 40, MAGMA)
+	-- pedacos de magma que vao cair (ficam pairando ate a vez de cada um)
+	c.data.chunks = {}
+	for i, s in ipairs(d.spots or {}) do
+		local rk = rock(token, 2.4 + rand(), true)
+		rk.CFrame = CF(pos)
+		local glow = own(token, part({ Shape = Enum.PartType.Ball, Size = V3(2.2, 2.2, 2.2), Color = MAGMA, Transparency = 0.35, CFrame = rk.CFrame }))
+		local fe = emitter(rk, { Texture = TEX.AuraFlame, FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4, FlipbookMode = Enum.ParticleFlipbookMode.Loop,
+			FlipbookFramerate = NumberRange.new(24, 30), Color = cs(MAGMA_Y, MAGMA), Size = ns(2.2, 3, 0), Transparency = ns(0.2, 0.5, 1),
+			Lifetime = NumberRange.new(0.2, 0.4), Rate = 40, Speed = NumberRange.new(1, 3), Brightness = 3 })
+		local off = (s - pos)
+		off = V3(off.X, 0, off.Z) * 0.25 + V3(0, rand() * 6 - 3, 0)
+		c.data.chunks[i] = { rk = rk, glow = glow, fe = fe, hover = pos + off }
+		every(token, 0.3, function(a)
+			local p = pos:Lerp(pos + off, 1 - (1 - a) ^ 2)
+			rk.CFrame = CF(p) * CFrame.Angles(a * 3, a * 2, 0)
+			glow.CFrame = rk.CFrame
+		end)
+	end
+	shake(pos, 0.6)
+	sfx(BOOM, pos, 0.8, 0.7)
+end
+FX["MeteorShower:chunk"] = function(d, token)
+	local pos, dur, i = d.pos, tonumber(d.dur) or 0.38, tonumber(d.i) or 1
+	if typeof(pos) ~= "Vector3" then
+		return
+	end
+	local c = castOf(token)
+	local C = c.data.chunks and c.data.chunks[i]
+	local rk, glow
+	local from
+	if C then
+		rk, glow, from = C.rk, C.glow, C.rk.Position
+	else
+		rk = rock(token, 2.6, true)
+		glow = own(token, part({ Shape = Enum.PartType.Ball, Size = V3(2.2, 2.2, 2.2), Color = MAGMA, Transparency = 0.35 }))
+		from = (d.from or pos + V3(0, 40, 0))
+	end
+	addTrail(token, rk, MAGMA_Y, MAGMA_D, 0.3, 1.2)
+	every(token, dur, function(a, _, t)
+		local p = from:Lerp(pos, a * a)
+		rk.CFrame = CF(p) * CFrame.Angles(t * 9, t * 6, 0)
+		glow.CFrame = rk.CFrame
+	end, function()
+		rk:Destroy()
+		glow:Destroy()
+		blast(token, pos + V3(0, 0.6, 0), 17.8 * 0.55, MAGMA, MAGMA_Y, { crackDur = 1.8 })
+		debris(token, pos, 4, 34, 1, true)
+		VFXKit.emit("Embers", pos, 14, MAGMA)
+		shake(pos, 0.55)
+		sfx(BOOM, pos, 0.55, 0.8 + rand() * 0.3)
+	end)
+end
+
+-- ========== 6) VULCAO — Espada Colossal de Magma ==========
+FX["MagmaColossalSword:rise"] = function(d, token)
+	local root = rootOf(d.char)
+	if not root then
+		return
+	end
+	VFXKit.shockRing(root.Position - V3(0, 2.5, 0), 16, MAGMA, 0.5)
+	VFXKit.emit("Embers", root.Position, 40, MAGMA)
+	VFXKit.emit("Smoke", root.Position - V3(0, 2, 0), 10, Color3.fromRGB(90, 70, 60))
+	local host = own(token, part({ Transparency = 1, Size = V3(2, 3, 2), CFrame = root.CFrame }))
+	addTrail(token, host, MAGMA_Y, MAGMA, 0.5, 1.4)
+	every(token, tonumber(d.dur) or 1.1, function()
+		local rp = rootOf(d.char)
+		if rp then
+			host.CFrame = rp.CFrame
+		end
+	end)
+	sfx(WHOOSH, root.Position, 0.8, 0.65)
+	if isMe(d) then
+		fovKick(10, 0.5, 0.6, 0.6)
+	end
+end
+FX["MagmaColossalSword:summon"] = function(d, token)
+	local pos, goal = d.pos, d.goal
+	if typeof(pos) ~= "Vector3" then
+		return
+	end
+	local B = buildBlade(token, 44, 6.5, MAGMA_Y, MAGMA_D, Enum.Material.CrackedLava)
+	B.blade.Transparency = 0
+	local c = castOf(token)
+	c.data.sword = B
+	c.data.swordPos = pos
+	local fe = emitter(B.blade, { Texture = TEX.AuraFlame, FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4, FlipbookMode = Enum.ParticleFlipbookMode.Loop,
+		FlipbookFramerate = NumberRange.new(22, 30), Color = cs(MAGMA_Y, MAGMA), Size = ns(3, 4.5, 0), Transparency = ns(0.2, 0.5, 1),
+		Lifetime = NumberRange.new(0.25, 0.45), Rate = 70, Speed = NumberRange.new(1, 4), Shape = Enum.ParticleEmitterShape.Box,
+		ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume, Brightness = 3 })
+	light(B.blade, MAGMA, 60, 5)
+	c.data.swordFire = fe
+	local target = if typeof(goal) == "Vector3" then goal else pos + V3(0, -10, -20)
+	every(token, 1.25, function(a, _, t)
+		local k = 1 - (1 - clamp(a / 0.8, 0, 1)) ^ 3
+		local tp = target
+		if typeof(d.target) == "Instance" then
+			local r = d.target:FindFirstChild("HumanoidRootPart")
+			if r then
+				tp = r.Position
+			end
+		end
+		local aimCF = CFrame.lookAt(pos, tp) * CFrame.Angles(-math.pi / 2, 0, 0)
+		B.place(aimCF * CF(0, -26 * k, 0), 0.1 + 0.9 * k)
+		B.setT(0)
+		if rand() < 0.5 then
+			VFXKit.emit("Embers", pos + V3(rand() * 20 - 10, -rand() * 10, rand() * 20 - 10), 2, MAGMA)
+		end
+	end)
+	VFXKit.impact(pos, MAGMA_Y, 2.5)
+	sfx(BOOM, pos, 0.7, 0.55)
+	shake(pos, 0.6)
+end
+FX["MagmaColossalSword:launch"] = function(d, token)
+	local c = castOf(token)
+	local B = c.data.sword
+	local from, goal, travel = d.from, d.goal, tonumber(d.travel) or 0.42
+	if not B or typeof(goal) ~= "Vector3" then
+		return
+	end
+	addTrail(token, B.blade, MAGMA_Y, MAGMA_D, 0.5, 3)
+	local dirv = goal - from
+	sfx(WHOOSH, from, 1, 0.5)
+	every(token, travel, function(a)
+		local p = from:Lerp(goal, a * a)
+		B.place(CFrame.lookAt(p, p + dirv) * CFrame.Angles(-math.pi / 2, 0, 0) * CF(0, -48, 0), 1)
+	end)
+end
+FX["MagmaColossalSword:carry"] = function(d, token)
+	local c = castOf(token)
+	local B = c.data.sword
+	local from, to, dur = d.from, d.to, tonumber(d.dur) or 0.55
+	if not B or typeof(to) ~= "Vector3" then
+		return
+	end
+	every(token, dur, function(a)
+		local p = from:Lerp(to, a * a)
+		B.place(CF(p) * CFrame.Angles(math.pi, 0, 0) * CF(0, -48, 0), 1)
+	end)
+	VFXKit.emit("Embers", from, 20, MAGMA)
+end
+FX["MagmaColossalSword:impact"] = function(d, token)
+	local pos = d.pos
+	if typeof(pos) ~= "Vector3" then
+		return
+	end
+	local c = castOf(token)
+	blast(token, pos + V3(0, 1, 0), 22, MAGMA, MAGMA_Y, { crackDur = 3.5 })
+	task.delay(0.1, function()
+		VFXKit.shockRing(pos + V3(0, 0.6, 0), 34, MAGMA_D, 0.7)
+		VFXKit.groundCrack(pos, 20, MAGMA, 3.5)
+	end)
+	pillar(token, pos, 60, 14, MAGMA_Y, 0.6)
+	debris(token, pos, 22, 60, 2, true)
+	VFXKit.emit("Embers", pos, 60, MAGMA)
+	VFXKit.emit("Smoke", pos, 20, Color3.fromRGB(80, 60, 52))
+	local B = c.data.sword
+	if B then
+		B.place(CF(pos + V3(0, -6, 0)) * CFrame.Angles(math.pi, 0, 0) * CF(0, -48, 0) * CFrame.Angles(0, 0, rad(6)), 1)
+		task.delay(1.0, function()
+			if c.data.swordFire then
+				c.data.swordFire.Enabled = false
+			end
+			for _, p in ipairs(B.parts) do
+				tw(p, 0.6, { Transparency = 1 })
+			end
+			debris(token, pos + V3(0, 10, 0), 10, 20, 2.2, true)
+		end)
+	end
+	shake(pos, 2.4)
+	sfx(BOOM, pos, 1, 0.55)
+	sfx(SFX.WoodLand, pos, 0.9, 0.5)
+	if near(pos, 120) then
+		VFXKit.screenFlash(MAGMA_Y, 0.35, 0.3)
+	end
+end
+
+-- ========== 7) INFERNO — Espinhos Sombrios da Cauda ==========
+local function tailPoint(char, k)
+	local names = { "Tail5", "Tail4", "Tail3" }
+	local b = boneCF(char, names[((k - 1) % 3) + 1]) or boneCF(char, "Tail3") or boneCF(char, "Tail2")
+	local root = rootOf(char)
+	if not root then
+		return Vector3.zero
+	end
+	local p = if b then b.Position else (root.CFrame * CF(0, 0, 3.5)).Position
+	-- nunca dentro do corpo: empurra a origem para fora, atras do tronco
+	local back = -root.CFrame.LookVector
+	local rel = p - root.Position
+	if rel:Dot(back) < 2.5 then
+		p += back * (2.5 - rel:Dot(back))
+	end
+	return p + V3(0, 0.6, 0)
+end
+FX["ShadowTailSpikes:whip"] = function(d, token)
+	local char = d.char
+	every(token, 0.45, function(a)
+		local p = tailPoint(char, 1)
+		if rand() < 0.6 then
+			VFXKit.emit("Smoke", p, 1, Color3.fromRGB(20, 6, 20))
+		end
+	end)
+	sfx(SWING, (rootOf(char) or { Position = Vector3.zero }).Position, 0.6, 0.6)
+end
+FX["ShadowTailSpikes:spikes"] = function(d, token)
+	local char = d.char
+	local travel = tonumber(d.travel) or 0.35
+	for i, g in ipairs(d.goals or {}) do
+		local origin = tailPoint(char, i)
+		local spike = own(token, part({ Size = V3(0.6, 0.6, 5.5), Color = Color3.fromRGB(8, 2, 10), Material = Enum.Material.SmoothPlastic }))
+		local sm = Instance.new("SpecialMesh")
+		sm.MeshType = Enum.MeshType.FileMesh
+		sm.MeshId = "rbxasset://fonts/sword.mesh"
+		sm.Scale = V3(0.5, 0.5, 1.6)
+		sm.Parent = spike
+		local edge = own(token, part({ Size = V3(0.18, 0.18, 4.8), Color = BLOOD, Transparency = 0.2 }))
+		addTrail(token, spike, Color3.fromRGB(30, 0, 20), BLOOD, 0.25, 0.4)
+		local smoke = emitter(spike, { Texture = TEX.Smoke, Color = cs(Color3.fromRGB(14, 4, 16)), LightEmission = 0, Size = ns(0.8, 2.2), Transparency = ns(0.3, 1),
+			Lifetime = NumberRange.new(0.3, 0.5), Rate = 40, Speed = NumberRange.new(0, 1) })
+		local side = V3(rand() * 2 - 1, rand() * 1.4, rand() * 2 - 1) * 3
+		local dly = (i - 1) * 0.03
+		task.delay(dly, function()
+			local prev = origin
+			every(token, travel, function(a)
+				local p = origin:Lerp(g, a) + side * sin(a * math.pi) * (1 - a)
+				local dv = p - prev
+				prev = p
+				if dv.Magnitude > 1e-3 then
+					spike.CFrame = CFrame.lookAt(p, p + dv)
+					edge.CFrame = spike.CFrame
+				end
+			end, function()
+				smoke.Enabled = false
+				VFXKit.impact(g, BLOOD, 0.9)
+				VFXKit.emit("Smoke", g, 4, Color3.fromRGB(20, 4, 18))
+				task.delay(0.5, function()
+					tw(spike, 0.25, { Transparency = 1 })
+					tw(edge, 0.25, { Transparency = 1 })
+					kill(spike, 0.3)
+					kill(edge, 0.3)
+				end)
+			end)
+		end)
+	end
+	sfx(WHOOSH, tailPoint(char, 1), 0.7, 1.2)
+end
+
+-- ========== 8) INFERNO — Fortalecimento Demoniaco (machado 3x) ==========
+FX["DemonWeaponEmpower:empower"] = function(d, token)
+	local char = d.char
+	local dur = tonumber(d.dur) or 10
+	local root = rootOf(char)
+	if not root then
+		return
+	end
+	VFXKit.shockRing(root.Position - V3(0, 2.6, 0), 18, Color3.fromRGB(30, 4, 14), 0.55)
+	VFXKit.shockRing(root.Position, 14, BLOOD, 0.45, CFrame.Angles(math.pi / 2, 0, 0))
+	VFXKit.emit("Smoke", root.Position, 16, Color3.fromRGB(14, 2, 10))
+	shake(root.Position, 0.9)
+	sfx(BOOM, root.Position, 0.7, 0.45)
+	-- aura negra, fumaca e distorcao presas a arma real (que o cliente amplia 3x pelo atributo WeaponScale)
+	local host = own(token, part({ Transparency = 1, Size = V3(1, 1, 1), CFrame = root.CFrame }))
+	local smoke = emitter(host, { Texture = TEX.Smoke, Color = cs(Color3.fromRGB(10, 2, 8), Color3.fromRGB(40, 4, 16)), LightEmission = 0, Size = ns(1.5, 3.5),
+		Transparency = ns(0.35, 1), Lifetime = NumberRange.new(0.5, 0.9), Rate = 40, Speed = NumberRange.new(0.5, 2), Acceleration = V3(0, 3, 0),
+		Shape = Enum.ParticleEmitterShape.Box, ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume, RotSpeed = NumberRange.new(-60, 60), Rotation = NumberRange.new(0, 360) })
+	local flames = emitter(host, { Texture = TEX.AuraFlame, FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4, FlipbookMode = Enum.ParticleFlipbookMode.Loop,
+		FlipbookFramerate = NumberRange.new(22, 30), Color = cs(BLOOD, Color3.fromRGB(40, 0, 20)), Size = ns(1.2, 1.8, 0), Transparency = ns(0.3, 0.6, 1),
+		Lifetime = NumberRange.new(0.25, 0.4), Rate = 30, Speed = NumberRange.new(1, 3), Acceleration = V3(0, 6, 0), Shape = Enum.ParticleEmitterShape.Box,
+		ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume, Brightness = 2 })
+	local haze = own(token, part({ Material = Enum.Material.ForceField, Color = BLOOD, Transparency = 0.2, Size = V3(1, 1, 1) }))
+	local bodyHost = own(token, part({ Transparency = 1, Size = V3(4, 7, 4), CFrame = root.CFrame }))
+	local bodySmoke = emitter(bodyHost, { Texture = TEX.Smoke, Color = cs(Color3.fromRGB(8, 2, 8)), LightEmission = 0, Size = ns(2, 4), Transparency = ns(0.55, 1),
+		Lifetime = NumberRange.new(0.6, 1.0), Rate = 14, Speed = NumberRange.new(0.5, 1.5), Acceleration = V3(0, 4, 0), Shape = Enum.ParticleEmitterShape.Box,
+		ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume })
+	local hl
+	local r = rig(char)
+	every(token, dur, function(a, _, t)
+		if t > 1 and char:GetAttribute("WeaponScale") == nil then
+			cleanup(token, true)
+			return
+		end
+		local w = weaponOf(char, 1)
+		local rp = rootOf(char)
+		if w then
+			host.CFrame = w.CFrame
+			host.Size = w.Size
+			haze.CFrame = w.CFrame * CFrame.Angles(0, t * 0.6, 0)
+			haze.Size = w.Size * V3(1.25, 1.06, 2.2)
+			haze.Transparency = 0.25 + 0.15 * sin(t * 9)
+			if not hl then
+				hl = own(token, Instance.new("Highlight"))
+				hl.FillColor = Color3.fromRGB(20, 0, 10)
+				hl.OutlineColor = BLOOD
+				hl.FillTransparency = 0.55
+				hl.OutlineTransparency = 0.1
+				hl.DepthMode = Enum.HighlightDepthMode.Occluded
+				hl.Adornee = w
+				hl.Parent = folder
+			end
+		end
+		if rp then
+			bodyHost.CFrame = rp.CFrame
+		end
+		if a > 0.92 then
+			smoke.Rate = 40 * (1 - (a - 0.92) / 0.08)
+			flames.Rate = smoke.Rate * 0.75
+		end
+	end, function()
+		smoke.Enabled = false
+		flames.Enabled = false
+		bodySmoke.Enabled = false
+		tw(haze, 0.3, { Transparency = 1 })
+		if hl then
+			hl:Destroy()
+		end
+		task.delay(0.8, function()
+			cleanup(token)
+		end)
+	end)
+	-- o efeito dura alem do lock da habilidade: nao some no ':end'
+	castOf(token).keep = true
+end
+
+-- ========== 9) INFERNO — Abismo Dimensional ==========
+local function cosmicPortal(token, cf, w, h)
+	local m = { parts = {} }
+	local back = own(token, part({ Size = V3(w, h, 0.2), Color = Color3.fromRGB(6, 2, 18), Material = Enum.Material.Neon, CFrame = cf }))
+	local sm = Instance.new("SpecialMesh")
+	sm.MeshType = Enum.MeshType.Sphere
+	sm.Parent = back
+	back.Color = Color3.fromRGB(10, 6, 34)
+	local rim = own(token, part({ Size = V3(w * 1.08, h * 1.04, 0.15), Color = VOID, Transparency = 0.1, CFrame = cf * CF(0, 0, 0.12) }))
+	local sm2 = Instance.new("SpecialMesh")
+	sm2.MeshType = Enum.MeshType.Sphere
+	sm2.Parent = rim
+	-- interior: estrelas, galaxias e nebulosa (billboards dentro do plano do portal)
+	local stars = {}
+	for i = 1, 16 do
+		local p, bb, img = VFXKit.billboard("Star", cf.Position, 0.6 + rand() * 0.8, if i % 5 == 0 then TEX.Flare else TEX.Glow,
+			if i % 3 == 0 then Color3.fromRGB(180, 200, 255) else Color3.new(1, 1, 1), 4)
+		own(token, p)
+		stars[i] = { p = p, bb = bb, img = img, u = rand() * 2 - 1, v = rand() * 2 - 1 }
+	end
+	local nebs = {}
+	for i = 1, 4 do
+		local p, bb, img = VFXKit.billboard("Nebula", cf.Position, 6 + rand() * 4, TEX.Smoke,
+			({ Color3.fromRGB(120, 60, 255), Color3.fromRGB(255, 80, 200), Color3.fromRGB(60, 140, 255), Color3.fromRGB(200, 120, 255) })[i], 2.5)
+		own(token, p)
+		nebs[i] = { p = p, bb = bb, img = img, u = rand() * 1.2 - 0.6, v = rand() * 1.2 - 0.6, rot = rand() * 40 - 20 }
+	end
+	local l = light(back, VOID, 30, 3)
+	function m.set(cf2, kw, kh, t)
+		local ww, hh = math.max(0.05, w * kw), math.max(0.05, h * kh)
+		back.Size = V3(ww, hh, 0.2)
+		back.CFrame = cf2
+		rim.Size = V3(ww * 1.08 + 0.3, hh * 1.04 + 0.3, 0.15)
+		rim.CFrame = cf2 * CF(0, 0, 0.12)
+		local vis = kw > 0.1
+		for _, S in ipairs(stars) do
+			S.p.CFrame = cf2 * CF(S.u * ww * 0.38, S.v * hh * 0.4, -0.2)
+			S.img.ImageTransparency = if vis then 0.1 + 0.4 * (0.5 + 0.5 * sin(t * 4 + S.u * 9)) else 1
+		end
+		for _, N in ipairs(nebs) do
+			N.p.CFrame = cf2 * CF(N.u * ww * 0.3, N.v * hh * 0.3, -0.3)
+			N.img.Rotation = t * N.rot
+			N.img.ImageTransparency = if vis then 0.45 else 1
+			N.bb.Size = UDim2.fromScale(ww * 0.55, ww * 0.55)
+		end
+		l.Brightness = 3 * kw
+	end
+	m.back, m.rim = back, rim
+	return m
+end
+local function demonHand(token, scale)
+	local m = {}
+	local palm = own(token, part({ Size = V3(2.2, 2.6, 0.8) * scale, Color = Color3.fromRGB(10, 4, 14), Material = Enum.Material.SmoothPlastic }))
+	local fingers = {}
+	for i = 1, 4 do
+		fingers[i] = own(token, part({ Size = V3(0.42, 2.4, 0.42) * scale, Color = Color3.fromRGB(14, 4, 20), Material = Enum.Material.SmoothPlastic }))
+	end
+	local thumb = own(token, part({ Size = V3(0.45, 1.6, 0.45) * scale, Color = Color3.fromRGB(14, 4, 20), Material = Enum.Material.SmoothPlastic }))
+	local glow = own(token, part({ Size = V3(2.3, 2.7, 0.3) * scale, Color = VOID, Transparency = 0.5 }))
+	function m.set(cf, curl)
+		curl = curl or 0
+		palm.CFrame = cf
+		glow.CFrame = cf * CF(0, 0, 0.3 * scale)
+		for i, f in ipairs(fingers) do
+			local x = (i - 2.5) * 0.55 * scale
+			f.CFrame = cf * CF(x, 1.3 * scale, 0) * CFrame.Angles(-curl * 1.4, 0, 0) * CF(0, 1.1 * scale, 0)
+		end
+		thumb.CFrame = cf * CF(1.25 * scale, 0.2, 0) * CFrame.Angles(0, 0, rad(-50)) * CFrame.Angles(-curl, 0, 0) * CF(0, 0.7 * scale, 0)
+	end
+	function m.setT(t)
+		palm.Transparency = t
+		thumb.Transparency = t
+		glow.Transparency = 0.5 + 0.5 * t
+		for _, f in ipairs(fingers) do
+			f.Transparency = t
+		end
+	end
+	return m
+end
+FX["DimensionalAbyss:slash"] = function(d, token)
+	local root = rootOf(d.char)
+	if not root then
+		return
+	end
+	local look = root.CFrame.LookVector
+	local p = root.Position + look * 4
+	VFXKit.crescent(CFrame.lookAt(p, p + look) * CFrame.Angles(0, 0, rad(90)), 7, VOID, { duration = 0.35, line = true })
+	VFXKit.crescent(CFrame.lookAt(p, p + look) * CFrame.Angles(0, 0, rad(90)), 6, Color3.fromRGB(30, 10, 60), { duration = 0.3, sweep = -1 })
+	sfx(SWING, p, 0.8, 0.7)
+end
+FX["DimensionalAbyss:rift"] = function(d, token)
+	local pos, dir = d.pos, d.dir or V3(0, 0, -1)
+	if typeof(pos) ~= "Vector3" then
+		return
+	end
+	local cf = CFrame.lookAt(pos, pos - dir)
+	local P = cosmicPortal(token, cf, 11, 15)
+	local c = castOf(token)
+	c.data.portal = P
+	c.data.portalCF = cf
+	c.data.kw, c.data.kh = 0.02, 0.05
+	every(token, 0.25, function(a, _, t)
+		c.data.kh = 0.05 + 0.95 * a
+		P.set(cf, c.data.kw, c.data.kh, t)
+	end)
+	VFXKit.streakLine(pos, V3(0, 1, 0), 16, VOID, 0.3)
+	VFXKit.impact(pos, VOID, 1.2)
+	sfx(LUNGE, pos, 0.7, 0.55)
+end
+FX["DimensionalAbyss:open"] = function(d, token)
+	local c = castOf(token)
+	local P, cf = c.data.portal, c.data.portalCF
+	if not P then
+		return
+	end
+	local L = demonHand(token, 1.6)
+	local R = demonHand(token, 1.6)
+	c.data.hands = { L, R }
+	every(token, 0.75, function(a, _, t)
+		local e = 1 - (1 - a) ^ 3
+		c.data.kw = 0.02 + 0.98 * e
+		P.set(cf, c.data.kw, 1, t)
+		local hw = 11 * c.data.kw * 0.5
+		L.set(cf * CF(-hw - 0.4, 0, 0.4) * CFrame.Angles(0, 0, rad(90)), 0.8)
+		R.set(cf * CF(hw + 0.4, 0, 0.4) * CFrame.Angles(0, 0, rad(-90)), 0.8)
+	end)
+	-- portal vivo ate fechar
+	every(token, 1.6, function(_, _, t)
+		if c.data.closing then
+			return
+		end
+		P.set(cf, c.data.kw, 1, t + 1)
+	end)
+	shake(cf.Position, 0.6)
+	sfx(BOOM, cf.Position, 0.6, 0.4)
+end
+FX["DimensionalAbyss:grab"] = function(d, token)
+	local c = castOf(token)
+	local cf = c.data.portalCF
+	local from = d.from
+	if not cf or typeof(from) ~= "Vector3" then
+		return
+	end
+	local H = demonHand(token, 2.2)
+	local tModel = d.target
+	every(token, 0.95, function(a)
+		local tr = typeof(tModel) == "Instance" and tModel:FindFirstChild("HumanoidRootPart")
+		local tp = if tr then tr.Position else from
+		local p
+		local curl
+		if a < 0.35 then
+			local e = a / 0.35
+			p = cf.Position:Lerp(tp, 1 - (1 - e) ^ 2)
+			curl = 0.2
+		else
+			p = tp
+			curl = 1
+		end
+		H.set(CFrame.lookAt(p, cf.Position) * CFrame.Angles(math.pi / 2, 0, 0), curl)
+	end, function()
+		H.setT(1)
+	end)
+	sfx(WHOOSH, cf.Position, 0.6, 0.5)
+end
+FX["DimensionalAbyss:close"] = function(d, token)
+	local c = castOf(token)
+	local P, cf = c.data.portal, c.data.portalCF
+	if not P then
+		return
+	end
+	c.data.closing = true
+	local hands = c.data.hands or {}
+	every(token, 0.35, function(a, _, t)
+		local k = (1 - a) ^ 2
+		P.set(cf, c.data.kw * k, 1 - a * 0.4, t)
+		for _, H in ipairs(hands) do
+			H.setT(a)
+		end
+	end, function()
+		P.back.Transparency = 1
+		P.rim.Transparency = 1
+		VFXKit.impact(cf.Position, VOID, 1.6)
+	end)
+	sfx(LUNGE, cf.Position, 0.6, 0.45)
+end
+FX["DimensionalAbyss:reopen"] = function(d, token)
+	local pos = d.pos
+	if typeof(pos) ~= "Vector3" then
+		return
+	end
+	local cf = CF(pos) * CFrame.Angles(math.pi / 2, 0, 0)
+	local P = cosmicPortal(token, cf, 12, 12)
+	local c = castOf(token)
+	c.data.portal2 = P
+	every(token, 0.4, function(a, _, t)
+		P.set(cf, a, a, t)
+	end)
+	every(token, 1.6, function(_, _, t)
+		if not c.data.closing2 then
+			P.set(cf, 1, 1, t + 0.4)
+		end
+	end)
+	VFXKit.impact(pos, VOID, 1.4)
+	sfx(BOOM, pos, 0.5, 0.5)
+end
+FX["DimensionalAbyss:fall"] = function(d, token)
+	local tModel = d.target
+	local tr = typeof(tModel) == "Instance" and tModel:FindFirstChild("HumanoidRootPart")
+	if tr then
+		local host = own(token, part({ Transparency = 1, Size = V3(3, 3, 3), CFrame = tr.CFrame }))
+		local pe = emitter(host, { Texture = TEX.Smoke, Color = cs(Color3.fromRGB(20, 6, 40), VOID), LightEmission = 0.3, Size = ns(2, 4), Transparency = ns(0.3, 1),
+			Lifetime = NumberRange.new(0.3, 0.5), Rate = 60, Speed = NumberRange.new(0, 2) })
+		every(token, tonumber(d.dur) or 0.42, function()
+			if tr.Parent then
+				host.CFrame = tr.CFrame
+			end
+		end, function()
+			pe.Enabled = false
+		end)
+	end
+end
+FX["DimensionalAbyss:impact"] = function(d, token)
+	local pos = d.pos
+	if typeof(pos) ~= "Vector3" then
+		return
+	end
+	local c = castOf(token)
+	blast(token, pos + V3(0, 1, 0), 13, VOID, Color3.fromRGB(70, 30, 140), {})
+	for i = 1, 3 do
+		task.delay(i * 0.07, function()
+			VFXKit.shockRing(pos + V3(0, 0.5 + i, 0), 10 + i * 6, if i % 2 == 0 then VOID else Color3.fromRGB(255, 255, 255), 0.45)
+		end)
+	end
+	for _ = 1, 12 do
+		local p, _, img = VFXKit.billboard("StarShard", pos, 1 + rand(), TEX.Flare, Color3.new(1, 1, 1), 4)
+		own(token, p)
+		local v = V3(rand() * 2 - 1, rand() * 1.4, rand() * 2 - 1) * 26
+		every(token, 0.7, function(a, _, t)
+			p.CFrame = CF(pos + v * t + V3(0, -20 * t * t, 0))
+			img.ImageTransparency = a
+		end, function()
+			p:Destroy()
+		end)
+	end
+	VFXKit.emit("Smoke", pos, 14, Color3.fromRGB(16, 4, 26))
+	local P2 = c.data.portal2
+	if P2 then
+		c.data.closing2 = true
+		local cf = P2.back.CFrame
+		every(token, 0.3, function(a, _, t)
+			P2.set(cf, 1 - a, 1 - a, t)
+		end)
+	end
+	shake(pos, 1.6)
+	sfx(BOOM, pos, 1, 0.6)
+	if isMe(d) then
+		VFXKit.screenFlash(VOID, 0.3, 0.25)
+	end
+end
+
+-- ========== 10) INFERNO — Cem Cortes Fantasmas ==========
+FX["PhantomHundredCuts:stance"] = function(d, token)
+	local root = rootOf(d.char)
+	if not root then
+		return
+	end
+	local p, labels = VFXKit.plane("IaidoSigil", CF(root.Position - V3(0, 3, 0)), Vector2.new(14, 14), TEX.Ring, VOID, 2.5)
+	own(token, p)
+	every(token, 0.8, function(a, _, t)
+		p.CFrame = CF(root.Position - V3(0, 3, 0)) * CFrame.Angles(0, -t * 3, 0)
+		for _, img in ipairs(labels) do
+			img.ImageTransparency = 0.7 - 0.5 * a
+		end
+		if rand() < 0.5 then
+			VFXKit.emit("Smoke", root.Position + V3(rand() * 6 - 3, -2, rand() * 6 - 3), 1, Color3.fromRGB(20, 6, 30))
+		end
+	end)
+	if isMe(d) then
+		VFXKit.screenFlash(Color3.fromRGB(20, 0, 40), 0.25, 0.6)
+		fovKick(-8, 0.6, 0.1, 0.2)
+	end
+	sfx(SWING, root.Position, 0.4, 0.5)
+end
+FX["PhantomHundredCuts:vanish"] = function(d, token)
+	local pos = d.pos
+	if typeof(pos) ~= "Vector3" then
+		return
+	end
+	VFXKit.emit("Smoke", pos, 20, Color3.fromRGB(10, 2, 16))
+	VFXKit.impact(pos, VOID, 1)
+	VFXKit.streakLine(pos, V3(1, 0, 0), 18, VOID, 0.2)
+	sfx(WHOOSH, pos, 0.8, 1.4)
+end
+FX["PhantomHundredCuts:appear"] = function(d, token)
+	local pos = d.pos
+	if typeof(pos) ~= "Vector3" then
+		return
+	end
+	VFXKit.impact(pos, VOID, 1.3)
+	VFXKit.emit("Smoke", pos, 12, Color3.fromRGB(10, 2, 16))
+	VFXKit.shockRing(pos - V3(0, 2.5, 0), 9, VOID, 0.35)
+	if isMe(d) then
+		fovKick(12, 0.08, 0.1, 0.4)
+	end
+end
+FX["PhantomHundredCuts:cuts"] = function(d, token)
+	local pos, dur = d.pos, tonumber(d.dur) or 2
+	if typeof(pos) ~= "Vector3" then
+		return
+	end
+	local rng = Random.new(tonumber(d.seed) or 1)
+	local acc, sAcc, fAcc = 0, 0, 0
+	local me = isMe(d)
+	every(token, dur, function(a, dt)
+		acc += dt
+		sAcc += dt
+		fAcc += dt
+		local tModel = d.target
+		local tr = typeof(tModel) == "Instance" and tModel:FindFirstChild("HumanoidRootPart")
+		local c = if tr then tr.Position else pos
+		while acc > 0.03 do
+			acc -= 0.03
+			local dir = V3(rng:NextNumber(-1, 1), rng:NextNumber(-0.8, 0.8), rng:NextNumber(-1, 1))
+			if dir.Magnitude > 0.05 then
+				local off = V3(rng:NextNumber(-3, 3), rng:NextNumber(-2, 4), rng:NextNumber(-3, 3))
+				VFXKit.streakLine(c + off, dir.Unit, rng:NextNumber(10, 20), if rng:NextNumber() < 0.5 then Color3.fromRGB(8, 0, 12) else VOID, 0.14)
+			end
+		end
+		if fAcc > 0.1 then
+			fAcc = 0
+			VFXKit.impact(c + V3(rng:NextNumber(-2, 2), rng:NextNumber(0, 3), rng:NextNumber(-2, 2)), if rng:NextNumber() < 0.5 then VOID else Color3.new(1, 1, 1), 0.6)
+			if me and rng:NextNumber() < 0.35 then
+				VFXKit.screenFlash(Color3.new(1, 1, 1), 0.08, 0.06)
+			end
+		end
+		if sAcc > 0.1 then
+			sAcc = 0
+			sfx(SWING, c, 0.35, 1.2 + rng:NextNumber() * 0.5)
+		end
+		if me then
+			VFXKit.shake(0.25)
+		end
+	end)
+end
+FX["PhantomHundredCuts:final"] = function(d, token)
+	local pos = d.pos
+	if typeof(pos) ~= "Vector3" then
+		return
+	end
+	local tr = typeof(d.target) == "Instance" and d.target:FindFirstChild("HumanoidRootPart")
+	local c = if tr then tr.Position else pos
+	VFXKit.streakLine(c, V3(1, 0.6, 0).Unit, 34, Color3.new(1, 1, 1), 0.35)
+	VFXKit.streakLine(c, V3(-1, 0.6, 0).Unit, 34, VOID, 0.35)
+	blast(token, c, 10, VOID, Color3.fromRGB(10, 0, 18), { crack = false })
+	VFXKit.emit("Smoke", c, 16, Color3.fromRGB(10, 2, 16))
+	shake(c, 1.4)
+	sfx(BOOM, c, 0.9, 0.7)
+	sfx(LUNGE, c, 0.7, 0.8)
+	if isMe(d) then
+		VFXKit.screenFlash(Color3.new(1, 1, 1), 0.35, 0.25)
+	end
+end
+
+-- ========== 11) CEU — Lanca Celestial ==========
+FX["CelestialSpear:leap"] = function(d, token)
+	local root = rootOf(d.char)
+	if not root then
+		return
+	end
+	VFXKit.shockRing(root.Position - V3(0, 2.6, 0), 12, HOLY, 0.4)
+	VFXKit.emit("Petals", root.Position, 12, HOLY) -- penas de luz
+	sfx(WHOOSH, root.Position, 0.7, 0.9)
+end
+FX["CelestialSpear:grow"] = function(d, token)
+	local char = d.char
+	local scale = tonumber(d.scale) or 3
+	local dur = tonumber(d.dur) or 0.95
+	local w = weaponOf(char, 1)
+	if not w then
+		return
+	end
+	local copy = own(token, w:Clone())
+	for _, ch in ipairs(copy:GetChildren()) do
+		if ch:IsA("Trail") or ch:IsA("ParticleEmitter") or ch:IsA("Light") then
+			ch:Destroy()
+		end
+	end
+	copy.Anchored = true
+	copy.CanCollide = false
+	copy.CanQuery = false
+	copy.CanTouch = false
+	copy.Parent = folder
+	local size0 = w.Size
+	local hl = own(token, Instance.new("Highlight"))
+	hl.FillColor = HOLY
+	hl.OutlineColor = GOLD
+	hl.FillTransparency = 0.35
+	hl.OutlineTransparency = 0
+	hl.Adornee = copy
+	hl.Parent = folder
+	local l = light(copy, HOLY, 30, 5)
+	local motes = emitter(copy, { Texture = TEX.Glow, Color = cs(HOLY, SKYB), Size = ns(0.9, 0), Lifetime = NumberRange.new(0.4, 0.7), Rate = 40,
+		Speed = NumberRange.new(1, 3), Shape = Enum.ParticleEmitterShape.Box, ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume, Brightness = 4 })
+	w.LocalTransparencyModifier = 1
+	local c = castOf(token)
+	c.data.spear = copy
+	c.data.spearW = w
+	c.data.spearSize0 = size0
+	c.onEnd = function()
+		if w.Parent then
+			w.LocalTransparencyModifier = 0
+		end
+	end
+	every(token, dur + 0.05, function(a)
+		if c.data.thrown then
+			return
+		end
+		local k = 1 + (scale - 1) * (1 - (1 - a) ^ 2)
+		copy.Size = size0 * k
+		local grip = w.CFrame * CF(0, -size0.Y * 0.38, 0)
+		copy.CFrame = grip * CF(0, size0.Y * 0.38 * k, 0)
+	end)
+	sfx(WHOOSH, w.Position, 0.5, 1.6)
+	VFXKit.impact(w.Position, HOLY, 1.2)
+end
+FX["CelestialSpear:throw"] = function(d, token)
+	local c = castOf(token)
+	local copy = c.data.spear
+	local from, goal, travel = d.from, d.goal, tonumber(d.travel) or 0.3
+	if not copy or typeof(goal) ~= "Vector3" then
+		return
+	end
+	c.data.thrown = true
+	local start = copy.Position
+	addTrail(token, copy, HOLY, SKYB, 0.35, 1.4)
+	local dirv = goal - start
+	sfx(LUNGE, start, 0.8, 1.2)
+	if isMe(d) then
+		fovKick(8, 0.08, travel, 0.3)
+	end
+	every(token, travel, function(a)
+		local p = start:Lerp(goal, a)
+		copy.CFrame = CFrame.lookAt(p, p + dirv) * CFrame.Angles(-math.pi / 2, 0, 0)
+	end, function()
+		copy.Transparency = 1
+	end)
+	-- a lanca real volta a mao com um brilho
+	task.delay(0.25, function()
+		local w = c.data.spearW
+		if w and w.Parent then
+			w.LocalTransparencyModifier = 0
+			VFXKit.impact(w.Position, HOLY, 0.8)
+		end
+	end)
+end
+FX["CelestialSpear:impact"] = function(d, token)
+	local pos = d.pos
+	if typeof(pos) ~= "Vector3" then
+		return
+	end
+	local r = tonumber(d.r) or 35
+	blast(token, pos, r * 0.55, HOLY, GOLD, { crackDur = 2.6 })
+	dome(token, pos, r, SKYB, 0.7)
+	task.delay(0.1, function()
+		VFXKit.shockRing(pos - V3(0, 1, 0), r * 1.2, GOLD, 0.6)
+	end)
+	pillar(token, pos, 50, 9, HOLY, 0.55)
+	VFXKit.emit("Petals", pos, 30, HOLY)
+	VFXKit.emit("Sparks", pos, 30, GOLD)
+	shake(pos, 1.8)
+	sfx(BOOM, pos, 1, 1.1)
+	if near(pos, 140) then
+		VFXKit.screenFlash(HOLY, 0.35, 0.3)
+	end
+end
+
+-- ========== 12) CEU — Libertacao Divina ==========
+FX["DivineRelease:raise"] = function(d, token)
+	local char = d.char
+	local dur = tonumber(d.dur) or 3.2
+	local r = rig(char)
+	local hl
+	if r and r.visual then
+		hl = own(token, Instance.new("Highlight"))
+		hl.FillColor = HOLY
+		hl.OutlineColor = GOLD
+		hl.FillTransparency = 1
+		hl.OutlineTransparency = 1
+		hl.DepthMode = Enum.HighlightDepthMode.Occluded
+		hl.Parent = r.visual
+	end
+	local root = rootOf(char)
+	local host = own(token, part({ Transparency = 1, Size = V3(5, 8, 5), CFrame = root and root.CFrame or CF() }))
+	local motes = emitter(host, { Texture = TEX.Glow, Color = cs(HOLY, GOLD), Size = ns(0.8, 0), Lifetime = NumberRange.new(0.8, 1.3), Rate = 35,
+		Speed = NumberRange.new(2, 5), Acceleration = V3(0, 14, 0), Shape = Enum.ParticleEmitterShape.Box, ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume, Brightness = 4 })
+	local l = light(host, HOLY, 40, 0)
+	local c = castOf(token)
+	c.data.glow = { hl = hl, motes = motes, light = l, host = host }
+	every(token, dur + 0.8, function(a, _, t)
+		local rp = rootOf(char)
+		if rp then
+			host.CFrame = rp.CFrame
+		end
+		local g = clamp(t / 0.6, 0, 1)
+		if c.data.fading then
+			g = math.max(0, 1 - (t - c.data.fadeT) / 0.6)
+		end
+		if hl then
+			hl.FillTransparency = 1 - 0.55 * g
+			hl.OutlineTransparency = 1 - 0.9 * g
+		end
+		l.Brightness = 5 * g
+		motes.Rate = 35 * g
+	end)
+	sfx(WHOOSH, root and root.Position or Vector3.zero, 0.5, 1.4)
+end
+FX["DivineRelease:pillar"] = function(d, token)
+	local char = d.char
+	local h = tonumber(d.h) or 107
+	local _, tip = bladeEnds(char)
+	local base = tip
+	local col = own(token, part({ Shape = Enum.PartType.Cylinder, Color = HOLY, Transparency = 0.25, Size = V3(1, 4, 4) }))
+	local col2 = own(token, part({ Shape = Enum.PartType.Cylinder, Color = GOLD, Transparency = 0.6, Size = V3(1, 8, 8) }))
+	local c = castOf(token)
+	c.data.pillar = { col, col2 }
+	every(token, 1.2, function(a, _, t)
+		local _, tp = bladeEnds(char)
+		base = tp
+		local hh = h * (1 - (1 - clamp(a / 0.6, 0, 1)) ^ 3)
+		col.Size = V3(hh, 3.6 + sin(t * 20) * 0.3, 3.6 + sin(t * 20) * 0.3)
+		col.CFrame = CF(base + V3(0, hh * 0.5, 0)) * CFrame.Angles(0, 0, math.pi / 2)
+		col2.Size = V3(hh, 8, 8)
+		col2.CFrame = col.CFrame
+		if rand() < 0.4 then
+			VFXKit.shockRing(base + V3(0, rand() * hh, 0), 6, GOLD, 0.35)
+		end
+	end)
+	local rp = rootOf(char)
+	if rp then
+		VFXKit.shockRing(rp.Position - V3(0, 2.6, 0), 18, GOLD, 0.6)
+	end
+	sfx(BOOM, base, 0.5, 1.5)
+	if isMe(d) then
+		fovKick(10, 0.6, 0.6, 0.6)
+	end
+end
+FX["DivineRelease:beam"] = function(d, token)
+	local c = castOf(token)
+	local goal, h = d.goal, tonumber(d.h) or 107
+	local travel = tonumber(d.travel) or 0.25
+	if typeof(goal) ~= "Vector3" then
+		return
+	end
+	local _, tip = bladeEnds(d.char)
+	local top = tip + V3(0, h, 0)
+	local head = own(token, part({ Shape = Enum.PartType.Ball, Size = V3(6, 6, 6), Color = HOLY }))
+	light(head, HOLY, 40, 6)
+	local beam = own(token, part({ Color = HOLY, Transparency = 0.15, Size = V3(3, 3, 1) }))
+	every(token, travel, function(a)
+		local p = top:Lerp(goal, a * a)
+		head.CFrame = CF(p)
+		local len = (p - top).Magnitude
+		beam.Size = V3(3.2, 3.2, math.max(0.5, len))
+		beam.CFrame = CFrame.lookAt((top + p) / 2, p)
+	end, function()
+		head:Destroy()
+		tw(beam, 0.4, { Transparency = 1, Size = V3(0.4, 0.4, beam.Size.Z) })
+		kill(beam, 0.45)
+	end)
+	for _, p in ipairs(c.data.pillar or {}) do
+		tw(p, 0.5, { Transparency = 1 })
+	end
+	sfx(LUNGE, goal, 0.8, 1.4)
+end
+FX["DivineRelease:impact"] = function(d, token)
+	local pos = d.pos
+	if typeof(pos) ~= "Vector3" then
+		return
+	end
+	local r = tonumber(d.r) or 16
+	blast(token, pos, r, HOLY, GOLD, { crackDur = 2.6 })
+	pillar(token, pos, 70, 12, HOLY, 0.6)
+	for i = 1, 3 do
+		task.delay(i * 0.08, function()
+			VFXKit.shockRing(pos + V3(0, i * 2, 0), r * (0.8 + i * 0.4), if i == 2 then SKYB else GOLD, 0.5)
+		end)
+	end
+	VFXKit.emit("Petals", pos, 30, HOLY)
+	shake(pos, 1.7)
+	sfx(BOOM, pos, 1, 1.2)
+	if near(pos, 140) then
+		VFXKit.screenFlash(HOLY, 0.3, 0.3)
+	end
+end
+FX["DivineRelease:fade"] = function(d, token)
+	local c = castOf(token)
+	c.data.fading = true
+	c.data.fadeT = os.clock() - c.t0
+end
+
+-- ========== 13) FINAL — ULTIMATE Buraco Branco Lunar ==========
+-- Lua cinematografica temporaria (so desta conjuracao): casca de blocos de rocha + nucleo luminoso.
+local function buildMoon(token, center)
+	local m = { chunks = {}, center = center }
+	local R = 80
+	m.core = own(token, part({ Shape = Enum.PartType.Ball, Size = V3(R * 1.7, R * 1.7, R * 1.7), CFrame = CF(center), Color = Color3.fromRGB(210, 226, 255), Material = Enum.Material.Neon, Transparency = 0.1 }))
+	local gold = 2.39996
+	local n = 46
+	for i = 1, n do
+		local y = 1 - (i - 0.5) / n * 2
+		local rr = math.sqrt(1 - y * y)
+		local th = gold * i
+		local dir = V3(cos(th) * rr, y, sin(th) * rr)
+		local s = 38 + rand() * 10
+		local ch = own(token, part({ Shape = Enum.PartType.Ball, Size = V3(s, s, s), CFrame = CF(center + dir * (R - s * 0.32)),
+			Color = Color3.fromRGB(196, 196, 204):Lerp(Color3.fromRGB(150, 150, 162), rand()), Material = Enum.Material.Slate }))
+		m.chunks[i] = { p = ch, dir = dir, s = s }
+	end
+	local glowP, _, glowImg = VFXKit.billboard("MoonHalo", center, R * 4.6, TEX.Glow, Color3.fromRGB(210, 226, 255), 1.5)
+	own(token, glowP)
+	glowImg.ImageTransparency = 0.45
+	m.halo = glowImg
+	m.R = R
+	return m
+end
+local savedCam = nil
+local camFn = nil
+local camConn = nil
+local function camTake(fn)
+	local cam = Workspace.CurrentCamera
+	if not cam then
+		return
+	end
+	if not savedCam then
+		savedCam = { type = cam.CameraType, subject = cam.CameraSubject, fov = cam.FieldOfView }
+	end
+	cam.CameraType = Enum.CameraType.Scriptable
+	camFn = fn
+	if not camConn then
+		camConn = RunService.RenderStepped:Connect(function(dt)
+			if camFn then
+				local ok, cf = pcall(camFn, dt)
+				if ok and typeof(cf) == "CFrame" then
+					local cur = cam.CFrame
+					cam.CFrame = cur:Lerp(cf, clamp(dt * 7, 0, 1))
+				end
+			end
+		end)
+	end
+end
+local function camRestore()
+	camFn = nil
+	if camConn then
+		camConn:Disconnect()
+		camConn = nil
+	end
+	local cam = Workspace.CurrentCamera
+	if cam and savedCam then
+		-- volta para tras do personagem antes de devolver o controle (a camera padrao herda a orientacao atual)
+		local rp = rootOf(lp.Character)
+		if rp then
+			local look = rp.CFrame.LookVector
+			cam.CFrame = CFrame.lookAt(rp.Position - look * 16 + V3(0, 6, 0), rp.Position + V3(0, 1.5, 0))
+		end
+		cam.CameraType = savedCam.type == Enum.CameraType.Scriptable and Enum.CameraType.Custom or savedCam.type
+		local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
+		cam.CameraSubject = hum or savedCam.subject
+		cam.FieldOfView = savedCam.fov
+	end
+	savedCam = nil
+end
+local ultCC = nil
+local function ultTint(on)
+	if on then
+		if not ultCC then
+			ultCC = Instance.new("ColorCorrectionEffect")
+			ultCC.Name = "UltimateTint"
+			ultCC.Parent = Lighting
+		end
+		tw(ultCC, 0.8, { Brightness = -0.12, Contrast = 0.15, Saturation = -0.3, TintColor = Color3.fromRGB(200, 196, 255) })
+	elseif ultCC then
+		local cc = ultCC
+		ultCC = nil
+		tw(cc, 0.6, { Brightness = 0, Contrast = 0, Saturation = 0, TintColor = Color3.new(1, 1, 1) })
+		kill(cc, 0.7)
+	end
+end
+FX["WhiteHoleMoon:start"] = function(d, token)
+	local moon = d.moon
+	if typeof(moon) ~= "Vector3" then
+		return
+	end
+	local c = castOf(token)
+	c.data.moon = buildMoon(token, moon)
+	c.data.home = d.home
+	if isMe(d) then
+		c.onEnd = function()
+			camRestore()
+			ultTint(false)
+		end
+	end
+	local root = rootOf(d.char)
+	if root then
+		VFXKit.emit("Smoke", root.Position, 12, Color3.fromRGB(230, 236, 255))
+		VFXKit.impact(root.Position, HOLY, 1.2)
+	end
+end
+FX["WhiteHoleMoon:appear"] = function(d, token)
+	local pos = d.pos
+	if typeof(pos) ~= "Vector3" then
+		return
+	end
+	VFXKit.impact(pos, HOLY, 1.6)
+	VFXKit.shockRing(pos - V3(0, 2.5, 0), 10, SKYB, 0.35)
+	sfx(LUNGE, pos, 0.8, 1.3)
+end
+FX["WhiteHoleMoon:launch"] = function(d, token)
+	local c = castOf(token)
+	local tModel = d.target
+	local tr = typeof(tModel) == "Instance" and tModel:FindFirstChild("HumanoidRootPart")
+	local dur = tonumber(d.dur) or 1.5
+	local from = if typeof(d.from) == "Vector3" then d.from elseif tr then tr.Position else Vector3.zero
+	VFXKit.impact(from, HOLY, 2.4)
+	VFXKit.shockRing(from, 18, HOLY, 0.4, CFrame.Angles(math.pi / 2, 0, 0))
+	shake(from, 1.5)
+	sfx(BOOM, from, 1, 1.0)
+	if tr then
+		local host = own(token, part({ Transparency = 1, Size = V3(2, 2, 2), CFrame = tr.CFrame }))
+		addTrail(token, host, HOLY, SKYB, 0.6, 2.4)
+		every(token, dur, function()
+			if tr.Parent then
+				host.CFrame = tr.CFrame
+			end
+		end)
+	end
+	if isMe(d) and tr then
+		local moon = c.data.moon and c.data.moon.center or d.moon
+		camTake(function()
+			if not tr.Parent then
+				return nil
+			end
+			local p = tr.Position
+			local toMoon = (moon - p)
+			local dir = if toMoon.Magnitude > 1 then toMoon.Unit else V3(0, 1, 0)
+			return CFrame.lookAt(p - dir * 36 + V3(0, 10, 0), p + dir * 30)
+		end)
+	end
+end
+FX["WhiteHoleMoon:moonHit"] = function(d, token)
+	local c = castOf(token)
+	local M = c.data.moon
+	local pos = d.pos
+	if not M or typeof(pos) ~= "Vector3" then
+		return
+	end
+	local hitDir = (pos - M.center).Unit
+	blast(token, pos, 60, HOLY, Color3.fromRGB(200, 200, 215), { crack = false })
+	-- metade da lua destruida: os blocos do lado atingido explodem para fora e revelam o nucleo
+	for _, C in ipairs(M.chunks) do
+		if C.dir:Dot(hitDir) > -0.05 then
+			C.gone = true
+			local v = (C.dir + hitDir * 0.6).Unit * (120 + rand() * 90)
+			local p0 = C.p.Position
+			local sp = V3(rand() * 2, rand() * 2, rand() * 2)
+			every(token, 2.6, function(a, _, t)
+				C.p.CFrame = CF(p0 + v * t) * CFrame.Angles(sp.X * t, sp.Y * t, sp.Z * t)
+				C.p.Transparency = clamp((a - 0.6) / 0.4, 0, 1)
+			end)
+		end
+	end
+	tw(M.core, 0.4, { Color = Color3.fromRGB(255, 255, 255) })
+	if isMe(d) then
+		VFXKit.screenFlash(HOLY, 0.5, 0.5)
+		VFXKit.shake(1.5)
+	end
+	sfx(BOOM, pos, 1, 0.6)
+end
+FX["WhiteHoleMoon:camBack"] = function(d, token)
+	if not isMe(d) then
+		return
+	end
+	local char = d.char
+	camTake(function()
+		local rp = rootOf(char)
+		if not rp then
+			return nil
+		end
+		return CFrame.lookAt(rp.Position - rp.CFrame.LookVector * 22 + V3(0, 9, 0), rp.Position + rp.CFrame.LookVector * 20 + V3(0, 6, 0))
+	end)
+end
+FX["WhiteHoleMoon:leap"] = function(d, token)
+	local char = d.char
+	local root = rootOf(char)
+	local c = castOf(token)
+	if root then
+		VFXKit.shockRing(root.Position - V3(0, 2.5, 0), 20, HOLY, 0.5)
+		VFXKit.emit("Petals", root.Position, 20, HOLY)
+		local host = own(token, part({ Transparency = 1, Size = V3(2, 4, 2), CFrame = root.CFrame }))
+		addTrail(token, host, HOLY, GOLD, 0.6, 2)
+		every(token, tonumber(d.dur) or 1.3, function()
+			local rp = rootOf(char)
+			if rp then
+				host.CFrame = rp.CFrame
+			end
+		end)
+	end
+	if isMe(d) then
+		local moon = c.data.moon and c.data.moon.center or d.moon
+		camTake(function()
+			local rp = rootOf(char)
+			if not rp then
+				return nil
+			end
+			local dir = (moon - rp.Position).Unit
+			return CFrame.lookAt(rp.Position - dir * 30 + V3(0, 12, 0), moon)
+		end)
+	end
+	sfx(WHOOSH, root and root.Position or Vector3.zero, 0.9, 0.7)
+end
+FX["WhiteHoleMoon:dark"] = function(d, token)
+	local c = castOf(token)
+	local M = c.data.moon
+	if M then
+		for _, C in ipairs(M.chunks) do
+			if not C.gone then
+				tw(C.p, 0.8, { Color = Color3.fromRGB(40, 38, 56) })
+			end
+		end
+		tw(M.core, 0.8, { Color = Color3.fromRGB(70, 50, 120), Transparency = 0.2 })
+		tw(M.halo, 0.8, { ImageColor3 = Color3.fromRGB(90, 70, 160), ImageTransparency = 0.6 })
+	end
+	if isMe(d) then
+		ultTint(true)
+		local char = d.char
+		local moon = M and M.center
+		camTake(function()
+			local rp = rootOf(char)
+			if not rp or not moon then
+				return nil
+			end
+			local dir = (moon - rp.Position).Unit
+			local side = dir:Cross(V3(0, 1, 0)).Unit
+			return CFrame.lookAt(rp.Position - dir * 26 + side * 14 + V3(0, 4, 0), (rp.Position + moon) / 2)
+		end)
+	end
+end
+FX["WhiteHoleMoon:hole"] = function(d, token)
+	local pos = d.pos
+	if typeof(pos) ~= "Vector3" then
+		return
+	end
+	local c = castOf(token)
+	local core = own(token, part({ Shape = Enum.PartType.Ball, Size = V3(1, 1, 1), CFrame = CF(pos), Color = Color3.new(1, 1, 1) }))
+	light(core, HOLY, 60, 8)
+	local discs = {}
+	for i = 1, 3 do
+		local p, labels = VFXKit.plane("WhiteHoleDisc", CF(pos), Vector2.new(10, 10), TEX.Ring, if i == 2 then SKYB else HOLY, 3)
+		own(token, p)
+		discs[i] = { p = p, labels = labels, tilt = CFrame.Angles(rad(70 + i * 8), rad(i * 30), 0) }
+	end
+	local suck = emitter(core, { Texture = TEX.Glow, Color = cs(HOLY, SKYB), Size = ns(1.6, 0.2), Lifetime = NumberRange.new(0.6, 0.9), Rate = 80,
+		Speed = NumberRange.new(30, 45), Shape = Enum.ParticleEmitterShape.Sphere, ShapeInOut = Enum.ParticleEmitterShapeInOut.Inward, Brightness = 5 })
+	c.data.hole = { core = core, discs = discs, suck = suck }
+	every(token, 2.2, function(a, _, t)
+		if c.data.collapsing then
+			return
+		end
+		local g = 1 - (1 - clamp(t / 0.6, 0, 1)) ^ 3
+		local s = 26 * g * (1 + 0.04 * sin(t * 12))
+		core.Size = V3(s, s, s)
+		core.Parent = folder
+		for i, D in ipairs(discs) do
+			local ds = s * (2.6 + i * 0.5)
+			D.p.Size = V3(ds, 0.05, ds)
+			D.p.CFrame = CF(pos) * D.tilt * CFrame.Angles(0, t * (2 + i), 0)
+			for _, img in ipairs(D.labels) do
+				img.ImageTransparency = 0.2 + 0.1 * i
+			end
+		end
+		suck.Size = ns(1.6 * g + 0.2, 0.2)
+	end)
+	sfx(BOOM, pos, 0.7, 1.5)
+	if isMe(d) then
+		VFXKit.screenFlash(HOLY, 0.35, 0.4)
+	end
+end
+FX["WhiteHoleMoon:pull"] = function(d, token)
+	local tModel = d.target
+	local tr = typeof(tModel) == "Instance" and tModel:FindFirstChild("HumanoidRootPart")
+	if tr then
+		local host = own(token, part({ Transparency = 1, Size = V3(2, 2, 2), CFrame = tr.CFrame }))
+		addTrail(token, host, HOLY, SKYB, 0.4, 2)
+		every(token, tonumber(d.dur) or 1.3, function()
+			if tr.Parent then
+				host.CFrame = tr.CFrame
+			end
+		end)
+	end
+end
+FX["WhiteHoleMoon:collapse"] = function(d, token)
+	local c = castOf(token)
+	local H = c.data.hole
+	if not H then
+		return
+	end
+	c.data.collapsing = true
+	local s0 = H.core.Size.X
+	every(token, 0.3, function(a)
+		local s = s0 * (1 - a) ^ 2 + 0.5
+		H.core.Size = V3(s, s, s)
+		for _, D in ipairs(H.discs) do
+			D.p.Size = V3(s * 3, 0.05, s * 3)
+		end
+	end, function()
+		H.suck.Enabled = false
+	end)
+	sfx(LUNGE, H.core.Position, 0.9, 0.5)
+end
+FX["WhiteHoleMoon:blast"] = function(d, token)
+	local pos = d.pos
+	local c = castOf(token)
+	if typeof(pos) ~= "Vector3" then
+		return
+	end
+	local H = c.data.hole
+	if H then
+		H.core.Transparency = 1
+		for _, D in ipairs(H.discs) do
+			D.p:Destroy()
+		end
+	end
+	dome(token, pos, 240, HOLY, 1.4)
+	dome(token, pos, 140, SKYB, 1.0)
+	for i = 1, 4 do
+		task.delay(i * 0.1, function()
+			VFXKit.shockRing(pos, 120 + i * 60, if i % 2 == 0 then SKYB else HOLY, 0.9, CFrame.Angles(rad(rand() * 40), 0, rad(rand() * 40)))
+		end)
+	end
+	local M = c.data.moon
+	if M then
+		for _, C in ipairs(M.chunks) do
+			if not C.gone then
+				C.gone = true
+				local v = C.dir * (150 + rand() * 100)
+				local p0 = C.p.Position
+				every(token, 2.2, function(a, _, t)
+					C.p.CFrame = CF(p0 + v * t)
+					C.p.Transparency = a
+				end)
+			end
+		end
+		tw(M.core, 1.2, { Transparency = 1, Size = M.core.Size * 1.6 })
+		tw(M.halo, 1.2, { ImageTransparency = 1 })
+	end
+	if isMe(d) then
+		VFXKit.screenFlash(Color3.new(1, 1, 1), 0.85, 1.1)
+		VFXKit.shake(2.5)
+	end
+	sfx(BOOM, pos, 1, 0.4)
+end
+FX["WhiteHoleMoon:return"] = function(d, token)
+	local home = d.home
+	if typeof(home) == "Vector3" then
+		VFXKit.impact(home, HOLY, 1.6)
+		VFXKit.shockRing(home - V3(0, 2.5, 0), 14, HOLY, 0.5)
+	end
+	if typeof(d.tHome) == "Vector3" then
+		VFXKit.impact(d.tHome + V3(0, 3, 0), HOLY, 1.4)
+	end
+	if isMe(d) then
+		ultTint(false)
+		local char = d.char
+		camTake(function()
+			local rp = rootOf(char)
+			if not rp then
+				return nil
+			end
+			return CFrame.lookAt(rp.Position - rp.CFrame.LookVector * 18 + V3(0, 7, 0), rp.Position + V3(0, 2, 0))
+		end)
+	end
+end
+FX["WhiteHoleMoon:restore"] = function(d, token)
+	if isMe(d) then
+		camRestore()
+		ultTint(false)
+	end
+end
+
+-- ========== 14) FINAL — Espada Celestial Colossal ==========
+FX["ColossalCelestialSword:rise"] = function(d, token)
+	local root = rootOf(d.char)
+	if not root then
+		return
+	end
+	VFXKit.shockRing(root.Position - V3(0, 2.6, 0), 14, HOLY, 0.45)
+	VFXKit.emit("Petals", root.Position, 16, HOLY)
+	sfx(WHOOSH, root.Position, 0.7, 1.1)
+end
+FX["ColossalCelestialSword:summon"] = function(d, token)
+	local pos, ground = d.pos, d.ground
+	local len = tonumber(d.len) or 53
+	if typeof(pos) ~= "Vector3" then
+		return
+	end
+	local B = buildBlade(token, len, len * 0.12, HOLY, GOLD)
+	local c = castOf(token)
+	c.data.sword = B
+	c.data.top = pos
+	B.setT(1)
+	light(B.blade, HOLY, 70, 6)
+	local motes = emitter(B.blade, { Texture = TEX.Glow, Color = cs(HOLY, GOLD), Size = ns(1.6, 0), Lifetime = NumberRange.new(0.5, 0.9), Rate = 50,
+		Speed = NumberRange.new(1, 3), Shape = Enum.ParticleEmitterShape.Box, ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume, Brightness = 4 })
+	c.data.motes = motes
+	-- marca no chao (aviso legivel do alvo)
+	if typeof(ground) == "Vector3" then
+		local p, labels = VFXKit.plane("JudgmentSigil", CF(ground + V3(0, 0.3, 0)), Vector2.new(30, 30), TEX.Ring, GOLD, 3)
+		own(token, p)
+		every(token, 1.8, function(a, _, t)
+			p.CFrame = CF(ground + V3(0, 0.3, 0)) * CFrame.Angles(0, t, 0)
+			local s = 18 + 40 * a
+			p.Size = V3(s, 0.05, s)
+			for _, img in ipairs(labels) do
+				img.ImageTransparency = 0.5 - 0.3 * a
+			end
+		end, function()
+			p:Destroy()
+		end)
+	end
+	every(token, 1.4, function(a, _, t)
+		local k = 1 - (1 - clamp(a / 0.7, 0, 1)) ^ 3
+		local cf = CF(pos) * CFrame.Angles(math.pi, 0, 0) * CF(0, -len * 0.6, 0)
+		B.place(cf * CF(0, 0, 0) * CFrame.Angles(0, t * 0.4, 0), 0.2 + 0.8 * k)
+		B.setT(1 - k)
+	end)
+	VFXKit.impact(pos, HOLY, 3)
+	sfx(BOOM, pos, 0.6, 1.4)
+end
+FX["ColossalCelestialSword:drop"] = function(d, token)
+	local c = castOf(token)
+	local B = c.data.sword
+	local goal, travel = d.goal, tonumber(d.travel) or 0.32
+	if not B or typeof(goal) ~= "Vector3" then
+		return
+	end
+	local top = c.data.top or goal + V3(0, 50, 0)
+	addTrail(token, B.blade, HOLY, GOLD, 0.3, 3)
+	local len = B.blade.Size.Y / 1
+	every(token, travel, function(a)
+		local tipY = top:Lerp(goal, a * a)
+		B.place(CF(tipY) * CFrame.Angles(math.pi, 0, 0) * CF(0, -len * 1.2, 0), 1)
+	end)
+	sfx(WHOOSH, goal, 1, 0.6)
+end
+FX["ColossalCelestialSword:impact1"] = function(d, token)
+	local pos = d.pos
+	if typeof(pos) ~= "Vector3" then
+		return
+	end
+	local r = tonumber(d.r) or 28
+	blast(token, pos, r, HOLY, GOLD, { crackDur = 3 })
+	pillar(token, pos, 90, 14, HOLY, 0.6)
+	VFXKit.emit("Sparks", pos, 30, GOLD)
+	shake(pos, 2)
+	sfx(BOOM, pos, 1, 1)
+	if near(pos, 130) then
+		VFXKit.screenFlash(HOLY, 0.35, 0.3)
+	end
+end
+FX["ColossalCelestialSword:impact2"] = function(d, token)
+	local pos = d.pos
+	if typeof(pos) ~= "Vector3" then
+		return
+	end
+	local r = tonumber(d.r) or 28
+	dome(token, pos, r * 1.05, SKYB, 0.6)
+	for i = 1, 3 do
+		task.delay(i * 0.06, function()
+			VFXKit.shockRing(pos + V3(0, i * 1.5, 0), r * (0.9 + i * 0.25), if i == 2 then GOLD else SKYB, 0.5)
+		end)
+	end
+	local c = castOf(token)
+	local B = c.data.sword
+	if B then
+		if c.data.motes then
+			c.data.motes.Enabled = false
+		end
+		for _, p in ipairs(B.parts) do
+			tw(p, 0.35, { Transparency = 1 })
+		end
+		for _ = 1, 16 do
+			local s = own(token, part({ Size = V3(0.6, 2.4, 0.2), Color = HOLY, CFrame = CF(pos + V3(0, 8 + rand() * 30, 0)) }))
+			toss(token, s, V3(rand() * 2 - 1, rand() * 1.2, rand() * 2 - 1) * 40, 0.9)
+		end
+	end
+	shake(pos, 1.6)
+	sfx(BOOM, pos, 0.9, 1.3)
+end
+
+-- ========== 15) FINAL — Espelhos Celestiais ==========
+local function mirrorLayout(center, n, r, seed)
+	local rng = Random.new(seed)
+	local list = {}
+	for i = 1, n do
+		local a = (i - 1) / n * math.pi * 2 + rng:NextNumber(-0.12, 0.12)
+		local h = 7 + rng:NextNumber(0, 14)
+		local rr = r * rng:NextNumber(0.85, 1.12)
+		local p = center + V3(cos(a) * rr, h, sin(a) * rr)
+		list[i] = { pos = p, cf = CFrame.lookAt(p, center + V3(0, 4, 0)), w = rng:NextNumber(4.2, 5.6), h = rng:NextNumber(6.5, 8.5), delay = (i - 1) * 0.07 + rng:NextNumber(0, 0.05) }
+	end
+	return list
+end
+FX["CelestialMirrors:mirrors"] = function(d, token)
+	local center = d.center
+	if typeof(center) ~= "Vector3" then
+		return
+	end
+	local n = tonumber(d.count) or 12
+	local life = tonumber(d.life) or 7
+	local L = mirrorLayout(center, n, tonumber(d.r) or 24, tonumber(d.seed) or 1)
+	local c = castOf(token)
+	c.keep = true
+	c.data.mirrors = {}
+	for i, M in ipairs(L) do
+		local glass = part({ Size = V3(0.1, 0.1, 0.12), Material = Enum.Material.Glass, Color = Color3.fromRGB(200, 226, 255), Transparency = 0.25, Reflectance = 0.45 })
+		local frame = part({ Size = V3(0.1, 0.1, 0.3), Color = GOLD, Material = Enum.Material.Metal })
+		local shine = part({ Size = V3(0.1, 0.1, 0.05), Color = HOLY, Transparency = 0.6 })
+		local mm = { glass = glass, frame = frame, shine = shine, M = M, k = 0 }
+		c.data.mirrors[i] = mm
+		task.delay(M.delay, function()
+			if not glass.Parent then
+				return
+			end
+			-- ativacao propria: linha de luz -> desdobra girando -> clarao na moldura
+			VFXKit.streakLine(M.pos, V3(0, 1, 0), M.h, HOLY, 0.25)
+			every(nil, 0.45, function(a)
+				local e = 1 - (1 - a) ^ 3
+				mm.k = e
+				local spin = (1 - e) * math.pi * 1.5
+				local cf = M.cf * CFrame.Angles(0, spin, 0)
+				glass.Size = V3(M.w * e + 0.05, M.h, 0.12)
+				frame.Size = V3(M.w * e + 0.6, M.h + 0.6, 0.28)
+				shine.Size = V3(M.w * e * 0.9 + 0.05, M.h * 0.9, 0.05)
+				glass.CFrame = cf
+				frame.CFrame = cf * CF(0, 0, 0.12)
+				shine.CFrame = cf * CF(0, 0, -0.1)
+			end, function()
+				VFXKit.impact(M.pos, GOLD, 0.7)
+			end)
+		end)
+	end
+	-- flutuacao suave enquanto durarem + estilhacamento no fim
+	local t0 = os.clock()
+	local conn
+	conn = RunService.RenderStepped:Connect(function()
+		local t = os.clock() - t0
+		if t > life or casts[token] ~= c then
+			conn:Disconnect()
+			for _, mm in ipairs(c.data.mirrors) do
+				local p = mm.glass.Position
+				VFXKit.emit("Shards", p, 6, SKYB)
+				for _, x in ipairs({ mm.glass, mm.frame, mm.shine }) do
+					tw(x, 0.3, { Transparency = 1 })
+					kill(x, 0.35)
+				end
+			end
+			if casts[token] == c then
+				cleanup(token)
+			end
+			return
+		end
+		for i, mm in ipairs(c.data.mirrors) do
+			if mm.k >= 1 then
+				local cf = mm.M.cf * CF(0, sin(t * 1.6 + i) * 0.4, 0) * CFrame.Angles(0, sin(t * 0.8 + i) * 0.08, 0)
+				mm.glass.CFrame = cf
+				mm.frame.CFrame = cf * CF(0, 0, 0.12)
+				mm.shine.CFrame = cf * CF(0, 0, -0.1)
+				mm.shine.Transparency = 0.55 + 0.3 * sin(t * 3 + i)
+			end
+		end
+	end)
+	sfx(WHOOSH, center, 0.6, 1.5)
+end
+FX["CelestialMirrors:volley"] = function(d, token)
+	local c = casts[token]
+	local goal, travel = d.goal, tonumber(d.travel) or 0.3
+	if not c or not c.data.mirrors or typeof(goal) ~= "Vector3" then
+		return
+	end
+	for i, mm in ipairs(c.data.mirrors) do
+		local M = mm.M
+		task.delay((i - 1) * 0.02, function()
+			if not mm.glass.Parent then
+				return
+			end
+			-- a espada materializa NA superficie do espelho e sai dela em direcao ao alvo
+			local B = buildBlade(token, 4.2, 0.5, HOLY, SKYB)
+			local face = mm.glass.CFrame
+			local tr = typeof(d.target) == "Instance" and d.target:FindFirstChild("HumanoidRootPart")
+			local tgt = if tr then tr.Position else goal
+			local start = face.Position
+			local dirv = tgt - start
+			VFXKit.impact(start, SKYB, 0.5)
+			every(token, 0.22, function(a)
+				local aim = CFrame.lookAt(start, start + dirv) * CFrame.Angles(-math.pi / 2, 0, 0)
+				B.place(aim * CF(0, -5 + 4 * a, 0), 0.3 + 0.7 * a)
+				B.setT(1 - a)
+			end, function()
+				addTrail(token, B.blade, HOLY, SKYB, 0.2, 0.4)
+				local s2 = B.blade.Position
+				every(token, travel, function(a)
+					local tr2 = typeof(d.target) == "Instance" and d.target:FindFirstChild("HumanoidRootPart")
+					local g = if tr2 then tr2.Position else goal
+					local p = s2:Lerp(g, a * a)
+					B.place(CFrame.lookAt(p, g) * CFrame.Angles(-math.pi / 2, 0, 0) * CF(0, -4, 0), 1)
+				end, function()
+					VFXKit.impact(B.blade.Position, HOLY, 0.7)
+					B.model:Destroy()
+				end)
+			end)
+		end)
+	end
+	task.delay(travel + 0.3, function()
+		shake(goal, 0.7)
+		VFXKit.shockRing(goal, 10, GOLD, 0.4)
+		sfx(BOOM, goal, 0.6, 1.4)
+	end)
+	sfx(LUNGE, goal, 0.6, 1.5)
+end
+
+---------------------------------------------------------------------------
+-- roteamento dos eventos do servidor
+---------------------------------------------------------------------------
+CombatVFXEvent.OnClientEvent:Connect(function(kind, pos, color, arg1, arg2)
+	if kind == "EvoAb" then
+		if type(arg1) ~= "string" or typeof(arg2) ~= "table" then
+			return
+		end
+		local id, stage = arg1:match("^(%w+):(%w+)$")
+		local token = arg2.token
+		if stage == "end" then
+			local c = casts[token]
+			if c and c.keep and arg2.reason == "ok" then
+				return
+			end
+			cleanup(token, true)
+			if arg2.caster == lp then
+				camRestore()
+				ultTint(false)
+			end
+			return
+		end
+		local fn = FX[arg1]
+		if fn then
+			local ok, err = pcall(fn, arg2, token)
+			if not ok then
+				warn("[EvoAbilitiesFX]", arg1, err)
+			end
+		end
+	elseif kind == "EvoAbAct" then
+		if typeof(arg2) == "table" then
+			setLocalAct(arg1, arg2.speed, arg2.t)
+		end
+	elseif kind == "EvoAbMove" then
+		onMove(arg1, arg2)
+	end
+end)
+
+-- limpeza de seguranca: conjuracao sem fim recebido em 20 s (ex.: pacote perdido)
+task.spawn(function()
+	while true do
+		task.wait(5)
+		local now = os.clock()
+		for token, c in pairs(casts) do
+			if now - c.t0 > (if c.keep then 40 else 20) then
+				cleanup(token)
+			end
+		end
+	end
+end)
+
+lp.CharacterAdded:Connect(function()
+	mover = nil
+	camRestore()
+	ultTint(false)
+end)
+
+---------------------------------------------------------------------------
+-- ENTRADA + HUD (E = habilidade 1, R = habilidade 2, T = habilidade 3; botoes no mobile)
+---------------------------------------------------------------------------
+local function myEvo()
+	return lp:GetAttribute("Evo") or 0
+end
+local function locked()
+	local ch = lp.Character
+	local t = ch and tonumber(ch:GetAttribute("AbilityLock"))
+	return t ~= nil and Workspace:GetServerTimeNow() < t
+end
+local function cast(slot)
+	local ab = EvoAbilities.get(myEvo(), slot)
+	if not ab or locked() then
+		return
+	end
+	local ready = tonumber(lp:GetAttribute("AbReady" .. slot)) or 0
+	if Workspace:GetServerTimeNow() < ready - 0.05 then
+		return
+	end
+	local ch = lp.Character
+	local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+	if not hum or hum.Health <= 0 then
+		return
+	end
+	local ref = lp:FindFirstChild("LockTargetRef")
+	local hint = ref and ref.Value or nil
+	CombatAction:FireServer("Ability", slot, hint)
+end
+
+local buttons = {}
+local SLOT_POS = {
+	[1] = { UDim2.fromOffset(154, 10), 64 },
+	[2] = { UDim2.fromOffset(10, 32), 60 },
+	[3] = { UDim2.fromOffset(157, -68), 58 },
+}
+local function ensureButtons()
+	local pg = lp:FindFirstChildOfClass("PlayerGui")
+	local holder = pg and pg:FindFirstChild("CombatControls", true)
+	if not holder then
+		return false
+	end
+	for slot = 1, 3 do
+		local b = buttons[slot]
+		if not b or not b.Parent then
+			b = Instance.new("TextButton")
+			b.Name = "EvoAbility" .. slot
+			b.Size = UDim2.fromOffset(SLOT_POS[slot][2], SLOT_POS[slot][2])
+			b.Position = SLOT_POS[slot][1]
+			b.BackgroundTransparency = 0.2
+			b.Font = Enum.Font.GothamBold
+			b.TextSize = 10
+			b.TextWrapped = true
+			b.TextColor3 = Color3.fromRGB(255, 248, 252)
+			b.AutoButtonColor = true
+			b.Visible = false
+			local cr = Instance.new("UICorner")
+			cr.CornerRadius = UDim.new(1, 0)
+			cr.Parent = b
+			local st = Instance.new("UIStroke")
+			st.Thickness = 1.8
+			st.Parent = b
+			local cd = Instance.new("TextLabel")
+			cd.Name = "Cooldown"
+			cd.Size = UDim2.fromScale(1, 1)
+			cd.BackgroundTransparency = 1
+			cd.Font = Enum.Font.GothamBold
+			cd.TextSize = 22
+			cd.TextColor3 = Color3.fromRGB(255, 255, 255)
+			cd.TextStrokeTransparency = 0.3
+			cd.Text = ""
+			cd.Parent = b
+			local key = ({ "E", "R", "T" })[slot]
+			local s = slot
+			b.Activated:Connect(function()
+				cast(s)
+			end)
+			b:SetAttribute("Key", key)
+			b.Parent = holder
+			buttons[slot] = b
+		end
+	end
+	return true
+end
+
+local hudAcc = 0
+RunService.RenderStepped:Connect(function(dt)
+	hudAcc += dt
+	if hudAcc < 0.12 then
+		return
+	end
+	hudAcc = 0
+	if not ensureButtons() then
+		return
+	end
+	local evo = myEvo()
+	local now = Workspace:GetServerTimeNow()
+	local energy = tonumber(lp:GetAttribute("Energy")) or 0
+	for slot = 1, 3 do
+		local b = buttons[slot]
+		local ab = EvoAbilities.get(evo, slot)
+		if b then
+			b.Visible = ab ~= nil
+			if ab then
+				b.Text = ab.short .. "\n[" .. (b:GetAttribute("Key") or "") .. "]"
+				local left = (tonumber(lp:GetAttribute("AbReady" .. slot)) or 0) - now
+				local cdl = b:FindFirstChild("Cooldown")
+				if cdl then
+					cdl.Text = if left > 0 then tostring(math.ceil(left)) else ""
+				end
+				local ok = left <= 0 and energy >= ab.energy
+				b.BackgroundColor3 = if ok then ab.color:Lerp(Color3.fromRGB(40, 20, 40), 0.35) else Color3.fromRGB(60, 50, 60)
+				b.TextTransparency = if left > 0 then 0.6 else 0
+				local st = b:FindFirstChildOfClass("UIStroke")
+				if st then
+					st.Color = if ok then ab.color2 else Color3.fromRGB(120, 110, 120)
+				end
+			end
+		end
+	end
+end)
+
+UserInputService.InputBegan:Connect(function(input, processed)
+	if processed then
+		return
+	end
+	if myEvo() == 0 then
+		return
+	end
+	if input.KeyCode == Enum.KeyCode.E then
+		cast(1)
+	elseif input.KeyCode == Enum.KeyCode.R then
+		cast(2)
+	elseif input.KeyCode == Enum.KeyCode.T then
+		cast(3)
+	end
+end)

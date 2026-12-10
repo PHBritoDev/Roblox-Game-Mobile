@@ -1,0 +1,152 @@
+--!strict
+-- Habilidades das evolucoes (09/12). Fonte unica de balanceamento lida pelo servidor (autoridade: ativacao, recarga,
+-- energia, alvo, distancia, dano e estado) e pelo cliente (HUD e efeitos visuais; nunca decide dano).
+-- Unidades: tempo em segundos, distancias em studs (1 m = 3.57 studs), dano = multiplicador do golpe base do jogador.
+local M = 3.57
+local A = {}
+
+export type Ability = {
+	id: string,
+	name: string,
+	short: string,
+	evo: number,
+	slot: number,
+	cd: number,
+	energy: number,
+	range: number,
+	lock: number, -- tempo total em que o personagem fica preso na habilidade
+	color: Color3,
+	color2: Color3,
+	[string]: any,
+}
+
+A.M = M
+
+A.LIST = {
+	-- ===================== SAKURA (Evo1: Tung Tung Florescer) =====================
+	{
+		id = "SakuraBladeCharge", name = "Investida da Lamina Sakura", short = "LAMINA\nSAKURA", evo = 1, slot = 1,
+		cd = 10, energy = 30, range = 46, lock = 3.75,
+		charge = 3.0, dashT = 3.0, impactT = 3.22, dashMax = 30,
+		dmgStrike = 3.0, dmgBurst = 1.3, burstR = 11,
+		color = Color3.fromRGB(255, 150, 205), color2 = Color3.fromRGB(255, 240, 248),
+	},
+	{
+		id = "SakuraColossus", name = "Florada Colossal", short = "FLORADA\nCOLOSSAL", evo = 1, slot = 2,
+		cd = 18, energy = 50, range = 60, lock = 5.9,
+		orbitR = 5 * M, raiseT = 0.0, swordT = 1.5, strikeT = 2.45, strikeReach = 34, strikeArc = 150, dmgStrike = 2.6,
+		formT = 3.0, launchT = 4.0, launchGap = 0.17, swords = 6, swordSpeed = 150, dmgSword = 0.65, swordR = 7,
+		bloomLife = 2.0,
+		color = Color3.fromRGB(255, 140, 200), color2 = Color3.fromRGB(255, 236, 246),
+	},
+	-- ===================== VULCAO (Evo3: Brasa Viva) =====================
+	{
+		id = "VolcanicLeap", name = "Salto Vulcanico", short = "SALTO\nVULCANICO", evo = 3, slot = 1,
+		cd = 11, energy = 30, range = 48, lock = 1.75,
+		crouchT = 0.32, airT = 0.85, apex = 24, dmgImpact = 2.8, impactR = 15, dmgEdge = 1.1, edgeR = 24,
+		color = Color3.fromRGB(255, 110, 30), color2 = Color3.fromRGB(255, 214, 120),
+	},
+	{
+		id = "LavaOrb", name = "Esfera de Lava", short = "ESFERA\nDE LAVA", evo = 3, slot = 2,
+		cd = 13, energy = 35, range = 70, lock = 1.75,
+		formT = 1.25, speed = 95, dmgBlast = 2.4, blastR = 13, puddles = 3, puddleR = 6, puddleLife = 4.5,
+		burnTick = 0.5, dmgBurn = 0.22, burnMaxTicks = 6,
+		color = Color3.fromRGB(255, 90, 20), color2 = Color3.fromRGB(255, 200, 90),
+	},
+	-- ===================== VULCAO (Evo4: Garra de Ignivar) =====================
+	{
+		id = "MeteorShower", name = "Chuva de Meteoros Vulcanicos", short = "CHUVA DE\nMETEOROS", evo = 4, slot = 1,
+		cd = 15, energy = 45, range = 70, lock = 2.1,
+		oneHandT = 0.0, twoHandT = 0.75, throwT = 1.55, burstT = 2.2, burstH = 46, fallStart = 2.55, fallGap = 0.16,
+		chunks = 9, chunkR = 5 * M, spread = 22, dmgChunk = 0.85, maxChunkHits = 3,
+		color = Color3.fromRGB(255, 96, 24), color2 = Color3.fromRGB(255, 220, 140),
+	},
+	{
+		id = "MagmaColossalSword", name = "Espada Colossal de Magma", short = "ESPADA\nDE MAGMA", evo = 4, slot = 2,
+		cd = 22, energy = 65, range = 80, lock = 5.0,
+		riseT = 0.0, riseDur = 1.15, height = 20 * M, summonT = 1.25, launchT = 2.55, travel = 0.42, carryDur = 0.55,
+		descendT = 3.7, dmgDirect = 3.2, dmgBlast = 1.8, blastR = 22,
+		color = Color3.fromRGB(255, 80, 10), color2 = Color3.fromRGB(255, 226, 150),
+	},
+	-- ===================== INFERNO (Evo5: Lenho Profano) =====================
+	{
+		id = "ShadowTailSpikes", name = "Espinhos Sombrios da Cauda", short = "ESPINHOS\nSOMBRIOS", evo = 5, slot = 1,
+		cd = 9, energy = 25, range = 52, lock = 0.95,
+		whipT = 0.42, spikes = 5, speed = 120, spikeR = 5, dmgSpike = 0.75, maxSpikeHits = 3,
+		color = Color3.fromRGB(40, 10, 30), color2 = Color3.fromRGB(220, 40, 70),
+	},
+	{
+		id = "DemonWeaponEmpower", name = "Fortalecimento Demoniaco", short = "MACHADO\nDEMONIACO", evo = 5, slot = 2,
+		cd = 24, energy = 40, range = 0, lock = 0.85,
+		duration = 10, weaponScale = 3, attackSpeed = 1.3, reachMult = 1.7, dmgMult = 1.15,
+		color = Color3.fromRGB(20, 6, 18), color2 = Color3.fromRGB(200, 30, 60),
+	},
+	-- ===================== INFERNO (Evo6: Olho do Abismo) =====================
+	{
+		id = "DimensionalAbyss", name = "Abismo Dimensional", short = "ABISMO\nDIMENSIONAL", evo = 6, slot = 1,
+		cd = 20, energy = 55, range = 56, lock = 4.3,
+		slashT = 0.35, riftT = 0.55, openT = 0.75, grabT = 1.55, pullDur = 0.6, closeT = 2.25, reopenT = 2.85,
+		dropH = 8 * M, fallT = 3.25, fallDur = 0.42, dmgImpact = 3.2, impactR = 13, dmgSplash = 1.2,
+		color = Color3.fromRGB(120, 60, 255), color2 = Color3.fromRGB(10, 4, 20),
+	},
+	{
+		id = "PhantomHundredCuts", name = "Cem Cortes Fantasmas", short = "CEM\nCORTES", evo = 6, slot = 2,
+		cd = 24, energy = 60, range = 46, lock = 3.95,
+		stanceT = 0.0, vanishT = 0.75, appearT = 0.95, behind = 5 * M + 2, cutsT = 1.1, cutsEnd = 3.1, cutTick = 0.1,
+		dmgCut = 0.16, finalT = 3.35, dmgFinal = 1.6,
+		color = Color3.fromRGB(150, 90, 255), color2 = Color3.fromRGB(8, 2, 14),
+	},
+	-- ===================== CEU (Evo7: Arauto da Aurora) =====================
+	{
+		id = "CelestialSpear", name = "Lanca Celestial", short = "LANCA\nCELESTIAL", evo = 7, slot = 1,
+		cd = 13, energy = 35, range = 90, lock = 1.9,
+		leapDur = 0.55, back = 16, up = 9, growT = 0.25, throwT = 1.2, speed = 150, grow = 3,
+		dmgDirect = 2.6, dmgBlast = 1.2, blastR = 10 * M,
+		color = Color3.fromRGB(255, 244, 210), color2 = Color3.fromRGB(160, 220, 255),
+	},
+	{
+		id = "DivineRelease", name = "Libertacao Divina", short = "LIBERTACAO\nDIVINA", evo = 7, slot = 2,
+		cd = 19, energy = 55, range = 80, lock = 3.4,
+		raiseT = 0.0, pillarT = 0.9, pillarH = 30 * M, beamT = 2.05, impactT = 2.3, glowEnd = 3.2,
+		dmgImpact = 3.0, impactR = 16, dmgSplash = 1.1,
+		color = Color3.fromRGB(255, 250, 230), color2 = Color3.fromRGB(255, 220, 130),
+	},
+	-- ===================== FORMA FINAL (Evo8: Juiz Celestial) =====================
+	{
+		id = "WhiteHoleMoon", name = "ULTIMATE: Buraco Branco Lunar", short = "ULTIMATE\nLUA", evo = 8, slot = 1,
+		cd = 60, energy = 100, range = 60, lock = 10.2,
+		appearT = 0.25, strikeT = 0.55, flyDur = 1.5, moonHitT = 2.05, returnCamT = 2.35, leapT = 2.6, leapDur = 1.3,
+		darkT = 4.1, holeT = 4.5, pullT = 4.8, pullDur = 1.3, collapseT = 6.3, blastT = 6.6, backT = 8.2, restoreT = 9.6,
+		moonUp = 420, moonFar = 520, dmgStrike = 1.5, dmgBlast = 6.0,
+		color = Color3.fromRGB(255, 255, 255), color2 = Color3.fromRGB(170, 210, 255),
+	},
+	{
+		id = "ColossalCelestialSword", name = "Espada Celestial Colossal", short = "ESPADA\nCELESTIAL", evo = 8, slot = 2,
+		cd = 18, energy = 55, range = 80, lock = 4.4,
+		riseT = 0.0, riseDur = 0.8, height = 8 * M, summonT = 0.9, swordH = 12 * M + 10, dropT = 2.3, impactT = 2.62,
+		blast2T = 3.05, descendT = 3.4, dmgDirect = 2.8, dmgBlast1 = 1.2, dmgBlast2 = 1.2, blastR = 8 * M,
+		color = Color3.fromRGB(255, 246, 220), color2 = Color3.fromRGB(150, 210, 255),
+	},
+	{
+		id = "CelestialMirrors", name = "Espelhos Celestiais", short = "ESPELHOS\nCELESTIAIS", evo = 8, slot = 3,
+		cd = 24, energy = 60, range = 70, lock = 1.3,
+		mirrors = 12, ringR = 24, appearGap = 0.07, volleyT = { 1.6, 3.6, 5.6 }, endT = 7.0, swordSpeed = 120,
+		dmgSword = 0.32, maxVolleyHits = 12,
+		color = Color3.fromRGB(220, 240, 255), color2 = Color3.fromRGB(255, 226, 160),
+	},
+}
+
+A.BY_ID = {} :: { [string]: Ability }
+A.BY_EVO = {} :: { [number]: { [number]: Ability } }
+for _, ab in ipairs(A.LIST) do
+	A.BY_ID[ab.id] = ab
+	A.BY_EVO[ab.evo] = A.BY_EVO[ab.evo] or {}
+	A.BY_EVO[ab.evo][ab.slot] = ab
+end
+
+function A.get(evo: number, slot: number): Ability?
+	local t = A.BY_EVO[evo]
+	return t and t[slot]
+end
+
+return A

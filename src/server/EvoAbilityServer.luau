@@ -1,0 +1,1148 @@
+-- Habilidades das evolucoes (09/12) — AUTORIDADE DO SERVIDOR.
+-- O servidor decide ativacao, recarga, energia, alvo, distancia, dano, estado do conjurador e controle do inimigo.
+-- O cliente so desenha (EvoAbilitiesFX) e executa o deslocamento planejado do proprio personagem (EvoAbMove),
+-- que o servidor ja conhece; o dano usa sempre as posicoes planejadas aqui, nunca o que o cliente relata.
+-- Cada habilidade roda numa linha do tempo com etapas (preparo, ativacao, formacao, execucao, impacto,
+-- secundarios, recuperacao, fim) e e cancelada com seguranca em morte, saida, troca de personagem ou alvo perdido.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+
+local EvoAbilities = require(ReplicatedStorage:WaitForChild("EvoAbilities"))
+
+local S = {}
+local api = nil
+local busy = {} -- [player] = ctx
+local cds = {} -- [player] = { [abilityId] = os.clock pronto }
+local controlled = {} -- [enemy] = { fn = function(t) -> CFrame, hidden, t0, ctx }
+local tokenSeq = 0
+
+local function flat(v: Vector3): Vector3
+	return Vector3.new(v.X, 0, v.Z)
+end
+local function unitFlat(v: Vector3, fallback: Vector3): Vector3
+	local f = flat(v)
+	return if f.Magnitude > 0.05 then f.Unit else fallback
+end
+
+---------------------------------------------------------------------------
+-- controle de inimigos (posicao guiada pelo servidor, sem fisica)
+---------------------------------------------------------------------------
+local function setHidden(e, hidden)
+	if e.ctrlHidden == hidden then
+		return
+	end
+	e.ctrlHidden = hidden
+	e.model:SetAttribute("ActionState", if hidden then "Hidden" else "Idle")
+	e.model:SetAttribute("AbilityHeld", hidden or nil)
+end
+
+local function release(e, groundPos: Vector3?)
+	local c = controlled[e]
+	if not c then
+		return
+	end
+	controlled[e] = nil
+	e.ctrl = nil
+	if e.alive and e.root and e.root.Parent then
+		local p = groundPos or e.root.Position
+		local gy = api.groundYAt(p.X, p.Z)
+		e.pos = Vector3.new(p.X, gy, p.Z)
+		e.lastPos = e.pos
+		e.airHeight = 0
+		e.airVelY = 0
+		e.root.CFrame = CFrame.new(p.X, gy + (e.hipOffset or 0), p.Z) * CFrame.Angles(0, e.yaw or 0, 0)
+		setHidden(e, false)
+		e.model:SetAttribute("ActionState", "Idle")
+		e.state = "Recover"
+		e.stateTimer = 0.4
+	end
+	e.ctrlHidden = nil
+	e.model:SetAttribute("AbilityHeld", nil)
+end
+
+local function control(ctx, e, fn, hidden)
+	if not e or not e.alive then
+		return
+	end
+	local c = controlled[e]
+	if c and c.ctx ~= ctx then
+		return -- outro jogador ja controla este inimigo
+	end
+	controlled[e] = { fn = fn, t0 = os.clock(), ctx = ctx }
+	e.ctrl = true
+	e.state = "Controlled"
+	setHidden(e, hidden == true)
+	ctx.controlled[e] = true
+end
+
+RunService.Heartbeat:Connect(function()
+	for e, c in pairs(controlled) do
+		if not e.alive or not e.root or not e.root.Parent then
+			controlled[e] = nil
+			e.ctrl = nil
+			e.ctrlHidden = nil
+			continue
+		end
+		local ok, cf = pcall(c.fn, os.clock() - c.t0)
+		if ok and typeof(cf) == "CFrame" then
+			e.root.CFrame = cf
+			local gy = api.groundYAt(cf.X, cf.Z)
+			e.pos = Vector3.new(cf.X, gy, cf.Z)
+			e.lastPos = e.pos
+		end
+	end
+end)
+
+---------------------------------------------------------------------------
+-- contexto de uma conjuracao
+---------------------------------------------------------------------------
+local Ctx = {}
+Ctx.__index = Ctx
+
+function Ctx:valid()
+	if self.done or self.cancelled then
+		return false
+	end
+	local p = self.player
+	if not p.Parent or p.Character ~= self.char or not self.root.Parent then
+		return false
+	end
+	if self.hum.Health <= 0 then
+		return false
+	end
+	return busy[p] == self
+end
+
+-- espera ate t segundos desde o inicio; false = cancelada
+function Ctx:at(t: number): boolean
+	while true do
+		if not self:valid() then
+			return false
+		end
+		local left = t - (os.clock() - self.t0)
+		if left <= 0 then
+			return true
+		end
+		task.wait(math.min(left, 0.1))
+	end
+end
+
+function Ctx:fx(stage: string, data)
+	data = data or {}
+	data.caster = self.player
+	data.char = self.char
+	data.ab = self.ab.id
+	data.token = self.token
+	data.st0 = self.st0
+	data.target = data.target or (self.target and self.target.model) or nil
+	api.vfx:FireAllClients("EvoAb", self.root.Position, self.ab.color, self.ab.id .. ":" .. stage, data)
+end
+
+function Ctx:act(name: string, speed: number?)
+	local t = Workspace:GetServerTimeNow()
+	self.char:SetAttribute("Act", name)
+	self.char:SetAttribute("ActS", speed or 1)
+	self.char:SetAttribute("ActT", t)
+	api.vfx:FireClient(self.player, "EvoAbAct", self.root.Position, self.ab.color, name, { speed = speed or 1, t = t })
+end
+
+-- deslocamento planejado do proprio personagem (o cliente executa; o servidor usa 'to' como verdade)
+function Ctx:move(desc)
+	desc.t = Workspace:GetServerTimeNow()
+	desc.token = self.token
+	self.plannedPos = desc.to
+	api.vfx:FireClient(self.player, "EvoAbMove", self.root.Position, self.ab.color, self.ab.id, desc)
+end
+
+function Ctx:pos(): Vector3
+	return self.plannedPos or self.root.Position
+end
+
+-- posicao atual do alvo (ou do ponto mirado)
+function Ctx:targetPos(): Vector3
+	local e = self.target
+	if e and e.alive and e.root.Parent then
+		return e.root.Position
+	end
+	return self.aimPoint
+end
+
+function Ctx:targetAlive(): boolean
+	local e = self.target
+	return e ~= nil and e.alive and e.root.Parent ~= nil
+end
+
+function Ctx:dmg(mult: number): number
+	return math.max(1, math.floor(self.baseDmg * mult + 0.5))
+end
+
+-- um acerto por (chave, inimigo): nunca dano duplicado na mesma instancia
+function Ctx:hit(e, mult: number, key: string, heavy: boolean?, push: Vector3?): number
+	if not e or not e.alive then
+		return 0
+	end
+	self.hits[key] = self.hits[key] or {}
+	if self.hits[key][e] then
+		return 0
+	end
+	self.hits[key][e] = true
+	local crit = math.random() < 0.12
+	local d = self:dmg(mult * (if crit then 1.5 else 1))
+	return api.applyHit(self.player, e, d, crit, heavy == true, push)
+end
+
+-- dano em area: limite por inimigo opcional (counterKey + max) para efeitos repetidos (meteoros, espinhos)
+function Ctx:hitRadius(pos: Vector3, r: number, mult: number, key: string, opts)
+	opts = opts or {}
+	local n = 0
+	for _, e in ipairs(api.enemies) do
+		if e.alive and e ~= opts.exclude and (opts.only == nil or opts.only == e) then
+			local d = e.root.Position - pos
+			local reach = r + e.root.Size.X * 0.5
+			if flat(d).Magnitude <= reach and math.abs(d.Y) <= reach + e.root.Size.Y * 0.5 + 6 then
+				local okCap = true
+				if opts.counter then
+					self.counts[opts.counter] = self.counts[opts.counter] or {}
+					local c = self.counts[opts.counter][e] or 0
+					okCap = c < (opts.max or 99)
+					if okCap then
+						self.counts[opts.counter][e] = c + 1
+					end
+				end
+				if okCap and self:hit(e, mult, key, opts.heavy, if opts.push then flat(d) else nil) > 0 then
+					n += 1
+				end
+			end
+		end
+	end
+	return n
+end
+
+function Ctx:control(e, fn, hidden)
+	control(self, e, fn, hidden)
+end
+function Ctx:hide(e, hidden)
+	if controlled[e] and controlled[e].ctx == self then
+		setHidden(e, hidden)
+	end
+end
+function Ctx:release(e, groundPos)
+	if controlled[e] and controlled[e].ctx == self then
+		release(e, groundPos)
+		self.controlled[e] = nil
+	end
+end
+
+function Ctx:iframes(dur: number)
+	api.iframes[self.player] = math.max(api.iframes[self.player] or 0, os.clock() + dur)
+end
+
+function Ctx:spawnLinger(fn)
+	-- efeitos que continuam depois do lock (poças, meteoros): param se o jogador sair
+	task.spawn(function()
+		local ok, err = pcall(fn)
+		if not ok then
+			warn("[EvoAbility] persistente", self.ab.id, err)
+		end
+	end)
+end
+
+function Ctx:finish(reason: string?)
+	if self.done then
+		return
+	end
+	self.done = true
+	for e in pairs(self.controlled) do
+		release(e, self.restore and self.restore[e] or nil)
+	end
+	table.clear(self.controlled)
+	if self.char.Parent then
+		self.char:SetAttribute("AbilityLock", nil)
+		self.char:SetAttribute("AbHidden", nil)
+		if self.char:GetAttribute("Act") and tostring(self.char:GetAttribute("Act")):sub(1, 3) == "AB_" then
+			self.char:SetAttribute("Act", "")
+		end
+	end
+	if self.player.Parent then
+		api.vfx:FireClient(self.player, "EvoAbMove", self.root.Position, self.ab.color, self.ab.id,
+			{ kind = "release", token = self.token, restore = self.restoreCF, t = Workspace:GetServerTimeNow() })
+	end
+	api.vfx:FireAllClients("EvoAb", self.root.Position, self.ab.color, self.ab.id .. ":end",
+		{ caster = self.player, char = self.char, ab = self.ab.id, token = self.token, reason = reason or "ok" })
+	if busy[self.player] == self then
+		busy[self.player] = nil
+	end
+end
+
+---------------------------------------------------------------------------
+-- selecao de alvo (validada no servidor)
+---------------------------------------------------------------------------
+local function pickTarget(origin: Vector3, aim: Vector3, range: number, hint)
+	if typeof(hint) == "Instance" then
+		for _, e in ipairs(api.enemies) do
+			if e.alive and e.model == hint and (e.root.Position - origin).Magnitude <= range + 8 then
+				return e
+			end
+		end
+	end
+	local best, bestS = nil, math.huge
+	for _, e in ipairs(api.enemies) do
+		if e.alive and not e.dormant then
+			local d = e.root.Position - origin
+			local dist = d.Magnitude
+			if dist <= range then
+				local dot = unitFlat(d, aim):Dot(aim)
+				if dot > 0.25 or dist < 14 then
+					local s = dist * (1.7 - dot)
+					if s < bestS then
+						best, bestS = e, s
+					end
+				end
+			end
+		end
+	end
+	return best
+end
+
+local function isAirborne(e)
+	if not e or not e.alive then
+		return false
+	end
+	local gy = api.groundYAt(e.root.Position.X, e.root.Position.Z)
+	return e.root.Position.Y - gy - (e.hipOffset or 0) > 6 or e.model:GetAttribute("Flying") == true
+end
+
+local function groundAt(p: Vector3): Vector3
+	return Vector3.new(p.X, api.groundYAt(p.X, p.Z), p.Z)
+end
+
+-- altura do root do jogador sobre o chao (para pousos planejados)
+local function rootLift(ctx)
+	return ctx.hum.HipHeight + ctx.root.Size.Y * 0.5
+end
+
+---------------------------------------------------------------------------
+-- HABILIDADES
+---------------------------------------------------------------------------
+local RUN = {}
+
+-- 1) SAKURA — Investida da Lamina Sakura: carga de 3 s com petalas orbitando a lamina, depois golpe e explosao
+RUN.SakuraBladeCharge = function(ctx)
+	local ab = ctx.ab
+	ctx:act("AB_ChargeHold", 1)
+	ctx:fx("charge", { dur = ab.charge })
+	if not ctx:at(ab.dashT) then
+		return
+	end
+	local from = ctx.root.Position
+	local goal = ctx:targetPos()
+	local dir = unitFlat(goal - from, ctx.aim)
+	local dist = math.clamp(flat(goal - from).Magnitude - 6, 0, ab.dashMax)
+	local to = from + dir * dist
+	ctx:move({ kind = "path", from = from, to = to, dur = 0.2, face = dir })
+	ctx:act("AB_LungeStrike", 1)
+	ctx:fx("strike", { from = from, to = to, dir = dir, goal = goal })
+	if not ctx:at(ab.impactT) then
+		return
+	end
+	local hitPos = if ctx:targetAlive() and (ctx:targetPos() - to).Magnitude < 18 then ctx:targetPos() else to + dir * 8
+	if ctx:targetAlive() and (ctx:targetPos() - to).Magnitude < 18 then
+		ctx:hit(ctx.target, ab.dmgStrike, "strike", true, dir)
+	end
+	ctx:hitRadius(hitPos, ab.burstR, ab.dmgBurst, "burst", { heavy = true })
+	ctx:fx("impact", { pos = hitPos, dir = dir })
+	ctx:at(ab.lock)
+end
+
+-- 2) SAKURA — Florada Colossal: petalas orbitando o corpo, espada colossal, corte de grande alcance e 6 espadas de petalas
+RUN.SakuraColossus = function(ctx)
+	local ab = ctx.ab
+	ctx:act("AB_RaiseBoth", 1)
+	ctx:fx("aura", { r = ab.orbitR, dur = ab.strikeT + 0.4 })
+	if not ctx:at(ab.swordT) then
+		return
+	end
+	ctx:fx("sword", {})
+	if not ctx:at(ab.strikeT) then
+		return
+	end
+	local o = ctx.root.Position
+	local look = unitFlat(ctx:targetPos() - o, ctx.aim)
+	ctx:act("AB_ColossalSlash", 1)
+	ctx:fx("strike", { dir = look, reach = ab.strikeReach })
+	task.delay(0.2, function()
+		if ctx:valid() then
+			local minDot = math.cos(math.rad(ab.strikeArc * 0.5))
+			for _, e in ipairs(api.enemies) do
+				if e.alive then
+					local d = e.root.Position - o
+					local fd = flat(d)
+					if fd.Magnitude <= ab.strikeReach + e.root.Size.X * 0.5 and math.abs(d.Y) < 22 and (fd.Magnitude < 6 or fd.Unit:Dot(look) >= minDot) then
+						ctx:hit(e, ab.dmgStrike, "strike", true, fd)
+					end
+				end
+			end
+		end
+	end)
+	if not ctx:at(ab.formT) then
+		return
+	end
+	ctx:act("AB_SummonPose", 1)
+	local base = ctx.root.Position
+	ctx:fx("form", { count = ab.swords, base = base, look = look })
+	for i = 1, ab.swords do
+		if not ctx:at(ab.launchT + (i - 1) * ab.launchGap) then
+			return
+		end
+		local tp = ctx:targetPos()
+		local ang = (i / ab.swords) * math.pi * 2
+		local goal = groundAt(tp + Vector3.new(math.cos(ang), 0, math.sin(ang)) * (if i == 1 then 0 else 3.5))
+		local a = (i - 1) / ab.swords * math.pi * 2
+		local start = base + Vector3.new(0, 11, 0) + (look:Cross(Vector3.yAxis).Unit * math.cos(a) + Vector3.yAxis * math.sin(a) * 0.5) * 7
+		local travel = math.clamp((goal - start).Magnitude / ab.swordSpeed, 0.18, 0.7)
+		ctx:fx("launch", { i = i, from = start, goal = goal, travel = travel })
+		local myI = i
+		task.delay(travel, function()
+			if ctx.player.Parent then
+				ctx:hitRadius(goal, ab.swordR, ab.dmgSword, "sword" .. myI, {})
+				api.vfx:FireAllClients("EvoAb", goal, ab.color, ab.id .. ":bloom", { caster = ctx.player, pos = goal, life = ab.bloomLife, i = myI, token = ctx.token })
+			end
+		end)
+	end
+	ctx:at(ab.lock)
+end
+
+-- 3) VULCAO — Salto Vulcanico: salta com carga no ar, rastro de brasas e impacto de magma
+RUN.VolcanicLeap = function(ctx)
+	local ab = ctx.ab
+	ctx:act("AB_Crouch", 1)
+	ctx:fx("crouch", {})
+	if not ctx:at(ab.crouchT) then
+		return
+	end
+	local from = ctx.root.Position
+	local goal = ctx:targetPos()
+	local dir = unitFlat(goal - from, ctx.aim)
+	local dist = math.clamp(flat(goal - from).Magnitude - 4, 6, ab.range)
+	local land = groundAt(from + dir * dist)
+	local to = land + Vector3.new(0, rootLift(ctx), 0)
+	ctx:move({ kind = "arc", from = from, to = to, dur = ab.airT, apex = ab.apex, face = dir })
+	ctx:act("AB_LeapSlam", 1.45 / (ab.airT + 0.6))
+	ctx:fx("leap", { from = from, to = to, dur = ab.airT, apex = ab.apex })
+	if not ctx:at(ab.crouchT + ab.airT) then
+		return
+	end
+	local n = ctx:hitRadius(land, ab.impactR, ab.dmgImpact, "impact", { heavy = true, push = true })
+	ctx:hitRadius(land, ab.edgeR, ab.dmgEdge, "edge", { counter = "leap", max = 1 })
+	ctx:fx("impact", { pos = land, hits = n })
+	ctx:at(ab.lock)
+end
+
+-- 4) VULCAO — Esfera de Lava: forma girando na palma, arremesso, explosao, fragmentos e pocas com queimadura limitada
+RUN.LavaOrb = function(ctx)
+	local ab = ctx.ab
+	ctx:act("AB_PalmForm", 1)
+	ctx:fx("form", { dur = ab.formT })
+	if not ctx:at(ab.formT) then
+		return
+	end
+	ctx:act("AB_Throw", 1)
+	local from = ctx.root.Position + Vector3.new(0, 1.5, 0)
+	local goal = groundAt(ctx:targetPos())
+	local travel = math.clamp((goal - from).Magnitude / ab.speed, 0.15, 0.9)
+	ctx:fx("throw", { from = from, goal = goal, travel = travel })
+	local player = ctx.player
+	local burnCount = {}
+	ctx:spawnLinger(function()
+		task.wait(travel)
+		if not player.Parent then
+			return
+		end
+		ctx:hitRadius(goal, ab.blastR, ab.dmgBlast, "blast", { heavy = true, push = true })
+		local puddles = {}
+		for i = 1, ab.puddles do
+			local a = i / ab.puddles * math.pi * 2 + math.random() * 0.6
+			table.insert(puddles, groundAt(goal + Vector3.new(math.cos(a), 0, math.sin(a)) * (4 + math.random() * 4)))
+		end
+		api.vfx:FireAllClients("EvoAb", goal, ab.color, ab.id .. ":blast",
+			{ caster = player, pos = goal, puddles = puddles, life = ab.puddleLife, r = ab.puddleR, token = ctx.token })
+		local t = 0
+		while t < ab.puddleLife and player.Parent do
+			task.wait(ab.burnTick)
+			t += ab.burnTick
+			for _, e in ipairs(api.enemies) do
+				if e.alive and (burnCount[e] or 0) < ab.burnMaxTicks then
+					for _, p in ipairs(puddles) do
+						local d = e.root.Position - p
+						if flat(d).Magnitude <= ab.puddleR + e.root.Size.X * 0.4 and d.Y < e.root.Size.Y + 6 then
+							burnCount[e] = (burnCount[e] or 0) + 1
+							api.applyHit(player, e, ctx:dmg(ab.dmgBurn), false, false, nil)
+							break
+						end
+					end
+				end
+			end
+		end
+	end)
+	ctx:at(ab.lock)
+end
+
+-- 5) VULCAO — Chuva de Meteoros: esfera entre as garras, lancada ao ceu, fragmenta em pedacos de magma
+RUN.MeteorShower = function(ctx)
+	local ab = ctx.ab
+	ctx:act("AB_ClawOrb", 1)
+	ctx:fx("form1", {})
+	if not ctx:at(ab.twoHandT) then
+		return
+	end
+	ctx:fx("form2", {})
+	if not ctx:at(ab.throwT) then
+		return
+	end
+	ctx:act("AB_ThrowUp", 1)
+	local center = groundAt(ctx:targetPos())
+	local apex = center + Vector3.new(0, ab.burstH, 0)
+	ctx:fx("throw", { from = ctx.root.Position + Vector3.new(0, 4, 0), apex = apex, dur = ab.burstT - ab.throwT })
+	local player = ctx.player
+	local spots = {}
+	for i = 1, ab.chunks do
+		-- distribuicao espacial variada: anel em espiral com jitter (nunca todos no mesmo ponto)
+		local a = i * 2.39996 + math.random() * 0.5
+		local r = if i == 1 then 0 else ab.spread * math.sqrt(i / ab.chunks) * (0.75 + math.random() * 0.4)
+		table.insert(spots, groundAt(center + Vector3.new(math.cos(a), 0, math.sin(a)) * r))
+	end
+	ctx:spawnLinger(function()
+		task.wait(ab.burstT - ab.throwT)
+		if not player.Parent then
+			return
+		end
+		api.vfx:FireAllClients("EvoAb", apex, ab.color, ab.id .. ":burst", { caster = player, pos = apex, spots = spots, gap = ab.fallGap, token = ctx.token })
+		task.wait(ab.fallStart - ab.burstT)
+		for i, p in ipairs(spots) do
+			if not player.Parent then
+				return
+			end
+			api.vfx:FireAllClients("EvoAb", p, ab.color, ab.id .. ":chunk", { caster = player, from = apex, pos = p, dur = 0.38, i = i, token = ctx.token })
+			task.delay(0.38, function()
+				if player.Parent then
+					ctx:hitRadius(p, ab.chunkR, ab.dmgChunk, "chunk" .. i, { counter = "meteor", max = ab.maxChunkHits })
+				end
+			end)
+			task.wait(ab.fallGap)
+		end
+	end)
+	ctx:at(ab.lock)
+end
+
+-- 6) VULCAO — Espada Colossal de Magma: voa 20 m com as asas, invoca a espada e a lanca (carrega alvo aereo ao chao)
+RUN.MagmaColossalSword = function(ctx)
+	local ab = ctx.ab
+	local from = ctx.root.Position
+	local top = from + Vector3.new(0, ab.height, 0)
+	ctx.restoreCF = nil
+	ctx:iframes(ab.lock)
+	ctx:act("AB_FlyRise", 1)
+	ctx:move({ kind = "path", from = from, to = top, dur = ab.riseDur, ease = "out", face = ctx.aim, hold = true })
+	ctx:fx("rise", { from = from, to = top, dur = ab.riseDur })
+	if not ctx:at(ab.summonT) then
+		return
+	end
+	ctx:act("AB_SummonPoint", 1)
+	local swordPos = top + Vector3.new(0, 14, 0)
+	ctx:fx("summon", { pos = swordPos, goal = ctx:targetPos() })
+	if not ctx:at(ab.launchT) then
+		return
+	end
+	local tgt = ctx.target
+	local airborne = isAirborne(tgt)
+	local goal = ctx:targetPos()
+	ctx:fx("launch", { from = swordPos, goal = goal, travel = ab.travel, airborne = airborne })
+	if not ctx:at(ab.launchT + ab.travel) then
+		return
+	end
+	local ground = groundAt(goal)
+	if airborne and ctx:targetAlive() then
+		-- o alvo aereo e cravado pela espada e levado ao chao
+		local start = tgt.root.Position
+		local endCF = ground + Vector3.new(0, tgt.hipOffset or 3, 0)
+		ctx:control(tgt, function(t)
+			local a = math.clamp(t / ab.carryDur, 0, 1)
+			a = a * a
+			return CFrame.new(start:Lerp(endCF, a)) * CFrame.Angles(0, tgt.yaw or 0, 0)
+		end, false)
+		ctx:fx("carry", { from = start, to = ground, dur = ab.carryDur })
+		if not ctx:at(ab.launchT + ab.travel + ab.carryDur) then
+			return
+		end
+		ctx:release(tgt, ground)
+	end
+	-- dano direto (uma vez) + explosao (uma vez por inimigo, inclusive o alvo, em chaves separadas)
+	if ctx:targetAlive() then
+		ctx:hit(tgt, ab.dmgDirect, "direct", true, nil)
+	end
+	ctx:hitRadius(ground, ab.blastR, ab.dmgBlast, "blast", { heavy = true, push = true })
+	ctx:fx("impact", { pos = ground })
+	if not ctx:at(ab.descendT) then
+		return
+	end
+	local down = groundAt(top) + Vector3.new(0, rootLift(ctx), 0)
+	ctx:act("AB_Land", 0.8)
+	ctx:move({ kind = "path", from = top, to = down, dur = 0.75, ease = "in", face = ctx.aim })
+	ctx:at(ab.lock)
+end
+
+-- 7) INFERNO — Espinhos Sombrios da Cauda: a cauda chicoteia e dispara 4-6 espinhos negros a partir da propria cauda
+RUN.ShadowTailSpikes = function(ctx)
+	local ab = ctx.ab
+	ctx:act("AB_TailWhip", 1)
+	ctx:fx("whip", {})
+	if not ctx:at(ab.whipT) then
+		return
+	end
+	local o = ctx.root.Position
+	local look = ctx.root.CFrame.LookVector
+	local tail = o - flat(look).Unit * 3 + Vector3.new(0, 1.5, 0) -- referencia do servidor; o cliente usa o osso da cauda
+	local tp = ctx:targetPos()
+	local right = unitFlat(tp - o, ctx.aim):Cross(Vector3.yAxis)
+	local goals = {}
+	for i = 1, ab.spikes do
+		local off = (i - (ab.spikes + 1) / 2) * 2.6
+		table.insert(goals, tp + right * off + Vector3.new(0, (i % 2) * 1.2, 0))
+	end
+	local travel = math.clamp((tp - tail).Magnitude / ab.speed, 0.12, 0.7)
+	ctx:fx("spikes", { goals = goals, travel = travel })
+	local player = ctx.player
+	ctx:spawnLinger(function()
+		for i, g in ipairs(goals) do
+			task.delay(travel + i * 0.03, function()
+				if player.Parent then
+					ctx:hitRadius(g, ab.spikeR, ab.dmgSpike, "spike" .. i, { counter = "spikes", max = ab.maxSpikeHits })
+				end
+			end)
+		end
+	end)
+	ctx:at(ab.lock)
+end
+
+-- 8) INFERNO — Fortalecimento Demoniaco: o MACHADO cresce 3x e ataca 30% mais rapido (velocidade de movimento intacta)
+RUN.DemonWeaponEmpower = function(ctx)
+	local ab = ctx.ab
+	ctx:act("AB_Empower", 1)
+	local untilT = Workspace:GetServerTimeNow() + ab.duration
+	ctx:fx("empower", { dur = ab.duration, untilT = untilT })
+	ctx.player:SetAttribute("AxeEmpowerUntil", untilT)
+	ctx.char:SetAttribute("WeaponScale", ab.weaponScale)
+	local char, player = ctx.char, ctx.player
+	task.delay(ab.duration, function()
+		if player.Parent and (tonumber(player:GetAttribute("AxeEmpowerUntil")) or 0) <= Workspace:GetServerTimeNow() + 0.05 then
+			player:SetAttribute("AxeEmpowerUntil", nil)
+		end
+		if char.Parent then
+			char:SetAttribute("WeaponScale", nil)
+		end
+	end)
+	ctx:at(ab.lock)
+end
+
+-- 9) INFERNO — Abismo Dimensional: fenda rasgada, maos abrem o portal cosmico, puxam o inimigo e o soltam 8 m acima
+RUN.DimensionalAbyss = function(ctx)
+	local ab = ctx.ab
+	ctx:act("AB_RiftSlash", 1)
+	ctx:fx("slash", {})
+	if not ctx:at(ab.riftT) then
+		return
+	end
+	local o = ctx.root.Position
+	local tgt = ctx.target
+	local tp = ctx:targetPos()
+	local dir = unitFlat(tp - o, ctx.aim)
+	local riftPos = groundAt(tp - dir * math.min(7, flat(tp - o).Magnitude * 0.4)) + Vector3.new(0, 6, 0)
+	ctx:fx("rift", { pos = riftPos, dir = dir })
+	if not ctx:at(ab.openT) then
+		return
+	end
+	ctx:fx("open", { pos = riftPos, dir = dir })
+	if not ctx:at(ab.grabT) then
+		return
+	end
+	local origin = if tgt and tgt.alive then tgt.root.Position else nil
+	if origin then
+		ctx.restore = { [tgt] = groundAt(origin) }
+		ctx:fx("grab", { pos = riftPos, from = origin })
+		ctx:control(tgt, function(t)
+			local a = math.clamp(t / ab.pullDur, 0, 1)
+			a = a * a * (3 - 2 * a)
+			return CFrame.new(origin:Lerp(riftPos, a)) * CFrame.Angles(0, (tgt.yaw or 0) + a * 4, 0)
+		end, false)
+	end
+	if not ctx:at(ab.grabT + ab.pullDur) then
+		return
+	end
+	if origin then
+		ctx:hide(tgt, true)
+	end
+	if not ctx:at(ab.closeT) then
+		return
+	end
+	ctx:fx("close", { pos = riftPos })
+	if not ctx:at(ab.reopenT) then
+		return
+	end
+	local landing = groundAt(origin or riftPos)
+	local top = landing + Vector3.new(0, ab.dropH, 0)
+	ctx:fx("reopen", { pos = top })
+	if origin and tgt.alive then
+		ctx:control(tgt, function()
+			return CFrame.new(top)
+		end, true)
+	end
+	if not ctx:at(ab.fallT) then
+		return
+	end
+	if origin and tgt.alive then
+		local endP = landing + Vector3.new(0, tgt.hipOffset or 3, 0)
+		ctx:control(tgt, function(t)
+			local a = math.clamp(t / ab.fallDur, 0, 1)
+			return CFrame.new(top:Lerp(endP, a * a))
+		end, false)
+		ctx:hide(tgt, false)
+	end
+	ctx:fx("fall", { from = top, to = landing, dur = ab.fallDur })
+	if not ctx:at(ab.fallT + ab.fallDur) then
+		return
+	end
+	if origin then
+		ctx:release(tgt, landing)
+		ctx:hit(tgt, ab.dmgImpact, "impact", true, nil)
+	end
+	ctx:hitRadius(landing, ab.impactR, ab.dmgSplash, "splash", { exclude = tgt, heavy = true, push = true })
+	ctx:fx("impact", { pos = landing })
+	ctx:at(ab.lock)
+end
+
+-- 10) INFERNO — Cem Cortes Fantasmas: postura iaido, desaparece, surge 5 m atras e desfere centenas de cortes
+RUN.PhantomHundredCuts = function(ctx)
+	local ab = ctx.ab
+	local tgt = ctx.target
+	ctx:iframes(ab.lock + 0.3)
+	ctx:act("AB_Iaido", 1)
+	ctx:fx("stance", {})
+	local tPos = tgt.root.Position
+	ctx.restore = { [tgt] = groundAt(tPos) }
+	ctx:control(tgt, function()
+		return CFrame.new(tPos) * CFrame.Angles(0, tgt.yaw or 0, 0)
+	end, false)
+	if not ctx:at(ab.vanishT) then
+		return
+	end
+	ctx.char:SetAttribute("AbHidden", true)
+	ctx:fx("vanish", { pos = ctx.root.Position })
+	if not ctx:at(ab.appearT) then
+		return
+	end
+	local o = ctx.root.Position
+	local away = unitFlat(tPos - o, ctx.aim)
+	local behind = groundAt(tPos + away * ab.behind) + Vector3.new(0, rootLift(ctx), 0)
+	ctx:move({ kind = "path", from = behind, to = behind, dur = 0.01, face = -away, hold = true })
+	ctx.char:SetAttribute("AbHidden", nil)
+	ctx:fx("appear", { pos = behind, dir = -away })
+	if not ctx:at(ab.cutsT) then
+		return
+	end
+	ctx:act("AB_PhantomCuts", 1)
+	ctx:fx("cuts", { pos = tPos, dur = ab.cutsEnd - ab.cutsT, seed = math.random(1, 1e6) })
+	local i = 0
+	local t = ab.cutsT
+	while t < ab.cutsEnd do
+		if not ctx:at(t) then
+			return
+		end
+		i += 1
+		if ctx:targetAlive() then
+			ctx:hit(tgt, ab.dmgCut, "cut" .. i, false, nil)
+		end
+		t += ab.cutTick
+	end
+	if not ctx:at(ab.finalT) then
+		return
+	end
+	ctx:act("AB_Sheathe", 1)
+	ctx:fx("final", { pos = tPos })
+	if ctx:targetAlive() then
+		ctx:hit(tgt, ab.dmgFinal, "final", true, nil)
+	end
+	ctx:release(tgt, groundAt(tPos))
+	ctx:at(ab.lock)
+end
+
+-- 11) CEU — Lanca Celestial: salto para tras com as asas, lanca cresce 3x em luz branca e e arremessada
+RUN.CelestialSpear = function(ctx)
+	local ab = ctx.ab
+	local from = ctx.root.Position
+	local tp0 = ctx:targetPos()
+	local dir = unitFlat(tp0 - from, ctx.aim)
+	local perch = from - dir * ab.back + Vector3.new(0, ab.up, 0)
+	ctx:act("AB_SpearBackLeap", 1)
+	ctx:move({ kind = "arc", from = from, to = perch, dur = ab.leapDur, apex = 5, face = dir, hold = true })
+	ctx:fx("leap", { from = from, to = perch, dur = ab.leapDur })
+	if not ctx:at(ab.growT) then
+		return
+	end
+	ctx:fx("grow", { scale = ab.grow, dur = ab.throwT - ab.growT })
+	if not ctx:at(ab.throwT) then
+		return
+	end
+	ctx:act("AB_SpearThrow", 1)
+	local goal = ctx:targetPos()
+	local start = perch + Vector3.new(0, 3, 0)
+	local travel = math.clamp((goal - start).Magnitude / ab.speed, 0.12, 0.8)
+	ctx:fx("throw", { from = start, goal = goal, travel = travel })
+	local tgt = ctx.target
+	local player = ctx.player
+	ctx:spawnLinger(function()
+		task.wait(travel)
+		if not player.Parent then
+			return
+		end
+		local hitPos = goal
+		if tgt and tgt.alive and (tgt.root.Position - goal).Magnitude < 14 then
+			hitPos = tgt.root.Position
+			ctx:hit(tgt, ab.dmgDirect, "direct", true, nil)
+		end
+		ctx:hitRadius(hitPos, ab.blastR, ab.dmgBlast, "blast", { heavy = true })
+		api.vfx:FireAllClients("EvoAb", hitPos, ab.color, ab.id .. ":impact", { caster = player, pos = hitPos, r = ab.blastR, token = ctx.token })
+	end)
+	if not ctx:at(ab.throwT + 0.3) then
+		return
+	end
+	local down = groundAt(perch) + Vector3.new(0, rootLift(ctx), 0)
+	ctx:move({ kind = "path", from = perch, to = down, dur = 0.35, ease = "in", face = dir })
+	ctx:at(ab.lock)
+end
+
+-- 12) CEU — Libertacao Divina: lanca erguida com as duas maos, coluna de luz de 30 m e energia dirigida ao alvo
+RUN.DivineRelease = function(ctx)
+	local ab = ctx.ab
+	ctx:act("AB_SpearRaise", 1)
+	ctx:fx("raise", { dur = ab.glowEnd })
+	if not ctx:at(ab.pillarT) then
+		return
+	end
+	ctx:fx("pillar", { h = ab.pillarH })
+	if not ctx:at(ab.beamT) then
+		return
+	end
+	local goal = groundAt(ctx:targetPos())
+	ctx:fx("beam", { goal = goal, h = ab.pillarH, travel = ab.impactT - ab.beamT })
+	if not ctx:at(ab.impactT) then
+		return
+	end
+	if ctx:targetAlive() and (ctx:targetPos() - goal).Magnitude < 20 then
+		ctx:hit(ctx.target, ab.dmgImpact, "impact", true, nil)
+	end
+	ctx:hitRadius(goal, ab.impactR, ab.dmgSplash, "splash", { exclude = ctx.target, heavy = true, push = true })
+	ctx:fx("impact", { pos = goal, r = ab.impactR })
+	if not ctx:at(ab.glowEnd) then
+		return
+	end
+	ctx:fx("fade", {})
+	ctx:at(ab.lock)
+end
+
+-- 13) FINAL — ULTIMATE Buraco Branco Lunar (estado isolado por jogador; restaura posicao e camera; sem mudar o mapa)
+RUN.WhiteHoleMoon = function(ctx)
+	local ab = ctx.ab
+	local tgt = ctx.target
+	ctx:iframes(ab.lock + 0.5)
+	local homeCF = ctx.root.CFrame
+	ctx.restoreCF = homeCF
+	local tHome = groundAt(tgt.root.Position)
+	ctx.restore = { [tgt] = tHome }
+	local away = unitFlat(tgt.root.Position - homeCF.Position, ctx.aim)
+	local moon = tHome + Vector3.new(0, ab.moonUp, 0) + away * ab.moonFar
+	ctx:fx("start", { moon = moon, home = homeCF.Position, tHome = tHome })
+	-- surge atras do alvo
+	ctx.char:SetAttribute("AbHidden", true)
+	if not ctx:at(ab.appearT) then
+		return
+	end
+	local behind = groundAt(tHome + away * 9) + Vector3.new(0, rootLift(ctx), 0)
+	ctx:move({ kind = "path", from = behind, to = behind, dur = 0.01, face = -away, hold = true })
+	ctx.char:SetAttribute("AbHidden", nil)
+	ctx:act("AB_UltStrike", 1)
+	ctx:fx("appear", { pos = behind })
+	if not ctx:at(ab.strikeT) then
+		return
+	end
+	ctx:hit(tgt, ab.dmgStrike, "strike", true, nil)
+	local tStart = tgt.root.Position
+	local moonSurf = moon - (moon - tStart).Unit * 70
+	ctx:control(tgt, function(t)
+		local a = math.clamp(t / ab.flyDur, 0, 1)
+		local e = a * a * (3 - 2 * a)
+		local p = tStart:Lerp(moonSurf, e) + Vector3.new(0, math.sin(a * math.pi) * 40, 0)
+		return CFrame.new(p) * CFrame.Angles(a * 9, a * 6, 0)
+	end, false)
+	ctx:fx("launch", { from = tStart, to = moonSurf, dur = ab.flyDur, moon = moon })
+	if not ctx:at(ab.moonHitT) then
+		return
+	end
+	ctx:fx("moonHit", { pos = moonSurf, moon = moon })
+	if not ctx:at(ab.returnCamT) then
+		return
+	end
+	ctx:fx("camBack", {})
+	if not ctx:at(ab.leapT) then
+		return
+	end
+	local side = away:Cross(Vector3.yAxis).Unit
+	local hover = moon - away * 150 + side * 40 - Vector3.new(0, 30, 0)
+	ctx:act("AB_FlyRise", 1)
+	ctx:move({ kind = "arc", from = behind, to = hover, dur = ab.leapDur, apex = 60, face = away, hold = true })
+	ctx:fx("leap", { from = behind, to = hover, dur = ab.leapDur, moon = moon })
+	if not ctx:at(ab.darkT) then
+		return
+	end
+	ctx:act("AB_HandRaise", 1)
+	ctx:fx("dark", { moon = moon, caster = hover })
+	if not ctx:at(ab.holeT) then
+		return
+	end
+	local hole = moon - away * 60 + Vector3.new(0, 40, 0)
+	ctx:fx("hole", { pos = hole, moon = moon })
+	if not ctx:at(ab.pullT) then
+		return
+	end
+	local pullFrom = tgt.root.Position
+	ctx:control(tgt, function(t)
+		local a = math.clamp(t / ab.pullDur, 0, 1)
+		local sp = a * a
+		local swirl = CFrame.Angles(0, a * 14, 0)
+		local p = pullFrom:Lerp(hole, sp) + (swirl.RightVector * (1 - a) * 12)
+		return CFrame.new(p) * CFrame.Angles(a * 6, a * 12, 0)
+	end, false)
+	ctx:fx("pull", { from = pullFrom, to = hole, dur = ab.pullDur })
+	if not ctx:at(ab.pullT + ab.pullDur) then
+		return
+	end
+	ctx:hide(tgt, true)
+	if not ctx:at(ab.collapseT) then
+		return
+	end
+	ctx:act("AB_HandClose", 1)
+	ctx:fx("collapse", { pos = hole })
+	if not ctx:at(ab.blastT) then
+		return
+	end
+	ctx:hit(tgt, ab.dmgBlast, "blast", true, nil)
+	ctx:fx("blast", { pos = hole, moon = moon })
+	if not ctx:at(ab.backT) then
+		return
+	end
+	-- todos voltam a arena: alvo no ponto de origem, jogador na posicao inicial
+	ctx:release(tgt, tHome)
+	ctx:move({ kind = "path", from = homeCF.Position, to = homeCF.Position, dur = 0.01, face = homeCF.LookVector, hold = true })
+	ctx:fx("return", { home = homeCF.Position, tHome = tHome })
+	if not ctx:at(ab.restoreT) then
+		return
+	end
+	ctx:fx("restore", {})
+	ctx:at(ab.lock)
+end
+
+-- 14) FINAL — Espada Celestial Colossal: sobe 8 m e invoca uma espada reta de mais de 12 m sobre o alvo
+RUN.ColossalCelestialSword = function(ctx)
+	local ab = ctx.ab
+	local from = ctx.root.Position
+	local top = from + Vector3.new(0, ab.height, 0)
+	ctx:act("AB_FlyRise", 1)
+	ctx:move({ kind = "path", from = from, to = top, dur = ab.riseDur, ease = "out", face = ctx.aim, hold = true })
+	ctx:fx("rise", { from = from, to = top, dur = ab.riseDur })
+	if not ctx:at(ab.summonT) then
+		return
+	end
+	ctx:act("AB_SummonPoint", 1)
+	local tp = groundAt(ctx:targetPos())
+	ctx:fx("summon", { pos = tp + Vector3.new(0, ab.swordH, 0), ground = tp, len = ab.swordH })
+	if not ctx:at(ab.dropT) then
+		return
+	end
+	local goal = groundAt(ctx:targetPos())
+	ctx:fx("drop", { goal = goal, travel = ab.impactT - ab.dropT })
+	if not ctx:at(ab.impactT) then
+		return
+	end
+	if ctx:targetAlive() and flat(ctx:targetPos() - goal).Magnitude < 12 then
+		ctx:hit(ctx.target, ab.dmgDirect, "direct", true, nil)
+	end
+	ctx:hitRadius(goal, ab.blastR, ab.dmgBlast1, "blast1", { heavy = true, push = true })
+	ctx:fx("impact1", { pos = goal, r = ab.blastR })
+	if not ctx:at(ab.blast2T) then
+		return
+	end
+	ctx:hitRadius(goal, ab.blastR, ab.dmgBlast2, "blast2", { heavy = true })
+	ctx:fx("impact2", { pos = goal, r = ab.blastR })
+	if not ctx:at(ab.descendT) then
+		return
+	end
+	local down = groundAt(top) + Vector3.new(0, rootLift(ctx), 0)
+	ctx:act("AB_Land", 0.8)
+	ctx:move({ kind = "path", from = top, to = down, dur = 0.55, ease = "in", face = ctx.aim })
+	ctx:at(ab.lock)
+end
+
+-- 15) FINAL — Espelhos Celestiais: mais de 10 espelhos com ativacao propria; espadas nascem na superficie a cada 2 s
+RUN.CelestialMirrors = function(ctx)
+	local ab = ctx.ab
+	ctx:act("AB_HandRaise", 1)
+	local center = groundAt(ctx:targetPos())
+	local seed = math.random(1, 1e6)
+	ctx:fx("mirrors", { center = center, count = ab.mirrors, r = ab.ringR, seed = seed, gap = ab.appearGap, life = ab.endT })
+	local player = ctx.player
+	ctx:spawnLinger(function()
+		for k, vt in ipairs(ab.volleyT) do
+			task.wait(vt - (if k == 1 then 0 else ab.volleyT[k - 1]))
+			if not player.Parent then
+				return
+			end
+			local goal = ctx:targetPos()
+			if ctx.target and not ctx:targetAlive() then
+				goal = center + Vector3.new(0, 3, 0)
+			end
+			local travel = math.clamp(ab.ringR / ab.swordSpeed + 0.12, 0.15, 0.6)
+			api.vfx:FireAllClients("EvoAb", goal, ab.color, ab.id .. ":volley",
+				{ caster = player, center = center, goal = goal, k = k, count = ab.mirrors, r = ab.ringR, seed = seed, travel = travel, token = ctx.token })
+			task.delay(travel + 0.25, function()
+				if not player.Parent then
+					return
+				end
+				local tgt = ctx.target
+				if tgt and tgt.alive and (tgt.root.Position - goal).Magnitude < 16 then
+					for m = 1, ab.mirrors do
+						ctx:hit(tgt, ab.dmgSword, "v" .. k .. "_" .. m, m == ab.mirrors, nil)
+					end
+				end
+				ctx:hitRadius(goal, 9, ab.dmgSword * 3, "vs" .. k, { exclude = tgt })
+			end)
+		end
+	end)
+	ctx:at(ab.lock)
+end
+
+-- habilidades que so fazem sentido com um alvo valido (sem alvo: nao gasta recarga nem energia)
+local NEEDS_TARGET = { PhantomHundredCuts = true, WhiteHoleMoon = true }
+
+---------------------------------------------------------------------------
+-- pedido do cliente
+---------------------------------------------------------------------------
+function S.request(player: Player, slot: number, hint)
+	if not api then
+		return
+	end
+	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not root or not hum or hum.Health <= 0 then
+		return
+	end
+	if busy[player] or char:GetAttribute("GrabbedByEnemy") then
+		return
+	end
+	local evo = api.Progression.evoOf(player)
+	local ab = evo and EvoAbilities.get(evo.index, math.floor(slot))
+	if not ab then
+		return
+	end
+	local now = os.clock()
+	cds[player] = cds[player] or {}
+	if now < (cds[player][ab.id] or 0) - 0.05 then
+		return
+	end
+	local look = root.CFrame.LookVector
+	local aim = unitFlat(look, Vector3.new(0, 0, -1))
+	local target = pickTarget(root.Position, aim, ab.range, hint)
+	if NEEDS_TARGET[ab.id] and not target then
+		return
+	end
+	if ab.energy > 0 and not api.Progression.spendEnergy(player, ab.energy) then
+		return
+	end
+	cds[player][ab.id] = now + ab.cd
+	player:SetAttribute("AbReady" .. ab.slot, Workspace:GetServerTimeNow() + ab.cd)
+	tokenSeq += 1
+	local ctx = setmetatable({
+		player = player, char = char, root = root, hum = hum, ab = ab, token = tokenSeq,
+		t0 = now, st0 = Workspace:GetServerTimeNow(), target = target, aim = if target then unitFlat(target.root.Position - root.Position, aim) else aim,
+		baseDmg = api.baseDamage(player), hits = {}, counts = {}, controlled = {},
+	}, Ctx)
+	ctx.aimPoint = groundAt(root.Position + ctx.aim * math.min(ab.range, 30)) + Vector3.new(0, 3, 0)
+	busy[player] = ctx
+	char:SetAttribute("AbilityLock", Workspace:GetServerTimeNow() + ab.lock)
+	-- vira para o alvo no inicio (o cliente tambem gira; o servidor usa ctx.aim)
+	api.vfx:FireClient(player, "EvoAbMove", root.Position, ab.color, ab.id,
+		{ kind = "face", dir = ctx.aim, token = ctx.token, t = Workspace:GetServerTimeNow() })
+	local diedConn
+	diedConn = hum.Died:Connect(function()
+		ctx.cancelled = true
+		ctx:finish("death")
+	end)
+	task.spawn(function()
+		local ok, err = pcall(RUN[ab.id], ctx)
+		if not ok then
+			warn("[EvoAbility]", ab.id, err)
+		end
+		if diedConn then
+			diedConn:Disconnect()
+		end
+		ctx:finish(if ok then (if ctx.cancelled then "cancel" else "ok") else "error")
+	end)
+end
+
+function S.isEmpowered(player: Player): boolean
+	return (tonumber(player:GetAttribute("AxeEmpowerUntil")) or 0) > Workspace:GetServerTimeNow()
+end
+
+-- trocar de evolucao (ou renascer) encerra o machado demoniaco: o efeito pertence so a forma que o conjurou
+local function clearEmpower(player: Player)
+	if player:GetAttribute("AxeEmpowerUntil") ~= nil then
+		player:SetAttribute("AxeEmpowerUntil", nil)
+	end
+	local ch = player.Character
+	if ch and ch:GetAttribute("WeaponScale") ~= nil then
+		ch:SetAttribute("WeaponScale", nil)
+	end
+end
+local function watchPlayer(player: Player)
+	player:GetAttributeChangedSignal("Evo"):Connect(function()
+		clearEmpower(player)
+	end)
+	player.CharacterAdded:Connect(function()
+		player:SetAttribute("AxeEmpowerUntil", nil)
+	end)
+end
+
+function S.init(a)
+	api = a
+	for _, p in ipairs(Players:GetPlayers()) do
+		watchPlayer(p)
+	end
+	Players.PlayerAdded:Connect(watchPlayer)
+	Players.PlayerRemoving:Connect(function(p)
+		local ctx = busy[p]
+		if ctx then
+			ctx.cancelled = true
+			ctx:finish("leave")
+		end
+		cds[p] = nil
+		for e, c in pairs(controlled) do
+			if c.ctx.player == p then
+				release(e, nil)
+			end
+		end
+	end)
+end
+
+S.EMPOWER = EvoAbilities.BY_ID.DemonWeaponEmpower
+return S

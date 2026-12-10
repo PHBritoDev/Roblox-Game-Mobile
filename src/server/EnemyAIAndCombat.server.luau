@@ -14,6 +14,7 @@ local SkinnedAI = require(script.Parent:WaitForChild("SkinnedEnemyAI"))
 local Progression = require(script.Parent:WaitForChild("Progression"))
 local Evolutions = require(ReplicatedStorage:WaitForChild("Evolutions"))
 local EnemyMoves = require(ReplicatedStorage:WaitForChild("EnemyMoves"))
+local EvoAbilityServer = require(script.Parent:WaitForChild("EvoAbilityServer"))
 
 local remotes = ReplicatedStorage:WaitForChild("RPGRemotes", 20)
 local CombatAction = remotes:WaitForChild("CombatAction")
@@ -712,6 +713,19 @@ local function enemiesInArc(origin, aimLook, range, minDot)
 	return list
 end
 
+EvoAbilityServer.init({
+	enemies = activeEnemies,
+	applyHit = applyHitToEnemy,
+	groundYAt = groundYAt,
+	vfx = CombatVFXEvent,
+	iframes = playerIFrames,
+	Progression = Progression,
+	baseDamage = function(player)
+		local dmgLvl = tonumber(player:GetAttribute("Upgrade_Damage")) or 0
+		return (CombatConfig.PLAYER.BaseDamage + dmgLvl * CombatConfig.UPGRADES.Damage.bonusPerLevel) * Progression.dmgMult(player)
+	end,
+})
+
 CombatAction.OnServerEvent:Connect(function(player, actionType, payload, variant)
 	local char = player.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart")
@@ -735,6 +749,15 @@ CombatAction.OnServerEvent:Connect(function(player, actionType, payload, variant
 	local baseDmg = (CombatConfig.PLAYER.BaseDamage + dmgLvl * CombatConfig.UPGRADES.Damage.bonusPerLevel) * Progression.dmgMult(player)
 	local evo = Progression.evoOf(player)
 	local atkSpeed = Progression.attackSpeedMult(player)
+	-- Fortalecimento Demoniaco (TT5): machado 3x maior, +30% de velocidade de ataque, alcance proporcional
+	local empowered = EvoAbilityServer.isEmpowered(player)
+	local AR = CombatConfig.PLAYER.AttackRange
+	if empowered then
+		local em = EvoAbilityServer.EMPOWER
+		atkSpeed *= em.attackSpeed
+		baseDmg *= em.dmgMult
+		AR *= em.reachMult
+	end
 
 	local aimLook = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
 	aimLook = if aimLook.Magnitude > 0.05 then aimLook.Unit else Vector3.new(0, 0, -1)
@@ -763,6 +786,10 @@ CombatAction.OnServerEvent:Connect(function(player, actionType, payload, variant
 	end
 
 	if actionType == "TungWaves" then
+		-- 09/12: Ondas [R] e o UNICO poder e pertence so ao Tung Tung Sahur original (sem evolucao)
+		if evo then
+			return
+		end
 		local ab = CombatConfig.PLAYER_ABILITY
 		if now < pc.wavesReadyAt - 0.1 then
 			return
@@ -770,28 +797,72 @@ CombatAction.OnServerEvent:Connect(function(player, actionType, payload, variant
 		pc.wavesReadyAt = now + ab.Cooldown
 		player:SetAttribute("TungWavesReadyAt", workspace:GetServerTimeNow() + ab.Cooldown)
 		local origin = root.Position
-		CombatVFXEvent:FireAllClients("PlayerWaves", origin, ab.Color, ab.Waves, aimLook)
+		-- alvo: o inimigo focado (se valido) ou o mais proximo no cone da mira; as ondas curvam ate ele
+		local target = nil
+		if typeof(variant) == "Instance" then
+			for _, e in ipairs(activeEnemies) do
+				if e.alive and e.model == variant and (e.root.Position - origin).Magnitude <= ab.WaveRange + 6 then
+					target = e
+					break
+				end
+			end
+		end
+		if not target then
+			local best = math.huge
+			for _, info in ipairs(enemiesInArc(origin, aimLook, ab.WaveRange, 0.35)) do
+				local score = info.dist * (1.6 - info.flat.Unit:Dot(aimLook))
+				if score < best then
+					best, target = score, info.e
+				end
+			end
+		end
+		local goal = if target then target.root.Position else origin + aimLook * ab.WaveRange * 0.8
+		local flatGoal = Vector3.new(goal.X - origin.X, 0, goal.Z - origin.Z)
+		local travel = math.max(8, flatGoal.Magnitude)
+		local dirGoal = if flatGoal.Magnitude > 0.5 then flatGoal.Unit else aimLook
+		CombatVFXEvent:FireAllClients("PlayerWaves", origin, ab.Color, ab.Waves, { dir = dirGoal, goal = goal, target = if target then target.model else nil })
 		for w = 1, ab.Waves do
-			local launchDelay = (w - 1) * ab.WaveInterval + 0.12
-			for _, info in ipairs(enemiesInArc(origin, aimLook, ab.WaveRange, 0.2)) do
-				local along = info.flat:Dot(aimLook)
-				local lateral = (info.flat - aimLook * along).Magnitude
-				if along > -2 and lateral <= ab.WaveHalfWidth + info.e.root.Size.X * 0.5 then
-					local e = info.e
-					task.delay(launchDelay + math.max(0, along) / ab.WaveSpeed, function()
-						if e.alive and player.Parent then
-							local isCrit = math.random() < CombatConfig.PLAYER.CritChance * 0.5
-							local dmg = math.floor(baseDmg * ab.DamageMultiplier * (if isCrit then CombatConfig.PLAYER.CritMultiplier else 1) + 0.5)
-							applyHitToEnemy(player, e, dmg, isCrit, w == ab.Waves, nil)
-						end
-					end)
+			local launchDelay = (w - 1) * ab.WaveInterval + 0.16
+			local hitSet = {}
+			-- o alvo sempre e atingido (a onda o persegue); inimigos no caminho tambem sofrem o corte
+			if target then
+				local e = target
+				hitSet[e] = true
+				task.delay(launchDelay + travel / ab.WaveSpeed, function()
+					if e.alive and player.Parent then
+						local isCrit = math.random() < CombatConfig.PLAYER.CritChance * 0.5
+						local dmg = math.floor(baseDmg * ab.DamageMultiplier * (if isCrit then CombatConfig.PLAYER.CritMultiplier else 1) + 0.5)
+						applyHitToEnemy(player, e, dmg, isCrit, w == ab.Waves, nil)
+					end
+				end)
+			end
+			for _, info in ipairs(enemiesInArc(origin, dirGoal, travel + 4, 0.2)) do
+				local e = info.e
+				if not hitSet[e] then
+					local along = info.flat:Dot(dirGoal)
+					local lateral = (info.flat - dirGoal * along).Magnitude
+					if along > -2 and lateral <= ab.WaveHalfWidth + e.root.Size.X * 0.5 then
+						hitSet[e] = true
+						task.delay(launchDelay + math.max(0, along) / ab.WaveSpeed, function()
+							if e.alive and player.Parent then
+								local dmg = math.floor(baseDmg * ab.DamageMultiplier * 0.8 + 0.5)
+								applyHitToEnemy(player, e, dmg, false, false, nil)
+							end
+						end)
+					end
 				end
 			end
 		end
 		return
 	end
 
-	local isSpecial = (actionType == "Special")
+	-- 09/12: os poderes antigos (Florada [E]) foram removidos; as evolucoes usam habilidades proprias (EvoAbilities)
+	if actionType == "Ability" then
+		EvoAbilityServer.request(player, tonumber(payload) or 0, variant)
+		return
+	end
+
+	local isSpecial = false
 	if isSpecial then
 		if now < cd.special then
 			return
@@ -870,7 +941,7 @@ end
 						local look = Vector3.new(r2.CFrame.LookVector.X, 0, r2.CFrame.LookVector.Z)
 						look = if look.Magnitude > 0.05 then look.Unit else aimLook
 						local hitAny = false
-						for _, info in ipairs(enemiesInArc(r2.Position, look, CombatConfig.PLAYER.AttackRange * (mv.reach or 1), arcDot)) do
+						for _, info in ipairs(enemiesInArc(r2.Position, look, AR * (mv.reach or 1), arcDot)) do
 							local dmgX = math.floor(baseDmg * (mv.dmg or 0.7) * 0.9 + 0.5)
 							if applyHitToEnemy(player, info.e, dmgX, false, mv.heavy == true, nil) > 0 then
 								hitAny = true
@@ -893,11 +964,11 @@ end
 		return
 	end
 	local range = if isSpecial then CombatConfig.PLAYER.SpecialRange
-		elseif variantKind == "Plunge" then CombatConfig.PLAYER.AttackRange + 3
-		elseif variantKind == "DashSlash" then CombatConfig.PLAYER.AttackRange + 2
-		elseif variantKind == "AirSlash" then CombatConfig.PLAYER.AttackRange + 3
-		elseif variantKind == "FlyAttack" then CombatConfig.PLAYER.AttackRange + 4
-		else CombatConfig.PLAYER.AttackRange
+		elseif variantKind == "Plunge" then AR + 3
+		elseif variantKind == "DashSlash" then AR + 2
+		elseif variantKind == "AirSlash" then AR + 3
+		elseif variantKind == "FlyAttack" then AR + 4
+		else AR
 	local mult = if isSpecial then CombatConfig.PLAYER.SpecialDamageMultiplier
 		elseif variantKind == "Plunge" then 1.7
 		elseif variantKind == "DashSlash" then 1.4
@@ -955,7 +1026,7 @@ end
 		end
 		local look = Vector3.new(r2.CFrame.LookVector.X, 0, r2.CFrame.LookVector.Z)
 		look = if look.Magnitude > 0.05 then look.Unit else aimLook
-		local fpos = r2.Position + look * (CombatConfig.PLAYER.AttackRange * 0.6)
+		local fpos = r2.Position + look * (AR * 0.6)
 		local gy = groundYAt(fpos.X, fpos.Z)
 		if r2.Position.Y - gy < 14 then
 			fpos = Vector3.new(fpos.X, gy + 2.2, fpos.Z) -- o cliente desenha o chao rachado 2.2 abaixo do ponto
@@ -1250,6 +1321,9 @@ local function stepEnemy(e, dt, now, clock)
 	end
 	if e.dormant then
 		return
+	end
+	if e.ctrl then
+		return -- posicao guiada por uma habilidade (EvoAbilityServer)
 	end
 	if e.skin then
 		SkinnedAI.step(e, dt, now)
