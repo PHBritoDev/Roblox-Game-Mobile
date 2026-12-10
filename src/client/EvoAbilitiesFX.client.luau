@@ -595,19 +595,35 @@ local function flutter(pos, vel, life, len, color)
 	end)
 end
 
--- flor de energia (5 petalas + nucleo + halo), sempre de frente para a camera para a silhueta ler bem
-local function makeBlossom(token, pos)
-	local B = { petals = {}, open = 0, scale = 1, spin = 0, pos = pos, bright = 1 }
+-- flor de energia em camadas: 5 petalas externas + 5 internas (contra-giro, tom mais profundo) + estames
+-- (pontos de luz) + nucleo + halo + raios finos; sempre de frente para a camera para a silhueta ler bem
+local function makeBlossom(token, pos, low)
+	local B = { petals = {}, inner = {}, stamens = {}, rays = {}, open = 0, scale = 1, spin = 0, pos = pos, bright = 1 }
 	for i = 1, 5 do
 		local p, labels = petalCard(token, 1.7, if i % 2 == 0 then PETAL_TONES[1] else PETAL_TONES[3], 2.2)
 		B.petals[i] = { p = p, labels = labels }
+		local q, ql = petalCard(token, 1.1, if i % 2 == 0 then PETAL_TONES[4] else PETAL_TONES[2], 2.6)
+		B.inner[i] = { p = q, labels = ql }
+	end
+	for i = 1, (if low then 0 else 8) do
+		local sp, sbb, simg = VFXKit.billboard("SakuraStamen", pos, 0.35, TEX.Glow, SAKURA_CORE, 4)
+		own(token, sp)
+		B.stamens[i] = { bb = sbb, img = simg, p = sp }
+	end
+	for i = 1, (if low then 0 else 4) do
+		local rp, rl = VFXKit.plane("SakuraRay", CF(pos), Vector2.new(0.5, 6), TEX.Line, SAKURA_W, 2.4)
+		own(token, rp)
+		B.rays[i] = { p = rp, labels = rl }
 	end
 	local coreP, coreBB, coreImg = VFXKit.billboard("SakuraCore", pos, 2.4, TEX.Glow, SAKURA_CORE, 5)
 	local haloP, haloBB, haloImg = VFXKit.billboard("SakuraHalo", pos, 6, TEX.Glow, SAKURA, 2.2)
+	local flareP, flareBB, flareImg = VFXKit.billboard("SakuraFlare", pos, 6, TEX.Flare, SAKURA_W, 3)
 	own(token, coreP)
 	own(token, haloP)
+	own(token, flareP)
 	B.core, B.coreBB, B.coreImg = coreP, coreBB, coreImg
 	B.halo, B.haloBB, B.haloImg = haloP, haloBB, haloImg
+	B.flare, B.flareBB, B.flareImg = flareP, flareBB, flareImg
 	B.light = light(coreP, SAKURA, 8, 0)
 	function B.update(t)
 		local cam = Workspace.CurrentCamera
@@ -626,9 +642,33 @@ local function makeBlossom(token, pos)
 			P.p.Size = V3(len * 0.74, 0.05, len)
 			P.p.CFrame = petalCF(B.pos + dir * len * (0.18 + 0.32 * o) + n * 0.05 * i, n, dir)
 			setAlpha(P.labels, clamp(1 - o * 1.4, 0, 1) * 0.9)
+			local Q = B.inner[i]
+			local ang2 = -B.spin * 1.4 + (i - 0.5) * (math.pi * 2 / 5)
+			local dir2 = r * cos(ang2) + u * sin(ang2)
+			local len2 = 1.1 * s * (0.6 + 0.4 * o)
+			Q.p.Size = V3(len2 * 0.74, 0.05, len2)
+			Q.p.CFrame = petalCF(B.pos + dir2 * len2 * 0.4 + n * (0.35 + 0.03 * i), n, dir2)
+			setAlpha(Q.labels, clamp(1 - (o - 0.15) * 1.6, 0, 1))
+		end
+		for i, St in ipairs(B.stamens) do
+			local ang = B.spin * 2.2 + (i - 1) * (math.pi * 2 / #B.stamens)
+			local rr = (0.55 + 0.25 * sin(t * 6 + i)) * s
+			St.p.CFrame = CF(B.pos + (r * cos(ang) + u * sin(ang)) * rr + n * 0.55)
+			local z = (0.25 + 0.35 * o) * B.scale
+			St.bb.Size = UDim2.fromScale(z, z)
+			St.img.ImageTransparency = clamp(1 - o * 1.2, 0, 1)
+		end
+		for i, R in ipairs(B.rays) do
+			local ang = -B.spin * 0.5 + (i - 1) * (math.pi / 2) + rad(45)
+			local dir = r * cos(ang) + u * sin(ang)
+			local L = (2 + 7 * o) * B.scale * (0.8 + 0.2 * sin(t * 7 + i * 2))
+			R.p.Size = V3(L, 0.05, 0.35 * B.scale)
+			R.p.CFrame = CFrame.fromMatrix(B.pos + n * 0.2, dir, n, dir:Cross(n))
+			setAlpha(R.labels, clamp(1 - o * 0.75 * B.bright, 0.2, 1))
 		end
 		B.core.CFrame = CF(B.pos + n * 0.4)
 		B.halo.CFrame = CF(B.pos)
+		B.flare.CFrame = CF(B.pos + n * 0.3)
 		local pulse = 1 + 0.06 * sin(t * 9)
 		local cs0 = (0.6 + 2.2 * o) * B.scale * pulse * B.bright
 		B.coreBB.Size = UDim2.fromScale(cs0, cs0)
@@ -636,8 +676,25 @@ local function makeBlossom(token, pos)
 		local hs = (2 + 5.5 * o) * B.scale * pulse
 		B.haloBB.Size = UDim2.fromScale(hs, hs)
 		B.haloImg.ImageTransparency = clamp(0.85 - 0.45 * o, 0, 1)
+		local fs = (1 + 5 * o) * B.scale * B.bright
+		B.flareBB.Size = UDim2.fromScale(fs, fs)
+		B.flareImg.Rotation = B.spin * 30
+		B.flareImg.ImageTransparency = clamp(0.95 - 0.6 * o * B.bright, 0, 1)
 		B.light.Brightness = (0.5 + 3.5 * o) * B.bright
 		B.light.Range = 8 + 12 * o
+	end
+	function B.destroy()
+		for _, list in ipairs({ B.petals, B.inner, B.rays }) do
+			for _, P in ipairs(list) do
+				P.p:Destroy()
+			end
+		end
+		for _, St in ipairs(B.stamens) do
+			St.p:Destroy()
+		end
+		B.core:Destroy()
+		B.halo:Destroy()
+		B.flare:Destroy()
 	end
 	return B
 end
@@ -674,7 +731,7 @@ FX["SakuraBladeCharge:charge"] = function(d, token)
 		local up = if ax.Magnitude > 0.1 then ax.Unit else V3(0, 1, 0)
 		return tip + up * 1.6 + V3(0, 0.6, 0)
 	end
-	local B = makeBlossom(token, orbPos())
+	local B = makeBlossom(token, orbPos(), low)
 	c.data.blossom = B
 	c.data.orbPos = orbPos
 	-- petalas orbitando a lamina (aparecem uma a uma)
@@ -703,6 +760,38 @@ FX["SakuraBladeCharge:charge"] = function(d, token)
 			Speed = NumberRange.new(1, 3), Acceleration = V3(0, 8, 0), Shape = Enum.ParticleEmitterShape.Box, Brightness = 3,
 		}))
 	end
+	-- feixes de energia: tres correntes curvas sobem do selo ate a flor e giram com ele
+	local beams = {}
+	local coreAtt = Instance.new("Attachment")
+	coreAtt.Parent = B.core
+	for i = 1, (if low then 2 else 3) do
+		local ga = Instance.new("Attachment")
+		ga.Parent = sigil
+		local bm = Instance.new("Beam")
+		bm.Attachment0, bm.Attachment1 = ga, coreAtt
+		bm.Texture = TEX.Trail
+		bm.TextureMode = Enum.TextureMode.Wrap
+		bm.TextureLength = 4
+		bm.TextureSpeed = 2.2
+		bm.LightEmission = 1
+		bm.LightInfluence = 0
+		bm.Brightness = 2
+		bm.FaceCamera = true
+		bm.Segments = 16
+		bm.Color = ColorSequence.new(SAKURA_DEEP, SAKURA)
+		bm.Transparency = NumberSequence.new(1)
+		bm.Width0, bm.Width1 = 0.2, 0.2
+		bm.Parent = sigil
+		beams[i] = { a = ga, b = bm, off = (i - 1) * math.pi * 2 / 3 }
+	end
+	-- vortice: anel de petalas em helice girando em volta do corpo (aparece na metade da carga)
+	local vortex = {}
+	for i = 1, (if low then 4 else 9) do
+		local p, labels = petalCard(token, 1.05, nil, 1.8)
+		setAlpha(labels, 1)
+		vortex[i] = { p = p, labels = labels, off = (i - 1) / (if low then 4 else 9) * math.pi * 2, h = (i % 3) / 3 }
+	end
+	c.data.vortex = vortex
 	local me = isMe(d)
 	local rp0 = r0 and r0.Position or Vector3.zero
 	-- som: a energia sobe em tres ondas (sopro grave subindo de tom) e cintila no pico
@@ -804,6 +893,48 @@ FX["SakuraBladeCharge:charge"] = function(d, token)
 		if glowE then
 			glowE.Rate = 4 + 40 * a
 		end
+		-- feixes: nascem aos 0.5 s, engrossam e espiralam
+		for i, Bm in ipairs(beams) do
+			local ang = Bm.off + t * (1.2 + 2.5 * a)
+			local rad1 = 4 + 3 * ease
+			Bm.a.WorldPosition = (rp and rp.Position or B.pos) + V3(cos(ang) * rad1, -2.7, sin(ang) * rad1)
+			local vis = clamp((t - 0.5) / 0.6, 0, 1)
+			Bm.b.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.3, 1 - 0.5 * vis), NumberSequenceKeypoint.new(1, 1 - 0.7 * vis) })
+			Bm.b.Width0 = 0.1 + 0.25 * ease
+			Bm.b.Width1 = 0.2 + 0.45 * ease
+			Bm.b.CurveSize0 = 3 * sin(ang + i)
+			Bm.b.CurveSize1 = -2.5 * cos(ang)
+		end
+		-- vortice de petalas no corpo
+		if rp then
+			local va = clamp((t - 1.0) / 0.5, 0, 1)
+			for i, Vt in ipairs(vortex) do
+				local ang = Vt.off + t * (3 + 5 * a)
+				local hh = -2 + ((Vt.h + t * 0.45) % 1) * 7
+				local rr2 = 4.2 - 1.2 * ease + 0.4 * sin(t * 3 + i)
+				local radial = V3(cos(ang), 0, sin(ang))
+				local tang = V3(-sin(ang), 0.35, cos(ang)).Unit
+				Vt.p.CFrame = petalCF(rp.Position + radial * rr2 + V3(0, hh, 0), (radial + V3(0, 0.6, 0)).Unit, tang)
+				setAlpha(Vt.labels, 1 - va * 0.9)
+			end
+		end
+		-- crepitar: faiscas e raios curtos saindo da flor no ultimo terco
+		if not low and a > 0.62 and rand() < dt * (6 + 18 * a) then
+			local dd = V3(rand() * 2 - 1, rand() * 1.4 - 0.4, rand() * 2 - 1).Unit
+			VFXKit.streakLine(B.pos + dd * 1.2, dd, 2 + rand() * 2.5, SAKURA_W, 0.16)
+		end
+		if a > 0.75 and rand() < dt * 10 then
+			VFXKit.emit("Sparks", B.pos, 2, SAKURA_W)
+		end
+		-- pico: estalo de energia antes do golpe
+		if t >= dur - 0.12 and not c.data.peaked then
+			c.data.peaked = true
+			ripplePulse(B.pos, 1.5, 11, SAKURA_W)
+			ripplePulse(B.pos, 1, 7, SAKURA)
+			if me then
+				VFXKit.screenFlash(SAKURA_W, 0.12, 0.18)
+			end
+		end
 	end)
 end
 
@@ -846,6 +977,21 @@ FX["SakuraBladeCharge:release"] = function(d, token)
 		end
 		c.data.released = true
 		local start = B.pos
+		ripplePulse(start, 1.5, 10, SAKURA_W)
+		for k = 1, 6 do
+			local dd = (dir * 1.4 + V3(rand() * 2 - 1, rand() * 1.2 - 0.3, rand() * 2 - 1)).Unit
+			VFXKit.streakLine(start + dd, dd, 4 + rand() * 3, if k % 2 == 0 then SAKURA else SAKURA_W, 0.22)
+		end
+		VFXKit.emit("Sparks", start, 10, SAKURA_W)
+		for _, Vt in ipairs(c.data.vortex or {}) do
+			if Vt.p.Parent then
+				flutter(Vt.p.Position, (Vt.p.Position - start).Unit * 10 + dir * 14 + V3(0, 4, 0), 1.1, 1.0)
+				Vt.p:Destroy()
+			end
+		end
+		if me then
+			VFXKit.speedLines(SAKURA_W, 0.35, 0.5)
+		end
 		local ctrl = start:Lerp(goalNow(), 0.45) + V3(0, 4, 0)
 		-- rastro do cometa
 		local a0 = Instance.new("Attachment")
@@ -865,6 +1011,19 @@ FX["SakuraBladeCharge:release"] = function(d, token)
 		tr.WidthScale = NumberSequence.new(1, 0.2)
 		tr.FaceCamera = true
 		tr.Parent = B.core
+		local w0 = Instance.new("Attachment")
+		w0.Position = V3(0, 2.2, 0)
+		w0.Parent = B.core
+		local w1 = Instance.new("Attachment")
+		w1.Position = V3(0, -2.2, 0)
+		w1.Parent = B.core
+		local tr2 = tr:Clone()
+		tr2.Attachment0, tr2.Attachment1 = w0, w1
+		tr2.Lifetime = 0.5
+		tr2.Brightness = 1.6
+		tr2.Color = ColorSequence.new(SAKURA, SAKURA_DEEP)
+		tr2.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.45), NumberSequenceKeypoint.new(1, 1) })
+		tr2.Parent = B.core
 		sfx(WHOOSH, start, 0.6, 1.1)
 		local shed = 0
 		local prev = start
@@ -908,12 +1067,8 @@ FX["SakuraBladeCharge:impact"] = function(d, token)
 	local c = castOf(token)
 	-- a flor-cometa e as petalas da orbita se desfazem na explosao
 	if c.data.blossom then
-		local B = c.data.blossom
-		for _, P in ipairs(B.petals) do
-			P.p:Destroy()
-		end
-		B.core:Destroy()
-		B.halo:Destroy()
+		c.data.blossom.destroy()
+		c.data.blossom = nil
 	end
 	for _, P in ipairs(c.data.orbit or {}) do
 		if P.p.Parent then
@@ -982,7 +1137,54 @@ FX["SakuraBladeCharge:impact"] = function(d, token)
 	end
 	VFXKit.emit("Petals", pos, 24, SAKURA)
 	VFXKit.emit("Smoke", gpos + V3(0, 0.5, 0), 4, Color3.fromRGB(255, 214, 232))
-	-- 6) luz do impacto
+	-- 6) tornado de petalas subindo em espiral + coluna de luz fina
+	do
+		local nT = 14
+		for i = 1, nT do
+			local a0 = i / nT * math.pi * 2
+			local p, labels = petalCard(nil, 1.1, nil, 2)
+			local delay = (i % 4) * 0.05
+			VFXKit.animate(p, 1.3 + delay, function(a)
+				local k = clamp((a * (1.3 + delay) - delay) / 1.3, 0, 1)
+				local e = 1 - (1 - k) ^ 2
+				local ang = a0 + e * 9
+				local rr = 6 * (1 - e) + 1.2
+				local hh = e * 15
+				local pp = gpos + V3(cos(ang) * rr, hh, sin(ang) * rr)
+				p.CFrame = petalCF(pp, V3(cos(ang), 0.5, sin(ang)).Unit, V3(-sin(ang), 0.6, cos(ang)).Unit)
+				setAlpha(labels, if k <= 0 then 1 else clamp((k - 0.65) / 0.35, 0, 1))
+			end)
+		end
+		local col = VFXKit.part("SakuraColumn", V3(1, 16, 1), CF(gpos + V3(0, 8, 0)))
+		col.Shape = Enum.PartType.Cylinder
+		col.CFrame = CF(gpos + V3(0, 8, 0)) * CFrame.Angles(0, 0, math.pi / 2)
+		col.Size = V3(16, 1.3, 1.3)
+		col.Material = Enum.Material.Neon
+		col.Color = SAKURA
+		col.Transparency = 0.5
+		col.Parent = VFXKit.folder()
+		VFXKit.animate(col, 0.55, function(a)
+			local w = 1.3 * (1 - a) ^ 1.5 + 0.05
+			col.Size = V3(16 + 8 * a, w, w)
+			col.CFrame = CF(gpos + V3(0, (16 + 8 * a) / 2, 0)) * CFrame.Angles(0, 0, math.pi / 2)
+			col.Transparency = 0.5 + 0.5 * a
+		end)
+	end
+	-- 7) segundo florescer (ressonancia): anel largo e nova rajada de petalas
+	task.delay(0.32, function()
+		VFXKit.shockRing(gpos + V3(0, 0.4, 0), 20, SAKURA_W, 0.6)
+		VFXKit.emit("Petals", gpos + V3(0, 1, 0), 18, SAKURA)
+		for _ = 1, 10 do
+			local dv = V3(rand() * 2 - 1, 0.3 + rand() * 0.6, rand() * 2 - 1)
+			flutter(gpos + V3(0, 1, 0), dv.Unit * (24 + rand() * 12), 1.8, 0.9 + rand() * 0.5)
+		end
+		shake(gpos, 0.45)
+		sfx(SWING, gpos, 0.35, 0.8)
+	end)
+	if isMe(d) then
+		VFXKit.speedLines(SAKURA_W, 0.3, 0.7)
+	end
+	-- 8) luz do impacto
 	local lp0 = VFXKit.part("SakuraImpactLight", V3(0.2, 0.2, 0.2), CF(pos))
 	lp0.Parent = VFXKit.folder()
 	local L = light(lp0, SAKURA, 26, 6)
