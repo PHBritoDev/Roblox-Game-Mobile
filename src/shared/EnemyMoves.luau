@@ -1683,6 +1683,27 @@ do
 		keys = { K(0, {}), K(0.3, ORB1, { 0, -0.02, 0, 16 }, "out"), K(0.75, ORB1, { 0, -0.02, 0, 16 }), K(1.0, ORB2, { 0, -0.06, 0, 0 }, "io"),
 			K(1.6, mix(ORB2, { rUA = { 80, -34, 34 }, lUA = { 80, 34, -34 } }), { 0, -0.08, 0, 0 }) },
 	}
+	-- 10/12: Chuva de Magma — garras em concha com a esfera no centro; depois a mao esquerda recua e empurra energia em
+	-- tres pulsos (a direita sustenta a esfera no alto)
+	local CUP = ORB2
+	local HOLD_R = mix(ORB2, { rUA = { 120, -20, 20 }, rLA = { 40, 0, 0 }, rH = { 0, 0, -40 } })
+	local PULL_L = { lUA = { 30, 40, -50 }, lLA = { 100, 0, 0 }, C = { -4, 18, 0 } }
+	local PUSH_L = { lUA = { 100, -6, -10 }, lLA = { 6, 0, 0 }, C = { -8, -10, 0 } }
+	Mv.AB_ClawOrbFeed = {
+		upper = true, dur = 2.2, weapon = "C",
+		keys = {
+			K(0, {}),
+			K(0.3, CUP, { 0, -0.06, 0, 0 }, "out"),
+			K(1.0, mix(CUP, { rUA = { 84, -34, 34 }, lUA = { 84, 34, -34 } }), { 0, -0.08, 0, 0 }),
+			K(1.12, mix(HOLD_R, PULL_L), { 0, -0.07, 0, 8 }, "out"),
+			K(1.3, mix(HOLD_R, PUSH_L), { 0, -0.08, -0.03, -6 }, "out"),
+			K(1.42, mix(HOLD_R, PULL_L), { 0, -0.07, 0, 8 }, "out"),
+			K(1.6, mix(HOLD_R, PUSH_L), { 0, -0.08, -0.03, -6 }, "out"),
+			K(1.72, mix(HOLD_R, PULL_L), { 0, -0.07, 0, 8 }, "out"),
+			K(1.9, mix(HOLD_R, PUSH_L), { 0, -0.09, -0.04, -6 }, "out"),
+			K(2.2, mix(HOLD_R, PUSH_L, { S = { 6, 0, 0 } }), { 0, -0.1, -0.02, 0 }),
+		},
+	}
 	Mv.AB_ThrowUp = {
 		dur = 0.75, weapon = "C",
 		keys = {

@@ -548,45 +548,42 @@ end
 -- 5) VULCAO — Chuva de Meteoros: esfera entre as garras, lancada ao ceu, fragmenta em pedacos de magma
 RUN.MeteorShower = function(ctx)
 	local ab = ctx.ab
-	ctx:act("AB_ClawOrb", 1)
-	ctx:fx("form1", {})
-	if not ctx:at(ab.twoHandT) then
-		return
-	end
-	ctx:fx("form2", {})
+	ctx:act("AB_ClawOrbFeed", 1)
+	ctx:fx("form1", { feedT = ab.feedT, throwT = ab.throwT })
 	if not ctx:at(ab.throwT) then
 		return
 	end
 	ctx:act("AB_ThrowUp", 1)
 	local center = groundAt(ctx:targetPos())
 	local apex = center + Vector3.new(0, ab.burstH, 0)
-	ctx:fx("throw", { from = ctx.root.Position + Vector3.new(0, 4, 0), apex = apex, dur = ab.burstT - ab.throwT })
+	ctx:fx("throw", { apex = apex, dur = ab.burstT - ab.throwT })
 	local player = ctx.player
-	local spots = {}
+	-- coreografia: o primeiro cai no alvo; os demais em espiral para fora, com intervalos levemente irregulares
+	local spots, gaps = {}, {}
 	for i = 1, ab.chunks do
-		-- distribuicao espacial variada: anel em espiral com jitter (nunca todos no mesmo ponto)
 		local a = i * 2.39996 + math.random() * 0.5
-		local r = if i == 1 then 0 else ab.spread * math.sqrt(i / ab.chunks) * (0.75 + math.random() * 0.4)
+		local r = if i == 1 then 0 else ab.spread * math.sqrt((i - 1) / (ab.chunks - 1)) * (0.8 + math.random() * 0.3)
 		table.insert(spots, groundAt(center + Vector3.new(math.cos(a), 0, math.sin(a)) * r))
+		gaps[i] = ab.fallGap * (0.7 + math.random() * 0.6)
 	end
 	ctx:spawnLinger(function()
 		task.wait(ab.burstT - ab.throwT)
 		if not player.Parent then
 			return
 		end
-		api.vfx:FireAllClients("EvoAb", apex, ab.color, ab.id .. ":burst", { caster = player, pos = apex, spots = spots, gap = ab.fallGap, token = ctx.token })
+		api.vfx:FireAllClients("EvoAb", apex, ab.color, ab.id .. ":burst", { caster = player, pos = apex, spots = spots, gap = ab.fallGap, r = ab.chunkR, token = ctx.token })
 		task.wait(ab.fallStart - ab.burstT)
 		for i, p in ipairs(spots) do
 			if not player.Parent then
 				return
 			end
-			api.vfx:FireAllClients("EvoAb", p, ab.color, ab.id .. ":chunk", { caster = player, from = apex, pos = p, dur = 0.38, i = i, token = ctx.token })
-			task.delay(0.38, function()
+			api.vfx:FireAllClients("EvoAb", p, ab.color, ab.id .. ":chunk", { caster = player, from = apex, pos = p, dur = ab.fallDur, i = i, r = ab.chunkR, token = ctx.token })
+			task.delay(ab.fallDur, function()
 				if player.Parent then
 					ctx:hitRadius(p, ab.chunkR, ab.dmgChunk, "chunk" .. i, { counter = "meteor", max = ab.maxChunkHits })
 				end
 			end)
-			task.wait(ab.fallGap)
+			task.wait(gaps[i])
 		end
 	end)
 	ctx:at(ab.lock)

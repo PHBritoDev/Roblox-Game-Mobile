@@ -3322,147 +3322,302 @@ do
 			Debris:AddItem(att, 0.8)
 		end)
 	end
-end
+	-- ========== 5) VULCAO — Chuva de Magma ==========
+	-- Referencias de design (chuvas de meteoros em ARPGs): atraso legivel entre conjurar e cair, cada pedaco com sua
+	-- propria area marcada no chao (marca de baixa intensidade para nao esconder os personagens) e impactos em
+	-- sequencia (nunca todos juntos). A esfera nasce centralizada entre as garras, a outra mao a alimenta em pulsos
+	-- (ela cresce muito), e e arremessada ao alto; la em cima a crosta racha e se parte em pedacos de magma que caem
+	-- em espiral do alvo para fora, cada um com cratera, bola de fogo e onda de calor proprias.
+	local function clawPos(char, side)
+		return handPos(char, side)
+	end
+	local function streamBeam(token, a0, a1, w)
+		local bm = Instance.new("Beam")
+		bm.Attachment0, bm.Attachment1 = a0, a1
+		bm.Texture = TEX.Trail
+		bm.TextureMode = Enum.TextureMode.Wrap
+		bm.TextureLength = 2.5
+		bm.TextureSpeed = 3
+		bm.LightEmission = 1
+		bm.LightInfluence = 0
+		bm.Brightness = 2.6
+		bm.FaceCamera = true
+		bm.Segments = 12
+		bm.Width0, bm.Width1 = w, w * 0.5
+		bm.Color = ColorSequence.new(CORE_HOT, MAGMA)
+		bm.Transparency = NumberSequence.new(1)
+		bm.Parent = a0.Parent
+		return own(token, bm)
+	end
+	local function attAt(token)
+		local h = own(token, part({ Transparency = 1, Size = V3(0.2, 0.2, 0.2) }))
+		local a = Instance.new("Attachment")
+		a.Parent = h
+		return h, a
+	end
 
--- esfera de lava simples (ainda usada pela Chuva de Meteoros)
-local function lavaBall(token, r)
-	local core = own(token, part({ Shape = Enum.PartType.Ball, Size = V3(r, r, r), Color = MAGMA_Y }))
-	local shell = own(token, part({ Shape = Enum.PartType.Ball, Size = V3(r * 1.25, r * 1.25, r * 1.25), Color = MAGMA_D, Material = Enum.Material.CrackedLava, Transparency = 0.15 }))
-	local l = light(core, MAGMA, 14, 3)
-	local fe = emitter(shell, { Texture = TEX.AuraFlame, FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4, FlipbookMode = Enum.ParticleFlipbookMode.Loop,
-		FlipbookFramerate = NumberRange.new(24, 30), Color = cs(MAGMA_Y, MAGMA), Size = ns(r * 0.8, r * 1.1, 0), Transparency = ns(0.2, 0.5, 1),
-		Lifetime = NumberRange.new(0.2, 0.35), Rate = 30, Speed = NumberRange.new(1, 3), Brightness = 3 })
-	return {
-		core = core, shell = shell, light = l, fire = fe,
-		set = function(cf, k, t)
-			local rr = r * k
-			core.Size = V3(rr, rr, rr) * 0.85
-			shell.Size = V3(rr, rr, rr) * 1.05
-			core.CFrame = cf
-			shell.CFrame = cf * CFrame.Angles(t * 2.1, t * 3.3, t * 1.4)
-			fe.Size = ns(rr * 0.7, rr, 0)
-			l.Range = 10 + rr * 4
-		end,
-	}
-end
--- ========== 5) VULCAO — Chuva de Meteoros ==========
-FX["MeteorShower:form1"] = function(d, token)
-	local char = d.char
-	local ball = lavaBall(token, 1.6)
-	local c = castOf(token)
-	c.data.ball = ball
-	c.data.stage = 1
-	every(token, 2.6, function(a, _, t)
-		if c.data.thrown then
+	FX["MeteorShower:form1"] = function(d, token)
+		local char = d.char
+		local c = castOf(token)
+		local low = lowQv()
+		local O = moltenOrb(token, 2.6, low)
+		c.data.orb = O
+		c.data.size = 0.35
+		local feedT = tonumber(d.feedT) or 1.0
+		local throwT = tonumber(d.throwT) or 2.1
+		-- correntes das duas garras ate a esfera
+		local hR, aR = attAt(token)
+		local hL, aL = attAt(token)
+		local hO, aO = attAt(token)
+		local bR = streamBeam(token, aR, aO, 0.35)
+		local bL = streamBeam(token, aL, aO, 0.35)
+		local root = rootOf(char)
+		local g0 = root and V3(root.Position.X, gY(root.Position, char), root.Position.Z) or Vector3.zero
+		local heat, hL2 = VFXKit.plane("ClawOrbHeat", CF(g0 + V3(0, 0.12, 0)), Vector2.new(10, 10), TEX.Ring, MAGMA, 1.8)
+		own(token, heat)
+		sfx(WHOOSH, g0, 0.4, 0.5)
+		local pulses = { 1.15, 1.45, 1.75 } -- empurroes da mao que alimenta
+		local pIdx = 1
+		every(token, throwT + 0.2, function(_, dt, t)
+			if c.data.thrown then
+				return
+			end
+			local cR, cL = clawPos(char, "Right"), clawPos(char, "Left")
+			local rp = rootOf(char)
+			local fwd = if rp then rp.CFrame.LookVector else V3(0, 0, -1)
+			-- fase 1: entre as garras; fase 2: a mao direita segura, a esquerda bombeia energia
+			local center = if t < feedT then (cR + cL) / 2 + fwd * 1.2 + V3(0, 0.3, 0) else cR + fwd * 2.2 + V3(0, 1.6 + c.data.size * 1.2, 0)
+			c.data.center = center
+			local grow
+			if t < feedT then
+				grow = 0.35 + 0.35 * (t / feedT)
+			else
+				local k = clamp((t - feedT) / (throwT - feedT - 0.15), 0, 1)
+				grow = 0.7 + 1.5 * (1 - (1 - k) ^ 2)
+			end
+			c.data.size = grow
+			O.set(center, grow, t)
+			hR.CFrame = CF(cR)
+			hL.CFrame = CF(cL)
+			hO.CFrame = CF(center)
+			local v1 = clamp(t / 0.3, 0, 1)
+			bR.Transparency = NumberSequence.new(if t < feedT then 1 - 0.7 * v1 else 0.8)
+			-- pulso de alimentacao: a corrente da mao esquerda engrossa e a esfera incha
+			local pulse = 0
+			for _, pt in ipairs(pulses) do
+				local dtp = t - pt
+				if dtp > -0.05 and dtp < 0.3 then
+					pulse = math.max(pulse, 1 - math.abs(dtp - 0.08) / 0.25)
+				end
+			end
+			bL.Transparency = NumberSequence.new(1 - (if t < feedT then 0.7 * v1 else 0.25 + 0.7 * pulse))
+			bL.Width0 = 0.35 + 1.2 * pulse
+			bL.Width1 = 0.2 + 0.8 * pulse
+			if pIdx <= #pulses and t >= pulses[pIdx] then
+				pIdx += 1
+				ripplePulse(center, O.R * grow * 0.6, O.R * grow * 1.6, MAGMA_Y)
+				VFXKit.emit("Embers", cL, 6, MAGMA)
+				sfx(WHOOSH, center, 0.45, 0.6 + pIdx * 0.08)
+				if isMe(d) then
+					VFXKit.shake(0.15 + 0.05 * pIdx)
+				end
+			end
+			-- chao esquentando sob o personagem
+			local s = 8 + 10 * clamp(t / throwT, 0, 1)
+			heat.Size = V3(s, 0.05, s)
+			heat.CFrame = CF((rp and V3(rp.Position.X, g0.Y, rp.Position.Z) or g0) + V3(0, 0.12, 0)) * CFrame.Angles(0, t, 0)
+			for _, img in ipairs(hL2) do
+				img.ImageTransparency = 0.85 - 0.4 * clamp(t / throwT, 0, 1)
+			end
+		end)
+		if isMe(d) then
+			fovKick(6, throwT * 0.8, 0.3, 0.5)
+		end
+	end
+	FX["MeteorShower:form2"] = function() end -- a alimentacao ja e animada no form1 (fase 2)
+
+	FX["MeteorShower:throw"] = function(d, token)
+		local c = castOf(token)
+		local apex = d.apex
+		local dur = tonumber(d.dur) or 0.65
+		if typeof(apex) ~= "Vector3" then
 			return
 		end
-		local p
-		if c.data.stage == 1 then
-			p = handPos(char, "Right") + V3(0, 0.8, 0)
-			ball.set(CF(p), clamp(t / 0.6, 0.2, 1), t)
-		else
-			local mid = (handPos(char, "Right") + handPos(char, "Left")) / 2 + V3(0, 0.6, 0)
-			local k = clamp((t - (c.data.t2 or t)) / 0.6, 0, 1)
-			p = mid
-			ball.set(CF(mid), 1 + 1.4 * k + 0.08 * sin(t * 18), t)
-		end
-		if rand() < 0.3 then
-			VFXKit.emit("Embers", p, 2, MAGMA)
-		end
-	end)
-	sfx(WHOOSH, handPos(char, "Right"), 0.4, 0.55)
-end
-FX["MeteorShower:form2"] = function(d, token)
-	local c = castOf(token)
-	c.data.stage = 2
-	c.data.t2 = os.clock() - c.t0
-	local root = rootOf(d.char)
-	if root then
-		VFXKit.shockRing(root.Position, 7, MAGMA_Y, 0.35, CFrame.Angles(math.pi / 2, 0, 0))
-	end
-end
-FX["MeteorShower:throw"] = function(d, token)
-	local c = castOf(token)
-	c.data.thrown = true
-	local ball = c.data.ball or lavaBall(token, 1.6)
-	local apex, dur = d.apex, tonumber(d.dur) or 0.65
-	if typeof(apex) ~= "Vector3" then
-		return
-	end
-	local from = ball.core.Position
-	addTrail(token, ball.shell, MAGMA_Y, MAGMA_D, 0.5, 1.6)
-	sfx(WHOOSH, from, 0.8, 0.6)
-	every(token, dur, function(a, _, t)
-		local e = 1 - (1 - a) ^ 2
-		ball.set(CF(from:Lerp(apex, e)), 2.4 + 1.6 * a + 0.2 * sin(t * 30), t)
-	end)
-end
-FX["MeteorShower:burst"] = function(d, token)
-	local pos = d.pos
-	if typeof(pos) ~= "Vector3" then
-		return
-	end
-	local c = castOf(token)
-	if c.data.ball then
-		c.data.ball.core:Destroy()
-		c.data.ball.shell:Destroy()
-		c.data.ball = nil
-	end
-	VFXKit.impact(pos, MAGMA_Y, 3)
-	dome(token, pos, 10, MAGMA, 0.4)
-	VFXKit.shockRing(pos, 18, MAGMA, 0.5, CFrame.Angles(math.pi / 2, 0, 0))
-	VFXKit.emit("Embers", pos, 40, MAGMA)
-	-- pedacos de magma que vao cair (ficam pairando ate a vez de cada um)
-	c.data.chunks = {}
-	for i, s in ipairs(d.spots or {}) do
-		local rk = rock(token, 2.4 + rand(), true)
-		rk.CFrame = CF(pos)
-		local glow = own(token, part({ Shape = Enum.PartType.Ball, Size = V3(2.2, 2.2, 2.2), Color = MAGMA, Transparency = 0.35, CFrame = rk.CFrame }))
-		local fe = emitter(rk, { Texture = TEX.AuraFlame, FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4, FlipbookMode = Enum.ParticleFlipbookMode.Loop,
-			FlipbookFramerate = NumberRange.new(24, 30), Color = cs(MAGMA_Y, MAGMA), Size = ns(2.2, 3, 0), Transparency = ns(0.2, 0.5, 1),
-			Lifetime = NumberRange.new(0.2, 0.4), Rate = 40, Speed = NumberRange.new(1, 3), Brightness = 3 })
-		local off = (s - pos)
-		off = V3(off.X, 0, off.Z) * 0.25 + V3(0, rand() * 6 - 3, 0)
-		c.data.chunks[i] = { rk = rk, glow = glow, fe = fe, hover = pos + off }
-		every(token, 0.3, function(a)
-			local p = pos:Lerp(pos + off, 1 - (1 - a) ^ 2)
-			rk.CFrame = CF(p) * CFrame.Angles(a * 3, a * 2, 0)
-			glow.CFrame = rk.CFrame
+		c.data.thrown = true
+		local low = lowQv()
+		local O = c.data.orb or moltenOrb(token, 2.6, low)
+		c.data.orb = O
+		local from = c.data.center or (if typeof(d.from) == "Vector3" then d.from else apex - V3(0, 40, 0))
+		local size = c.data.size or 2.2
+		local a0 = Instance.new("Attachment")
+		a0.Position = V3(1.5, 0, 0)
+		a0.Parent = O.core
+		local a1 = Instance.new("Attachment")
+		a1.Position = V3(-1.5, 0, 0)
+		a1.Parent = O.core
+		local tr = Instance.new("Trail")
+		tr.Attachment0, tr.Attachment1 = a0, a1
+		tr.Texture = TEX.Trail
+		tr.LightEmission = 1
+		tr.Brightness = 2.5
+		tr.Lifetime = 0.35
+		tr.FaceCamera = true
+		tr.Color = ColorSequence.new(CORE_HOT, MAGMA_D)
+		tr.Parent = O.core
+		sfx(LUNGE, from, 0.7, 0.6)
+		sfx(WHOOSH, from, 0.7, 0.5)
+		every(token, dur, function(a, _, t)
+			local e = 1 - (1 - a) ^ 2
+			local ctrl = from:Lerp(apex, 0.5) + V3(0, 6, 0)
+			local p = from:Lerp(ctrl, e):Lerp(ctrl:Lerp(apex, e), e)
+			O.set(p, size * (1 + 0.15 * a), t * 2 + 3)
 		end)
 	end
-	shake(pos, 0.6)
-	sfx(BOOM, pos, 0.8, 0.7)
-end
-FX["MeteorShower:chunk"] = function(d, token)
-	local pos, dur, i = d.pos, tonumber(d.dur) or 0.38, tonumber(d.i) or 1
-	if typeof(pos) ~= "Vector3" then
-		return
+
+	-- no alto: a crosta racha (luz vazando), a esfera estoura e os pedacos partem para os seus pontos
+	FX["MeteorShower:burst"] = function(d, token)
+		local c = castOf(token)
+		c.keep = true
+		local spots = d.spots or {}
+		local gap = tonumber(d.gap) or 0.17
+		task.delay(1.2 + #spots * gap + 3, function()
+			cleanup(token)
+		end)
+		local pos = d.pos
+		if typeof(pos) ~= "Vector3" then
+			return
+		end
+		local O = c.data.orb
+		if O then
+			O.shatter(Vector3.zero)
+			c.data.orb = nil
+		end
+		VFXKit.impact(pos, MAGMA, 2.6)
+		ripplePulse(pos, 3, 22, MAGMA_Y)
+		local fl = own(token, part({ Transparency = 1, Size = V3(0.2, 0.2, 0.2), CFrame = CF(pos) }))
+		local L = light(fl, MAGMA, 60, 6)
+		tw(L, 0.8, { Brightness = 0 })
+		local fb = emitter(fl, {
+			Texture = TEX.AuraFlame, FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4, FlipbookMode = Enum.ParticleFlipbookMode.OneShot,
+			Color = cs(CORE_HOT, MAGMA), Size = ns(5, 9, 2), Transparency = ns(0, 0.35, 1), Lifetime = NumberRange.new(0.4, 0.6),
+			Speed = NumberRange.new(10, 20), SpreadAngle = Vector2.new(180, 180), Brightness = 4,
+		})
+		fb:Emit(12)
+		sfx(BOOM, pos, 0.8, 0.7)
+		-- marcas de queda no chao, de baixa intensidade, aparecendo na ordem das quedas
+		c.data.marks = {}
+		for i, s in ipairs(spots) do
+			if typeof(s) == "Vector3" then
+				local mk, ml = VFXKit.plane("MeteorMark", CF(s + V3(0, 0.15, 0)), Vector2.new(4, 4), TEX.Ring, MAGMA, 1.4)
+				own(token, mk)
+				for _, img in ipairs(ml) do
+					img.ImageTransparency = 1
+				end
+				c.data.marks[i] = { p = mk, labels = ml, t0 = os.clock() + (i - 1) * gap * 0.5 }
+			end
+		end
+		local R = tonumber(d.r) or 17.8
+		every(token, 1.2 + #spots * gap + 0.6, function()
+			local now = os.clock()
+			for _, M in pairs(c.data.marks) do
+				if M.p.Parent then
+					local k = clamp((now - M.t0) / 0.6, 0, 1)
+					local s = R * 2 * (0.4 + 0.6 * k)
+					M.p.Size = V3(s, 0.05, s)
+					M.p.CFrame = CF(M.p.Position) * CFrame.Angles(0, now * 0.8, 0)
+					for _, img in ipairs(M.labels) do
+						img.ImageTransparency = 1 - 0.32 * k
+					end
+				end
+			end
+		end)
 	end
-	local c = castOf(token)
-	local C = c.data.chunks and c.data.chunks[i]
-	local rk, glow
-	local from
-	if C then
-		rk, glow, from = C.rk, C.glow, C.rk.Position
-	else
-		rk = rock(token, 2.6, true)
-		glow = own(token, part({ Shape = Enum.PartType.Ball, Size = V3(2.2, 2.2, 2.2), Color = MAGMA, Transparency = 0.35 }))
-		from = (d.from or pos + V3(0, 40, 0))
+
+	-- cada pedaco: rocha de crosta incandescente caindo com fogo e fumaca, impacto com cratera e bola de fogo
+	FX["MeteorShower:chunk"] = function(d, token)
+		local c = castOf(token)
+		local p, from = d.pos, d.from
+		local dur = tonumber(d.dur) or 0.45
+		local i = tonumber(d.i) or 1
+		if typeof(p) ~= "Vector3" or typeof(from) ~= "Vector3" then
+			return
+		end
+		local low = lowQv()
+		local R = tonumber(d.r) or 17.8
+		local size = 2.2 + rand() * 1.2
+		local rock = own(token, part({ Size = V3(size, size * 0.85, size * 0.95), Color = Color3.fromRGB(120, 44, 26), Material = Enum.Material.CrackedLava }))
+		rock.Material = Enum.Material.CrackedLava
+		local core = own(token, part({ Shape = Enum.PartType.Ball, Size = V3(size * 0.95, size * 0.95, size * 0.95), Color = CORE_MID, Transparency = 0.2 }))
+		local fire = emitter(core, {
+			Texture = TEX.AuraFlame, FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4, FlipbookMode = Enum.ParticleFlipbookMode.Loop,
+			FlipbookFramerate = NumberRange.new(24, 30), Color = cs(CORE_HOT, MAGMA), Size = ns(size * 1.1, size * 1.6, 0), Transparency = ns(0.1, 0.4, 1),
+			Lifetime = NumberRange.new(0.2, 0.3), Rate = if low then 20 else 40, Speed = NumberRange.new(0, 2), Brightness = 3,
+		})
+		local smoke = emitter(core, {
+			Texture = TEX.Smoke, Color = ColorSequence.new(Color3.fromRGB(60, 44, 38)), Size = ns(size, size * 2.5), Transparency = ns(0.45, 1),
+			Lifetime = NumberRange.new(0.5, 0.8), Rate = if low then 10 else 22, Speed = NumberRange.new(0, 1), LightEmission = 0, Rotation = NumberRange.new(0, 360),
+		})
+		local a0 = Instance.new("Attachment")
+		a0.Position = V3(size * 0.5, 0, 0)
+		a0.Parent = core
+		local a1 = Instance.new("Attachment")
+		a1.Position = V3(-size * 0.5, 0, 0)
+		a1.Parent = core
+		local tr = Instance.new("Trail")
+		tr.Attachment0, tr.Attachment1 = a0, a1
+		tr.Texture = TEX.Trail
+		tr.LightEmission = 1
+		tr.Brightness = 2
+		tr.Lifetime = 0.25
+		tr.FaceCamera = true
+		tr.Color = ColorSequence.new(CORE_HOT, MAGMA_D)
+		tr.Parent = core
+		local spin = V3(rand() * 8 - 4, rand() * 8 - 4, rand() * 8 - 4)
+		local side = V3(rand() * 2 - 1, 0, rand() * 2 - 1) * 8
+		local hitP = p + V3(0, size * 0.3, 0)
+		every(token, dur, function(a, _, t)
+			local e = a * a
+			local ctrl = from:Lerp(hitP, 0.4) + side + V3(0, 6, 0)
+			local pos = from:Lerp(ctrl, e):Lerp(ctrl:Lerp(hitP, e), e)
+			core.CFrame = CF(pos)
+			rock.CFrame = CF(pos) * CFrame.Angles(spin.X * t, spin.Y * t, spin.Z * t)
+		end, function()
+			fire.Enabled = false
+			smoke.Enabled = false
+			rock:Destroy()
+			kill(core, 0.3)
+			core.Transparency = 1
+			local mk = c.data.marks and c.data.marks[i]
+			if mk and mk.p.Parent then
+				mk.p:Destroy()
+			end
+			-- impacto proprio deste pedaco: cratera do chao, bola de fogo, onda de calor, luz e som com variacao
+			local gy0 = groundInfo(p, d.char)
+			local g = V3(p.X, gy0, p.Z)
+			crater(token, g, R * 0.42, { low = low, life = 2.2, debris = if low then 2 else 4, ignore = d.char,
+				rings = { { r = R * 0.42, n = if low then 4 else 6, s = 1 } } })
+			local fb = own(token, part({ Transparency = 1, Size = V3(2, 1, 2), CFrame = CF(g + V3(0, 1, 0)) }))
+			local burst = emitter(fb, {
+				Texture = TEX.AuraFlame, FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4, FlipbookMode = Enum.ParticleFlipbookMode.OneShot,
+				Color = cs(CORE_HOT, MAGMA), Size = ns(4, 7, 2), Transparency = ns(0, 0.35, 1), Lifetime = NumberRange.new(0.4, 0.6),
+				Speed = NumberRange.new(8, 16), SpreadAngle = Vector2.new(60, 60), Acceleration = V3(0, 8, 0), Brightness = 4,
+				Shape = Enum.ParticleEmitterShape.Disc, EmissionDirection = Enum.NormalId.Top,
+			})
+			burst:Emit(if low then 5 else 10)
+			local L = light(fb, MAGMA, R * 1.4, 3)
+			tw(L, 0.6, { Brightness = 0 })
+			kill(fb, 1)
+			VFXKit.shockRing(g + V3(0, 0.4, 0), R, MAGMA, 0.45)
+			VFXKit.emit("Smoke", g + V3(0, 1, 0), if low then 3 else 6, Color3.fromRGB(80, 60, 50))
+			VFXKit.emit("Embers", g + V3(0, 1, 0), if low then 8 else 16, MAGMA)
+			shake(g, 0.6)
+			if isMe(d) and i % 3 == 1 then
+				VFXKit.hitStop(0.03)
+			end
+			sfx(BOOM, g, 0.7, 0.75 + (i % 4) * 0.08)
+		end)
+		sfx(WHOOSH, from, 0.35, 0.8 + (i % 3) * 0.1)
 	end
-	addTrail(token, rk, MAGMA_Y, MAGMA_D, 0.3, 1.2)
-	every(token, dur, function(a, _, t)
-		local p = from:Lerp(pos, a * a)
-		rk.CFrame = CF(p) * CFrame.Angles(t * 9, t * 6, 0)
-		glow.CFrame = rk.CFrame
-	end, function()
-		rk:Destroy()
-		glow:Destroy()
-		blast(token, pos + V3(0, 0.6, 0), 17.8 * 0.55, MAGMA, MAGMA_Y, { crackDur = 1.8 })
-		debris(token, pos, 4, 34, 1, true)
-		VFXKit.emit("Embers", pos, 14, MAGMA)
-		shake(pos, 0.55)
-		sfx(BOOM, pos, 0.55, 0.8 + rand() * 0.3)
-	end)
 end
 
 -- ========== 6) VULCAO — Espada Colossal de Magma ==========

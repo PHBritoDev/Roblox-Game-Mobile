@@ -73,10 +73,12 @@ A.LIST = {
 	},
 	-- ===================== VULCAO (Evo4: Garra de Ignivar) =====================
 	{
-		id = "MeteorShower", name = "Chuva de Meteoros Vulcanicos", short = "CHUVA DE\nMETEOROS", evo = 4, slot = 1,
-		cd = 15, energy = 45, range = 70, lock = 2.1,
-		oneHandT = 0.0, twoHandT = 0.75, throwT = 1.55, burstT = 2.2, burstH = 46, fallStart = 2.55, fallGap = 0.16,
-		chunks = 9, chunkR = 5 * M, spread = 22, dmgChunk = 0.85, maxChunkHits = 3,
+		-- 10/12: Chuva de Magma — esfera entre as garras, alimentada em pulsos pela outra mao, lancada ao alto; fragmenta
+		-- em pedacos que caem em espiral do alvo para fora, cada um com area marcada no chao e impacto proprio (5 m)
+		id = "MeteorShower", name = "Chuva de Magma", short = "CHUVA DE\nMAGMA", evo = 4, slot = 1,
+		cd = 15, energy = 45, range = 70, lock = 2.75,
+		feedT = 1.0, throwT = 2.1, burstT = 2.75, burstH = 46, fallStart = 3.05, fallGap = 0.18, fallDur = 0.45,
+		chunks = 8, chunkR = 5 * M, spread = 24, dmgChunk = 0.85, maxChunkHits = 3,
 		color = Color3.fromRGB(255, 96, 24), color2 = Color3.fromRGB(255, 220, 140),
 	},
 	{
