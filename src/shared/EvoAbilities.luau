@@ -25,10 +25,12 @@ A.M = M
 A.LIST = {
 	-- ===================== SAKURA (Evo1: Tung Tung Florescer) =====================
 	{
-		id = "SakuraBladeCharge", name = "Investida da Lamina Sakura", short = "LAMINA\nSAKURA", evo = 1, slot = 1,
-		cd = 10, energy = 30, range = 46, lock = 3.75,
-		charge = 3.0, dashT = 3.0, impactT = 3.22, dashMax = 30,
-		dmgStrike = 3.0, dmgBurst = 1.3, burstR = 11,
+		-- 10/12: Energia das Petalas — espada erguida, uma flor de energia desabrocha acima da lamina por 3 s com petalas
+		-- orbitando; no golpe descendente a flor e lancada como cometa ate o alvo (acerto direto + explosao de petalas)
+		id = "SakuraBladeCharge", name = "Energia das Petalas", short = "ENERGIA DAS\nPETALAS", evo = 1, slot = 1,
+		cd = 10, energy = 30, range = 60, lock = 4.3,
+		charge = 3.0, releaseT = 3.0, launchT = 3.24, orbSpeed = 92, flightMin = 0.28, flightMax = 0.6,
+		dmgStrike = 3.2, dmgBurst = 1.4, burstR = 12,
 		color = Color3.fromRGB(255, 150, 205), color2 = Color3.fromRGB(255, 240, 248),
 	},
 	{

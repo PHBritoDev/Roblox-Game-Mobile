@@ -328,27 +328,28 @@ end
 ---------------------------------------------------------------------------
 local RUN = {}
 
--- 1) SAKURA — Investida da Lamina Sakura: carga de 3 s com petalas orbitando a lamina, depois golpe e explosao
+-- 1) SAKURA — Energia das Petalas: 3 s de carga com a espada erguida; no golpe descendente a flor de energia e
+-- lancada ate o alvo. Voo deterministico (o cliente recebe o mesmo tempo): acerto direto + explosao separados.
 RUN.SakuraBladeCharge = function(ctx)
 	local ab = ctx.ab
-	ctx:act("AB_ChargeHold", 1)
+	ctx:act("AB_PetalCharge", 1)
 	ctx:fx("charge", { dur = ab.charge })
-	if not ctx:at(ab.dashT) then
+	if not ctx:at(ab.releaseT) then
 		return
 	end
 	local from = ctx.root.Position
 	local goal = ctx:targetPos()
 	local dir = unitFlat(goal - from, ctx.aim)
-	local dist = math.clamp(flat(goal - from).Magnitude - 6, 0, ab.dashMax)
-	local to = from + dir * dist
-	ctx:move({ kind = "path", from = from, to = to, dur = 0.2, face = dir })
-	ctx:act("AB_LungeStrike", 1)
-	ctx:fx("strike", { from = from, to = to, dir = dir, goal = goal })
-	if not ctx:at(ab.impactT) then
+	ctx:move({ kind = "face", dir = dir })
+	ctx:act("AB_PetalRelease", 1)
+	local orb0 = from + Vector3.new(0, 7.5, 0)
+	local flight = math.clamp((goal - orb0).Magnitude / ab.orbSpeed, ab.flightMin, ab.flightMax)
+	ctx:fx("release", { from = from, dir = dir, goal = goal, launch = ab.launchT - ab.releaseT, flight = flight })
+	if not ctx:at(ab.launchT + flight) then
 		return
 	end
-	local hitPos = if ctx:targetAlive() and (ctx:targetPos() - to).Magnitude < 18 then ctx:targetPos() else to + dir * 8
-	if ctx:targetAlive() and (ctx:targetPos() - to).Magnitude < 18 then
+	local hitPos = if ctx:targetAlive() then ctx:targetPos() else goal
+	if ctx:targetAlive() and (ctx:targetPos() - from).Magnitude <= ab.range + 12 then
 		ctx:hit(ctx.target, ab.dmgStrike, "strike", true, dir)
 	end
 	ctx:hitRadius(hitPos, ab.burstR, ab.dmgBurst, "burst", { heavy = true })

@@ -1531,6 +1531,34 @@ do
 			K(0.75, {}, nil, "io"),
 		},
 	}
+	-- 10/12: Energia das Petalas (TT1) — espada erguida ao ceu com o braco livre aberto em equilibrio; o corpo se arqueia
+	-- e treme levemente conforme a energia cresce; a liberacao desce a espada num corte vertical apontando o alvo
+	local PETAL_UP = { S = { 8, 0, 0 }, C = { 10, -6, 0 }, N = { -8, 0, 0 }, Hd = { -16, 0, 0 }, rUA = { 172, -8, 10 }, rLA = { 8, 0, 0 }, rH = { -82, 0, 0 },
+		lUA = { 36, 24, -42 }, lLA = { 34, 0, 0 }, lH = { 0, 0, -10 }, rUL = { 12, 0, 10 }, rLL = { -14, 0, 0 }, rF = { 4, 0, 0 }, lUL = { -8, 0, -10 }, lLL = { -10, 0, 0 } }
+	Mv.AB_PetalCharge = {
+		dur = 3.1, weapon = "R",
+		keys = {
+			K(0, {}),
+			K(0.5, PETAL_UP, { 0, -0.03, 0, -8 }, "out"),
+			K(1.6, mix(PETAL_UP, { C = { 13, -6, 0 }, Hd = { -20, 0, 0 }, lUA = { 44, 26, -48 } }), { 0, -0.04, 0, -8 }),
+			K(2.6, mix(PETAL_UP, { S = { 11, 0, 0 }, C = { 16, -6, 0 }, Hd = { -24, 0, 0 }, rUA = { 176, -6, 8 }, rH = { -86, 0, 0 }, lUA = { 52, 28, -54 }, rUL = { 16, 0, 12 }, rLL = { -20, 0, 0 } }),
+				{ 0, -0.06, 0.01, -8 }),
+			K(3.1, mix(PETAL_UP, { S = { 14, 0, 0 }, C = { 20, -4, 0 }, Hd = { -26, 0, 0 }, rUA = { 182, -4, 6 }, rH = { -92, 0, 0 }, lUA = { 58, 30, -58 }, rUL = { 18, 0, 12 }, rLL = { -24, 0, 0 } }),
+				{ 0, -0.07, 0.02, -6 }),
+		},
+	}
+	Mv.AB_PetalRelease = {
+		dur = 0.95, weapon = "R", trail = { 0.06, 0.42 },
+		keys = {
+			K(0, mix(PETAL_UP, { S = { 14, 0, 0 }, C = { 20, -4, 0 }, rUA = { 182, -4, 6 }, rH = { -92, 0, 0 } }), { 0, -0.07, 0.02, -6 }),
+			K(0.1, mix(PETAL_UP, { S = { 20, 0, 0 }, C = { 26, -2, 0 }, rUA = { 192, -2, 6 }, rLA = { 4, 0, 0 }, rH = { -98, 0, 0 }, Hd = { -20, 0, 0 } }), { 0, -0.02, 0.04, -4 }, "out"),
+			K(0.24, { S = { -22, 0, 0 }, C = { -24, 4, 0 }, N = { 12, 0, 0 }, rUA = { 74, -4, 12 }, rLA = { 6, 0, 0 }, rH = { -22, 0, 0 }, lUA = { -14, 0, -46 }, lLA = { 22, 0, 0 },
+				rUL = { 52, 0, 8 }, rLL = { -60, 0, 0 }, rF = { 8, 0, 0 }, lUL = { -32, 0, -8 }, lLL = { -16, 0, 0 } }, { 0, -0.14, -0.07, 4 }, "out"),
+			K(0.55, { S = { -18, 0, 0 }, C = { -18, 4, 0 }, rUA = { 62, -4, 14 }, rH = { -16, 0, 0 }, lUA = { -10, 0, -42 }, rUL = { 44, 0, 8 }, rLL = { -52, 0, 0 },
+				lUL = { -26, 0, -8 } }, { 0, -0.12, -0.06, 4 }),
+			K(0.95, {}, nil, "io"),
+		},
+	}
 	local RAISED = { S = { 10, 0, 0 }, C = { 12, 0, 0 }, N = { -10, 0, 0 }, Hd = { -12, 0, 0 }, rUA = { 168, -10, 8 }, rLA = { 12, 0, 0 }, rH = { 10, 0, 0 },
 		lUA = { 160, 14, -14 }, lLA = { 24, 0, 0 }, rUL = { 6, 0, 8 }, lUL = { -4, 0, -8 }, rLL = { -6, 0, 0 }, lLL = { -6, 0, 0 } }
 	Mv.AB_RaiseBoth = {
