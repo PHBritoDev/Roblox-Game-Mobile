@@ -1161,7 +1161,7 @@ local function updatePlayerValues(st)
 	local sp = flat.Magnitude
 	pv.MoveSpeedNorm = clamp(sp / 26, 0, 1)
 	pv.Strafe = if sp > 1 then clamp(flat:Dot(root.CFrame.RightVector) / math.max(10, sp), -1, 1) else 0
-	pv.FlyH = if m:GetAttribute("Flying") == true then 1 else 0
+	pv.FlyH = if m:GetAttribute("Flying") == true or m:GetAttribute("AbilityFlying") == true then 1 else 0
 	pv.ActionState = if hum.Health <= 0 then "Defeated" else nil
 	-- o proprio jogador usa a copia local do golpe (sem atraso de rede); os outros usam a replicada pelo servidor
 	local pre = if st.isLocal then "L" else ""

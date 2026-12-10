@@ -260,6 +260,7 @@ function Ctx:finish(reason: string?)
 	table.clear(self.controlled)
 	if self.char.Parent then
 		self.char:SetAttribute("AbilityLock", nil)
+		self.char:SetAttribute("AbilityFlying", nil)
 		self.char:SetAttribute("AbHidden", nil)
 		if self.char:GetAttribute("Act") and tostring(self.char:GetAttribute("Act")):sub(1, 3) == "AB_" then
 			self.char:SetAttribute("Act", "")
@@ -596,6 +597,7 @@ RUN.MagmaColossalSword = function(ctx)
 	local top = from + Vector3.new(0, ab.height, 0)
 	ctx.restoreCF = nil
 	ctx:iframes(ab.lock)
+	ctx.char:SetAttribute("AbilityFlying", true) -- as asas batem (pose de voo) enquanto estiver no ar
 	ctx:act("AB_FlyRise", 1)
 	ctx:move({ kind = "path", from = from, to = top, dur = ab.riseDur, ease = "out", face = ctx.aim, hold = true })
 	ctx:fx("rise", { from = from, to = top, dur = ab.riseDur })
@@ -603,23 +605,31 @@ RUN.MagmaColossalSword = function(ctx)
 		return
 	end
 	ctx:act("AB_SummonPoint", 1)
-	local swordPos = top + Vector3.new(0, 14, 0)
-	ctx:fx("summon", { pos = swordPos, goal = ctx:targetPos() })
+	local tp0 = ctx:targetPos()
+	local hover = Vector3.new(tp0.X, math.max(groundAt(tp0).Y + ab.swordH, top.Y + 10), tp0.Z)
+	local sources = {}
+	for i = 1, ab.sources do
+		local a = (i / ab.sources) * math.pi * 2 + math.random() * 0.5
+		table.insert(sources, groundAt(tp0 + Vector3.new(math.cos(a), 0, math.sin(a)) * (16 + math.random() * 12)))
+	end
+	ctx:fx("summon", { pos = hover, goal = tp0, target = if ctx.target then ctx.target.model else nil, formDur = ab.formDur, sources = sources })
 	if not ctx:at(ab.launchT) then
 		return
 	end
 	local tgt = ctx.target
 	local airborne = isAirborne(tgt)
 	local goal = ctx:targetPos()
-	ctx:fx("launch", { from = swordPos, goal = goal, travel = ab.travel, airborne = airborne })
+	ctx:fx("launch", { goal = goal, travel = ab.travel, airborne = airborne })
 	if not ctx:at(ab.launchT + ab.travel) then
 		return
 	end
 	local ground = groundAt(goal)
+	local blastR = ab.blastR
 	if airborne and ctx:targetAlive() then
-		-- o alvo aereo e cravado pela espada e levado ao chao
+		-- o alvo aereo e cravado pela espada e levado ao chao; no solo, explosao de ~20 m
 		local start = tgt.root.Position
 		local endCF = ground + Vector3.new(0, tgt.hipOffset or 3, 0)
+		ctx:hit(tgt, ab.dmgDirect, "direct", true, nil)
 		ctx:control(tgt, function(t)
 			local a = math.clamp(t / ab.carryDur, 0, 1)
 			a = a * a
@@ -630,19 +640,23 @@ RUN.MagmaColossalSword = function(ctx)
 			return
 		end
 		ctx:release(tgt, ground)
-	end
-	-- dano direto (uma vez) + explosao (uma vez por inimigo, inclusive o alvo, em chaves separadas)
-	if ctx:targetAlive() then
+		blastR = ab.blastRAir
+	elseif ctx:targetAlive() and (ctx:targetPos() - goal).Magnitude < 14 then
 		ctx:hit(tgt, ab.dmgDirect, "direct", true, nil)
 	end
-	ctx:hitRadius(ground, ab.blastR, ab.dmgBlast, "blast", { heavy = true, push = true })
-	ctx:fx("impact", { pos = ground })
+	-- explosao (uma vez por inimigo, chave separada do acerto direto)
+	ctx:hitRadius(ground, blastR, ab.dmgBlast, "blast", { heavy = true, push = true })
+	ctx:fx("impact", { pos = ground, r = blastR })
 	if not ctx:at(ab.descendT) then
 		return
 	end
 	local down = groundAt(top) + Vector3.new(0, rootLift(ctx), 0)
 	ctx:act("AB_Land", 0.8)
 	ctx:move({ kind = "path", from = top, to = down, dur = 0.75, ease = "in", face = ctx.aim })
+	if not ctx:at(ab.descendT + 0.75) then
+		return
+	end
+	ctx.char:SetAttribute("AbilityFlying", nil)
 	ctx:at(ab.lock)
 end
 

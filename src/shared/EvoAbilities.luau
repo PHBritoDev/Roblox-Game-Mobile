@@ -78,14 +78,17 @@ A.LIST = {
 		id = "MeteorShower", name = "Chuva de Magma", short = "CHUVA DE\nMAGMA", evo = 4, slot = 1,
 		cd = 15, energy = 45, range = 70, lock = 2.75,
 		feedT = 1.0, throwT = 2.1, burstT = 2.75, burstH = 46, fallStart = 3.05, fallGap = 0.18, fallDur = 0.45,
-		chunks = 8, chunkR = 5 * M, spread = 24, dmgChunk = 0.85, maxChunkHits = 3,
+		chunks = 10, chunkR = 5 * M, spread = 26, dmgChunk = 0.85, maxChunkHits = 3,
 		color = Color3.fromRGB(255, 96, 24), color2 = Color3.fromRGB(255, 220, 140),
 	},
 	{
 		id = "MagmaColossalSword", name = "Espada Colossal de Magma", short = "ESPADA\nDE MAGMA", evo = 4, slot = 2,
-		cd = 22, energy = 65, range = 80, lock = 5.0,
-		riseT = 0.0, riseDur = 1.15, height = 20 * M, summonT = 1.25, launchT = 2.55, travel = 0.42, carryDur = 0.55,
-		descendT = 3.7, dmgDirect = 3.2, dmgBlast = 1.8, blastR = 22,
+		-- 10/12: voa 20 m batendo as asas; a espada e construida SOBRE o oponente por fluxos de magma que irrompem do chao
+		-- em volta dele, centralizada e com a ponta apontada; recua e desce. Alvo no ar: cravado e levado ao chao, explosao
+		-- de ~20 m. Alvo no chao: acerto direto + explosao (dois danos separados).
+		cd = 22, energy = 65, range = 80, lock = 6.0,
+		riseT = 0.0, riseDur = 1.3, height = 20 * M, summonT = 1.35, formDur = 1.5, swordH = 50, launchT = 3.2, travel = 0.34, carryDur = 0.55,
+		descendT = 4.6, dmgDirect = 3.2, dmgBlast = 1.8, blastR = 8 * M, blastRAir = 20 * M, sources = 6,
 		color = Color3.fromRGB(255, 80, 10), color2 = Color3.fromRGB(255, 226, 150),
 	},
 	-- ===================== INFERNO (Evo5: Lenho Profano) =====================
