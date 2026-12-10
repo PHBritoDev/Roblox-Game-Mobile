@@ -1443,10 +1443,10 @@ local tmpPose = {}
 local PERSONA = {
 	-- lean (graus p/ frente), chest (peito aberto), arm (balanco), elbow, out (bracos abertos), stride, cadence,
 	-- bob (sobe-desce), head (cabeca), sway (quadril), land (amortecimento), width (afastamento dos pes, graus)
-	sakura = { lean = 2, chest = 2, arm = 0.85, elbow = 0.9, out = 3, stride = 1.0, cadence = 1.0, bob = 0.85, head = 0, sway = 1.0, land = 0.9, width = 1.2 },
-	volcano = { lean = 6, chest = -1, arm = 1.05, elbow = 1.1, out = 9, stride = 0.92, cadence = 0.92, bob = 1.35, head = 3, sway = 1.4, land = 1.35, width = 2.4 },
-	inferno = { lean = 9, chest = -3, arm = 0.75, elbow = 1.25, out = 7, stride = 1.0, cadence = 0.96, bob = 0.9, head = 7, sway = 0.8, land = 1.1, width = 1.8 },
-	sky = { lean = 1, chest = 4, arm = 0.7, elbow = 0.8, out = 4, stride = 1.08, cadence = 0.95, bob = 0.75, head = -2, sway = 0.7, land = 0.85, width = 1.5 },
+	sakura = { lean = 2, chest = 2, arm = 0.85, elbow = 0.9, out = 3, stride = 1.0, cadence = 1.0, bob = 0.85, head = 0, sway = 1.0, land = 0.9, width = 0 },
+	volcano = { lean = 6, chest = -1, arm = 1.05, elbow = 1.1, out = 9, stride = 0.92, cadence = 0.92, bob = 1.35, head = 3, sway = 1.4, land = 1.35, width = 0.8 },
+	inferno = { lean = 9, chest = -3, arm = 0.75, elbow = 1.25, out = 7, stride = 1.0, cadence = 0.96, bob = 0.9, head = 7, sway = 0.8, land = 1.1, width = 0.4 },
+	sky = { lean = 1, chest = 4, arm = 0.7, elbow = 0.8, out = 4, stride = 1.08, cadence = 0.95, bob = 0.75, head = -2, sway = 0.7, land = 0.85, width = 0.3 },
 }
 local function personaOf(st)
 	if st.persona then
@@ -1476,6 +1476,45 @@ end
 
 local WALK_REF = 23 -- velocidade de caminhada do jogador (CombatConfig.PLAYER.WalkSpeed)
 local RUN_REF = 36
+
+-- quadros-chave do ciclo (u, graus). Referencia: fases classicas de marcha/corrida (contato, apoio, impulso, passagem)
+local WALK_THIGH = { { 0, 22 }, { 0.15, 16 }, { 0.32, 2 }, { 0.6, -17 }, { 0.72, -8 }, { 0.86, 14 }, { 1, 22 } }
+local WALK_KNEE = { { 0, 4 }, { 0.12, 16 }, { 0.3, 8 }, { 0.5, 6 }, { 0.62, 30 }, { 0.74, 58 }, { 0.88, 22 }, { 1, 4 } }
+local RUN_THIGH = { { 0, 24 }, { 0.12, 12 }, { 0.35, -22 }, { 0.5, -10 }, { 0.68, 20 }, { 0.84, 32 }, { 1, 24 } }
+local RUN_KNEE = { { 0, 16 }, { 0.12, 34 }, { 0.35, 16 }, { 0.52, 66 }, { 0.66, 84 }, { 0.84, 48 }, { 1, 16 } }
+-- spline ciclica (Hermite/Catmull-Rom nao uniforme): velocidade continua entre os quadros, sem trancos
+local function keyInterp(k, u)
+	local n = #k - 1 -- o ultimo quadro (u = 1) repete o primeiro
+	local i = 1
+	while i < n and u > k[i + 1][1] do
+		i += 1
+	end
+	local function P(j)
+		local w = 0
+		while j < 1 do
+			j += n
+			w -= 1
+		end
+		while j > n do
+			j -= n
+			w += 1
+		end
+		return k[j][1] + w, k[j][2]
+	end
+	local u0, v0 = P(i - 1)
+	local u1, v1 = P(i)
+	local u2, v2 = k[i + 1][1], k[i + 1][2]
+	local u3, v3 = P(i + 2)
+	if i + 1 == n + 1 then
+		u3, v3 = k[2][1] + 1, k[2][2]
+	end
+	local h = math.max(1e-4, u2 - u1)
+	local t = clamp((u - u1) / h, 0, 1)
+	local m1 = (v2 - v0) / math.max(1e-4, u2 - u0) * h
+	local m2 = (v3 - v1) / math.max(1e-4, u3 - u1) * h
+	local t2, t3 = t * t, t * t * t
+	return (2 * t3 - 3 * t2 + 1) * v1 + (t3 - 2 * t2 + t) * m1 + (-2 * t3 + 3 * t2) * v2 + (t3 - t2) * m2
+end
 
 local function playerLoco(st, dt, pose, spd, vy)
 	local P = personaOf(st)
@@ -1507,63 +1546,82 @@ local function playerLoco(st, dt, pose, spd, vy)
 	-- estados de passo (suavizados): parado -> andar -> correr
 	local moveT = clamp((spd - 1.2) / 4, 0, 1)
 	st.moveK = (st.moveK or 0) + (moveT - (st.moveK or 0)) * clamp(dt * 10, 0, 1)
-	local runT = clamp((spd - (WALK_REF + 3)) / (RUN_REF - WALK_REF - 4), 0, 1)
+	-- velocidade em "pernas por segundo": decide andar x trote x corrida de forma proporcional ao tamanho do rig
+	local vn = spd / math.max(0.5, Lc)
+	local runT = clamp((vn - 1.6) / 1.8, 0, 1)
 	st.runK = (st.runK or 0) + (runT - (st.runK or 0)) * clamp(dt * 6, 0, 1)
 	local mv, run = st.moveK, st.runK
-	-- passada e cadencia: andar = passada de 2.15 pernas com apoio duplo; correr = 3.3 pernas com fase de voo
-	local duty = 0.58 - 0.24 * run
-	local strideL = Lc * (2.15 + 1.15 * run) * P.stride * clamp(0.55 + 0.45 * spd / WALK_REF, 0.55, 1.15)
-	local f = clamp(spd / math.max(0.5, strideL), 0.55, 2.9) * P.cadence
+	-- CICLO POR QUADROS-CHAVE BIOMECANICOS (u = 0 no contato do calcanhar de cada perna).
+	-- coxa: + = para frente; joelho: + = dobrado. Andar: apoio longo, joelho quase reto. Correr: amortece no apoio,
+	-- impulsiona, calcanhar sobe atras e o joelho passa a frente (sem "marcha" de joelho alto).
+	local duty = 0.6 - 0.25 * run
+	local A = clamp(0.55 + 0.13 * vn, 0.55, 1.3) * P.stride -- amplitude cresce com a velocidade
+	local function angles(u)
+		local tw, kw, tr, kr
+		tw = keyInterp(WALK_THIGH, u)
+		kw = keyInterp(WALK_KNEE, u)
+		tr = keyInterp(RUN_THIGH, u)
+		kr = keyInterp(RUN_KNEE, u)
+		local th = (tw + (tr - tw) * run) * A
+		local kn = (kw + (kr - kw) * run) * (0.75 + 0.25 * A)
+		return th, kn
+	end
+	local function fk(th, kn)
+		local a1, a2 = math.rad(th), math.rad(th - kn)
+		return l1 * math.sin(a1) + l2 * math.sin(a2), l1 * math.cos(a1) + l2 * math.cos(a2)
+	end
+	-- SINCRONIA: o pe de apoio percorre D no chao durante o apoio; o corpo tem de andar o mesmo D nesse tempo.
+	local xc = fk(angles(0))
+	local xo = fk(angles(duty))
+	local D = math.max(0.2, xc - xo)
+	local f = clamp(spd * duty / D, 0.6, 3.2)
 	if mv > 0.01 then
 		st.phase01 = ((st.phase01 or 0) + dt * f) % 1
 	end
-	local S = spd / math.max(0.4, f) -- passada efetiva (garante pe parado no chao)
-	local half = S * duty * 0.5
-	local lift = Lc * (0.1 + 0.2 * run)
+	st.gaitF = f
 	local p0 = st.phase01 or 0
-	-- quadril: no andar sobe no meio do apoio; na corrida comprime no apoio e sobe no voo
-	local bobPh = math.cos(4 * math.pi * (p0 - duty * 0.5))
+	st.hipYawNow = (5 + 3 * run) * P.sway * math.cos(2 * math.pi * (st.phase01 or 0)) * mv
+	st.hipRollNow = -2.5 * P.sway * math.sin(2 * math.pi * (st.phase01 or 0)) * mv
 	local restV = if st.legLen then st.legLen / 1.08 else Lc * 0.985
-	local baseH = math.min(Lc * 0.985, restV)
-	local hipH = baseH - Lc * (0.035 * run + (0.012 * (1 - run) * -bobPh + 0.022 * run * bobPh) * P.bob * mv)
-	local function legPose(side, ph)
-		local x, h, extraKnee = 0, 0, 0
-		if ph < duty then
-			local u = ph / duty
-			x = half * (1 - 2 * u) -- recua com o chao
-		else
-			local u = (ph - duty) / (1 - duty)
-			local e = smooth01(u)
-			x = -half + 2 * half * e + half * 0.12 * math.sin(math.pi * e) -- volta com leve sobrepasso
-			h = lift * math.sin(math.pi * u) ^ 0.85
-			extraKnee = run * 38 * math.sin(math.pi * math.min(1, u * 1.25)) -- calcanhar sobe na corrida
+	local hy = 0
+	local legs = {}
+	for i, side in ipairs({ "Right", "Left" }) do
+		local u = if i == 1 then p0 else (p0 + 0.5) % 1
+		local th, kn = angles(u)
+		if u < duty then
+			-- APOIO: o pe recua em linha reta exatamente na velocidade do chao (IK); a altura vem do quadro-chave
+			local s = u / duty
+			local _, ys = fk(th, kn)
+			local xl = xc + (xo - xc) * s
+			th, kn = legIK(xl, ys, l1, l2)
 		end
-		x *= mv
-		h *= mv
-		local thigh, knee = legIK(x, hipH - h, l1, l2)
-		knee += extraKnee * mv
-		thigh += extraKnee * mv * 0.35
-		-- pe: plano no apoio; empurra com a ponta no fim do apoio e aponta na recepcao
-		local toe = 0
-		if ph < duty then
-			local u = ph / duty
-			toe = -(16 + 14 * run) * smooth01((u - 0.72) / 0.28) * mv
+		-- parado: pernas voltam ao repouso com joelho levemente solto
+		th *= mv
+		kn = kn * mv + 4 * (1 - mv)
+		local _, y = fk(th, kn)
+		hy = math.max(hy, y)
+		legs[i] = { side = side, u = u, th = th, kn = kn }
+	end
+	local hipH = hy
+	for _, L in ipairs(legs) do
+		local u, thigh, knee = L.u, L.th, L.kn
+		-- pe: plano no apoio (cancela coxa+joelho), empurra com a ponta no fim do apoio, ponta sobe no balanco
+		local toe
+		if u < duty then
+			local s = u / duty
+			toe = (6 * (1 - smooth01(s / 0.2)) - (14 + 16 * run) * smooth01((s - 0.65) / 0.35)) * mv
 		else
-			local u = (ph - duty) / (1 - duty)
-			toe = (10 * math.sin(math.pi * u) - 6 * smooth01((u - 0.75) / 0.25)) * mv
+			local s = (u - duty) / (1 - duty)
+			toe = (-(14 + 16 * run) * (1 - smooth01(s / 0.35)) + 12 * math.sin(math.pi * s)) * mv
 		end
 		local foot = knee - thigh + toe
-		local sgn = if side == "Right" then 1 else -1
-		-- compensa o giro do quadril na coxa: o balanco do quadril nao arrasta o pe de apoio
-		local cw = if ph < duty then 1 else 0.4
-		pose[side .. "UpperLeg"] = { thigh, -st.hipYawNow * cw, sgn * P.width - st.hipRollNow * cw }
-		pose[side .. "LowerLeg"] = { -knee, 0, 0 }
-		pose[side .. "Foot"] = { foot, 0, -sgn * P.width }
+		local sgn = if L.side == "Right" then 1 else -1
+		local cw = if u < duty then 1 else 0.4
+		local wd = P.width * (1 - 0.6 * run) - 1.2 * run * mv
+		pose[L.side .. "UpperLeg"] = { thigh, -st.hipYawNow * cw, sgn * wd - st.hipRollNow * cw }
+		pose[L.side .. "LowerLeg"] = { -knee, 0, 0 }
+		pose[L.side .. "Foot"] = { foot, 0, -sgn * wd }
 	end
-	st.hipYawNow = (5 + 3 * run) * P.sway * math.cos(2 * math.pi * p0) * mv
-	st.hipRollNow = -2.5 * P.sway * math.sin(2 * math.pi * p0) * mv
-	legPose("Right", p0)
-	legPose("Left", (p0 + 0.5) % 1)
 	-- tronco: contra-rotacao do quadril, inclinacao cresce com a corrida, cabeca estavel
 	local c2 = math.cos(2 * math.pi * p0)
 	local s2 = math.sin(2 * math.pi * p0)
