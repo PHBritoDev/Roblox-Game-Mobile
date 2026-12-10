@@ -1120,6 +1120,8 @@ function S.request(player: Player, slot: number, hint)
 	ctx.aimPoint = groundAt(root.Position + ctx.aim * math.min(ab.range, 30)) + Vector3.new(0, 3, 0)
 	busy[player] = ctx
 	char:SetAttribute("AbilityLock", Workspace:GetServerTimeNow() + ab.lock)
+	-- 10/12: cargas longas deixam andar (as pernas seguem a locomocao; golpes/dash continuam travados)
+	char:SetAttribute("AbilityMove", if ab.moveT then Workspace:GetServerTimeNow() + ab.moveT else nil)
 	-- vira para o alvo no inicio (o cliente tambem gira; o servidor usa ctx.aim)
 	api.vfx:FireClient(player, "EvoAbMove", root.Position, ab.color, ab.id,
 		{ kind = "face", dir = ctx.aim, token = ctx.token, t = Workspace:GetServerTimeNow() })

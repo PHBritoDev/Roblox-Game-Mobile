@@ -1297,6 +1297,209 @@ do
 		end)
 	end
 
+	-- KATANA DE SAKURA (10/12, referencia: lamina que se desfaz em "mil petalas-lamina" que pegam a luz; faixa de luz que
+	-- percorre a arma; brilho em camadas): lamina CURVA (sori) feita de Beams com Bezier — halo, corpo afinando ate a
+	-- ponta, corrente de petalas fluindo por DENTRO da lamina, fio branco no gume e faixa de luz varrendo do cabo a
+	-- ponta; escamas de petala nos dois fios piscando como laminas que refletem; guarda em flor de 5 petalas; fita
+	-- (sageo) que balanca atras do cabo; motes e petalas se desprendendo.
+	local function katana(token, L, W, opts)
+		opts = opts or {}
+		local low = opts.low
+		local K = { L = L, W = W, k = 0, a = 0 }
+		local host = own(token, part({ Size = V3(W, 0.2, L), Transparency = 1 }))
+		K.host = host
+		local function att()
+			local a = Instance.new("Attachment")
+			a.Parent = host
+			return a
+		end
+		local function beam(a0, a1, props)
+			local b = Instance.new("Beam")
+			b.Attachment0, b.Attachment1 = a0, a1
+			b.FaceCamera = true
+			b.LightInfluence = 0
+			b.Segments = 14
+			for k2, v in pairs(props) do
+				b[k2] = v
+			end
+			b.Parent = host
+			return b
+		end
+		local A0, A1 = att(), att()
+		local E0, E1 = att(), att()
+		local B0, B1 = att(), att()
+		local T0, T1 = att(), att()
+		K.glow = beam(A0, A1, { Texture = TEX.Glow, TextureMode = Enum.TextureMode.Stretch, Color = ColorSequence.new(SAKURA, SAKURA_W), LightEmission = 1, Brightness = 1.6 })
+		K.body = beam(A0, A1, { Color = ColorSequence.new(SAKURA_DEEP, SAKURA), LightEmission = 0.7, Brightness = 2 })
+		K.flow = beam(A0, A1, {
+			Texture = TEX.Petal, TextureMode = Enum.TextureMode.Static, TextureLength = W * 1.1, TextureSpeed = 1.3,
+			Color = ColorSequence.new(SAKURA_W, PETAL_TONES[1]), LightEmission = 1, Brightness = 2.2,
+		})
+		K.edge = beam(E0, E1, { Color = ColorSequence.new(SAKURA_CORE), LightEmission = 1, Brightness = 4 })
+		K.band = beam(B0, B1, { Texture = TEX.Glow, TextureMode = Enum.TextureMode.Stretch, Color = ColorSequence.new(SAKURA_CORE), LightEmission = 1, Brightness = 3, Segments = 4 })
+		K.tassel = beam(T0, T1, { Texture = TEX.Trail, TextureMode = Enum.TextureMode.Stretch, Color = ColorSequence.new(SAKURA_DEEP, SAKURA), LightEmission = 0.6, Brightness = 1.5, Segments = 8 })
+		K.atts = { A0 = A0, A1 = A1, E0 = E0, E1 = E1, B0 = B0, B1 = B1, T0 = T0, T1 = T1 }
+		K.light = light(host, SAKURA, 12, 0)
+		K.motes = emitter(host, {
+			Texture = TEX.Petal, Color = ColorSequence.new(PETAL_TONES[1], PETAL_TONES[4]), Size = ns(W * 0.28, W * 0.1), Lifetime = NumberRange.new(0.7, 1.3),
+			Rate = 0, Speed = NumberRange.new(1, 3), Acceleration = V3(0, -2, 0), Rotation = NumberRange.new(0, 360), RotSpeed = NumberRange.new(-200, 200),
+			Shape = Enum.ParticleEmitterShape.Box, SpreadAngle = Vector2.new(180, 180), Brightness = 1.6, LightEmission = 0.5,
+		})
+		own(token, K.motes)
+		-- escamas (petalas-lamina) nos fios e guarda em flor
+		K.scales = {}
+		local nS = opts.scales or (if low then 3 else 6)
+		for sd = -1, 1, 2 do
+			for i = 1, nS do
+				local p, labels = petalCard(token, W * 0.55, if i % 2 == 0 then PETAL_TONES[1] else PETAL_TONES[3], 2.4)
+				setAlpha(labels, 1)
+				table.insert(K.scales, { p = p, labels = labels, s = sd, q = (i - 0.4) / nS * 0.92, ph = rand() * 9, rate = 2 + rand() * 3 })
+			end
+		end
+		K.tsuba = {}
+		for i = 1, (if low then 3 else 5) do
+			local p, labels = petalCard(token, W * 0.75, if i % 2 == 0 then PETAL_TONES[2] else PETAL_TONES[4], 2.4)
+			setAlpha(labels, 1)
+			K.tsuba[i] = { p = p, labels = labels }
+		end
+		K.tasselTip = nil
+		local function seqAlpha(b, a0, a1, a)
+			b.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1 - (1 - a0) * a), NumberSequenceKeypoint.new(1, 1 - (1 - a1) * a) })
+		end
+		local function setAxisCF(at0, pos, axis, side)
+			-- o eixo X do Attachment define a direcao da curva de Bezier
+			local up2 = side:Cross(axis)
+			up2 = if up2.Magnitude > 0.01 then up2.Unit else V3(0, 1, 0)
+			at0.WorldCFrame = CFrame.fromMatrix(pos, axis, up2)
+		end
+		-- coloca a katana: cabo em 'hilt', lamina na direcao 'u'; k = quanto da lamina existe (0..1); a = opacidade
+		function K.set(hilt, u, k, a, t, dt)
+			t = t or 0
+			local cam = Workspace.CurrentCamera
+			local toCam = if cam then (cam.CFrame.Position - hilt).Unit else V3(0, 0, 1)
+			local side = u:Cross(toCam)
+			side = if side.Magnitude > 0.05 then side.Unit else u:Cross(V3(1, 0, 0)).Unit
+			local nrm = side:Cross(u)
+			K.hilt, K.u, K.side, K.nrm = hilt, u, side, nrm
+			local len = math.max(0.3, L * k)
+			local w = W * (0.45 + 0.55 * k)
+			local back = -side -- costas da lamina (o gume fica do lado +side)
+			local sori = 0.22
+			local tip = hilt + u * len + back * (len * 0.06)
+			K.tip = tip
+			local c0 = (u + back * sori).Unit
+			local c1 = (u - back * sori).Unit
+			local cs0 = len * 0.36
+			setAxisCF(K.atts.A0, hilt, c0, side)
+			setAxisCF(K.atts.A1, tip, c1, side)
+			for _, b in ipairs({ K.glow, K.body, K.flow }) do
+				b.CurveSize0 = cs0
+				b.CurveSize1 = cs0
+			end
+			K.glow.Width0, K.glow.Width1 = w * 2.6, w * 0.7
+			K.body.Width0, K.body.Width1 = w, 0.06
+			K.flow.Width0, K.flow.Width1 = w * 0.78, w * 0.12
+			-- gume: linha fina deslocada para o lado do corte, encontra a ponta
+			setAxisCF(K.atts.E0, hilt + side * (w * 0.42), c0, side)
+			setAxisCF(K.atts.E1, tip, c1, side)
+			K.edge.CurveSize0, K.edge.CurveSize1 = cs0, cs0
+			K.edge.Width0, K.edge.Width1 = math.max(0.06, w * 0.09), 0.02
+			-- faixa de luz que varre do cabo a ponta (a cada ~1.3 s)
+			local ph = (t * 0.75) % 1
+			local q0, q1 = math.max(0, ph - 0.07), math.min(1, ph + 0.07)
+			local function onBlade(q)
+				-- aproximacao da curva: ponto na corda + arqueamento parabolico para as costas
+				return hilt + u * (len * q) + back * (len * 0.06 * q) + back * (len * sori * 0.75 * q * (1 - q))
+			end
+			K.onBlade = onBlade
+			setAxisCF(K.atts.B0, onBlade(q0), u, side)
+			setAxisCF(K.atts.B1, onBlade(q1), u, side)
+			K.band.Width0 = w * 1.5 * (1 - q0 * 0.7)
+			K.band.Width1 = w * 1.5 * (1 - q1 * 0.7)
+			-- fita: presa embaixo do cabo, a ponta solta segue com atraso (mola)
+			local tA = hilt - u * (L * 0.16)
+			local rest = tA - u * (L * 0.18) + V3(0, -L * 0.12, 0)
+			K.tasselTip = if K.tasselTip then K.tasselTip:Lerp(rest, clamp((dt or 0.016) * 6, 0, 1)) else rest
+			setAxisCF(K.atts.T0, tA, (-u + V3(0, -0.3, 0)).Unit, side)
+			setAxisCF(K.atts.T1, K.tasselTip, (-u + V3(0, -0.6, 0)).Unit, side)
+			K.tassel.Width0, K.tassel.Width1 = W * 0.22, W * 0.08
+			K.tassel.CurveSize0, K.tassel.CurveSize1 = L * 0.08, L * 0.05
+			-- opacidades
+			local pz = 0.08 * sin(t * 9)
+			seqAlpha(K.glow, 0.5 - pz, 0.75, a)
+			seqAlpha(K.body, 0.22, 0.12, a)
+			seqAlpha(K.flow, 0.05, 0.25, a)
+			seqAlpha(K.edge, 0, 0, a)
+			seqAlpha(K.band, 0.15, 0.15, a * (if k >= 1 then 1 else 0))
+			seqAlpha(K.tassel, 0.1, 0.6, a)
+			-- host acompanha a lamina (luz e particulas)
+			host.Size = V3(w, 0.2, len)
+			host.CFrame = CFrame.fromMatrix(onBlade(0.5), side, nrm, -u)
+			K.light.Brightness = 3.5 * a
+			K.light.Range = 10 + L * 0.6
+			K.motes.Rate = (if low then 3 else 10) * a
+			-- escamas brilhando
+			for _, S in ipairs(K.scales) do
+				local q = S.q
+				local wq = w * (1 - q * 0.85)
+				local pos = onBlade(q * k) + side * S.s * (wq * 0.5)
+				local out = (side * S.s * 0.8 + u * 0.6).Unit
+				local vis = clamp((k - q) / 0.15, 0, 1) * a
+				local glint = 0.5 + 0.5 * sin(t * S.rate + S.ph)
+				local ln = W * (0.5 + 0.12 * glint) * (1 - q * 0.45)
+				S.p.Size = V3(ln * 0.74, 0.05, ln)
+				S.p.CFrame = petalCF(pos + out * ln * 0.35, nrm, out)
+				setAlpha(S.labels, 1 - vis * (0.55 + 0.43 * glint))
+			end
+			-- guarda em flor perpendicular a lamina
+			for i, G in ipairs(K.tsuba) do
+				local ang = (i - 1) * math.pi * 2 / #K.tsuba + t * 0.8
+				local dd = (side * cos(ang) + nrm * sin(ang))
+				local ln = W * 0.8 * a
+				G.p.Size = V3(math.max(0.05, ln * 0.74), 0.05, math.max(0.05, ln))
+				G.p.CFrame = petalCF(hilt + dd * ln * 0.42, u, dd)
+				setAlpha(G.labels, 1 - a * 0.92)
+			end
+		end
+		function K.dissolve(vel)
+			for _, S in ipairs(K.scales) do
+				if S.p.Parent then
+					flutter(S.p.Position, (vel or Vector3.zero) * 0.3 + V3(rand() * 10 - 5, 5 + rand() * 6, rand() * 10 - 5), 1.2, 0.9)
+					S.p:Destroy()
+				end
+			end
+			for _, G in ipairs(K.tsuba) do
+				G.p:Destroy()
+			end
+			-- a lamina vira uma nuvem de petalas no formato dela
+			if K.onBlade then
+				for q = 0.1, 0.95, (if low then 0.3 else 0.15) do
+					flutter(K.onBlade(q), (vel or Vector3.zero) * 0.25 + V3(rand() * 8 - 4, 4 + rand() * 5, rand() * 8 - 4), 1.1, W * 0.5)
+				end
+			end
+			local t0 = os.clock()
+			local conn
+			conn = RunService.RenderStepped:Connect(function()
+				local a = 1 - (os.clock() - t0) / 0.25
+				if a <= 0 or not host.Parent then
+					conn:Disconnect()
+					if host.Parent then
+						host:Destroy()
+					end
+					return
+				end
+				seqAlpha(K.glow, 0.5, 0.75, a)
+				seqAlpha(K.body, 0.22, 0.12, a)
+				seqAlpha(K.flow, 0.05, 0.25, a)
+				seqAlpha(K.edge, 0, 0, a)
+				seqAlpha(K.band, 0.15, 0.15, 0)
+				seqAlpha(K.tassel, 0.1, 0.6, a)
+			end)
+			K.motes.Rate = 0
+		end
+		return K
+	end
+
 	FX["SakuraPetalEvolution:charge"] = function(d, token)
 		local char = d.char
 		local dur = tonumber(d.dur) or 4.4
@@ -1508,9 +1711,7 @@ do
 		end)
 	end
 
-	-- espada colossal de energia (nao generica): lamina que afina em 3 segmentos ate a ponta, nucleo de luz, bordas
-	-- emplumadas de petalas de sakura, duas flores embutidas girando na lamina, raios de energia correndo pelo fio e
-	-- saltando para o ar, e petalas se desprendendo. A espada e construida (petalas convergem) antes de acender.
+	-- espada colossal = katana de sakura gigante; petalas convergem e a lamina cresce do cabo a ponta, raios no gume
 	FX["SakuraPetalEvolution:blade"] = function(d, token)
 		local char = d.char
 		local c = castOf(token)
@@ -1518,75 +1719,21 @@ do
 		local formT = tonumber(d.formT) or 2
 		local low = lowQ()
 		local me = isMe(d)
-		local W = 3.1
-		local function mk(props)
-			return own(token, part(props))
-		end
-		local core = mk({ Size = V3(0.35, 0.16, 1), Color = SAKURA_CORE, Transparency = 0.05 })
-		local inner = mk({ Size = V3(1, 0.25, 1), Color = SAKURA, Material = Enum.Material.ForceField, Transparency = 0 })
-		local SEG = { { 0, 0.5, 1.0 }, { 0.5, 0.82, 0.78 }, { 0.82, 1.0, 0.56 } } -- {inicio, fim, largura relativa}
-		local segP = {}
-		for i = 1, 3 do
-			segP[i] = mk({ Size = V3(1, 0.55, 1), Color = SAKURA_DEEP, Transparency = 0.5 })
-		end
-		local tipA = mk({ Size = V3(0.55, 1, 3), Color = SAKURA_DEEP, Transparency = 0.5 })
-		local tipB = mk({ Size = V3(0.55, 1, 3), Color = SAKURA_DEEP, Transparency = 0.5 })
-		for _, tp in ipairs({ tipA, tipB }) do
-			local wm = Instance.new("SpecialMesh")
-			wm.MeshType = Enum.MeshType.Wedge
-			wm.Parent = tp
-		end
-		local edges = {}
-		for s = 1, 2 do
-			local ep, el = VFXKit.plane("SakuraEdge", CF(), Vector2.new(1, 0.3), TEX.Line, SAKURA_W, 3.2)
-			own(token, ep)
-			edges[s] = { p = ep, labels = el }
-		end
-		local bl = own(token, light(core, SAKURA, 18, 0))
-		-- petalas se desprendendo da lamina
-		local shedE = own(token, emitter(segP[1], {
-			Texture = TEX.Petal, Color = ColorSequence.new(PETAL_TONES[1], PETAL_TONES[4]), Size = ns(0.7, 0.3), Lifetime = NumberRange.new(0.8, 1.4),
-			Rate = 0, Speed = NumberRange.new(2, 5), Acceleration = V3(0, -3, 0), Rotation = NumberRange.new(0, 360), RotSpeed = NumberRange.new(-180, 180),
-			Shape = Enum.ParticleEmitterShape.Box, SpreadAngle = Vector2.new(180, 180), Brightness = 1.6, LightEmission = 0.4,
-		}))
-		-- bordas emplumadas: petalas presas nos dois fios apontando para fora/para cima
-		local feathers = {}
-		local nF = if low then 4 else 8
-		for s = -1, 1, 2 do
-			for i = 1, nF do
-				local p, labels = petalCard(token, 1.9, if i % 2 == 0 then PETAL_TONES[1] else PETAL_TONES[3], 2.2)
-				setAlpha(labels, 1)
-				table.insert(feathers, { p = p, labels = labels, s = s, k = (i - 0.6) / nF, ph = rand() * 6 })
-			end
-		end
-		-- duas flores embutidas na lamina (5 petalas cada) girando em sentidos opostos
-		local inlays = {}
-		if not low then
-			for f = 1, 2 do
-				local fl = { k = if f == 1 then 0.3 else 0.68, dirn = if f == 1 then 1 else -1, petals = {} }
-				for i = 1, 5 do
-					local p, labels = petalCard(token, 1, SAKURA_W, 3)
-					setAlpha(labels, 1)
-					fl.petals[i] = { p = p, labels = labels }
-				end
-				inlays[f] = fl
-			end
-		end
-		-- petalas que constroem a lamina (vem de fora e se encaixam)
+		local K = katana(token, L, 3.6, { low = low, scales = if low then 4 else 9 })
+		-- petalas que constroem a lamina (vem de fora e se encaixam ao longo dela)
 		local spiral = {}
-		for i = 1, (if low then 5 else 10) do
-			local p, labels = petalCard(token, 1.2, nil, 2.2)
+		for i = 1, (if low then 6 else 12) do
+			local p, labels = petalCard(token, 1.3, nil, 2.2)
 			setAlpha(labels, 1)
-			spiral[i] = { p = p, labels = labels, off = i / (if low then 5 else 10) }
+			spiral[i] = { p = p, labels = labels, off = i / (if low then 6 else 12) }
 		end
-		c.data.giant = { core = core, inner = inner, s1 = segP[1], s2 = segP[2], s3 = segP[3], tipA = tipA, tipB = tipB }
-		c.data.giantFx = { edges = edges, feathers = feathers, inlays = inlays }
-		sfx(SWING, (rootOf(char) or core).Position, 0.45, 0.6)
+		c.data.giant = K
+		sfx(SWING, (rootOf(char) or K.host).Position, 0.45, 0.6)
 		local t0 = os.clock()
 		local zapAcc = 0
 		local conn
 		conn = RunService.RenderStepped:Connect(function(dt)
-			if not core.Parent then
+			if not K.host.Parent or c.data.giant ~= K then
 				conn:Disconnect()
 				return
 			end
@@ -1596,104 +1743,33 @@ do
 			local base, tip = bladeEnds(char)
 			local ax = tip - base
 			local up = if ax.Magnitude > 0.1 then ax.Unit else V3(0, 1, 0)
-			local cam = Workspace.CurrentCamera
-			local toCam = if cam then (cam.CFrame.Position - base).Unit else V3(0, 0, 1)
-			local side = up:Cross(toCam)
-			side = if side.Magnitude > 0.05 then side.Unit else up:Cross(V3(1, 0, 0)).Unit
-			local nrm = side:Cross(up)
-			local len = math.max(0.5, L * e)
-			local w = W * (0.35 + 0.65 * e) * (1 + 0.05 * sin(t * 11))
-			local bstart = base + up * 0.6
-			local function at(k)
-				return bstart + up * (len * k)
-			end
-			local function frameAt(k0, k1)
-				return CFrame.fromMatrix((at(k0) + at(k1)) / 2, side, nrm, -up)
-			end
-			core.Size = V3(0.3, 0.16, len)
-			core.CFrame = frameAt(0, 1)
-			inner.Size = V3(w * 0.45, 0.25, len * 0.98)
-			inner.CFrame = frameAt(0, 0.98)
-			for i, sg in ipairs(SEG) do
-				local p = segP[i]
-				p.Size = V3(w * sg[3], 0.5, len * (sg[2] - sg[1]) + 0.05)
-				p.CFrame = frameAt(sg[1], sg[2])
-				p.Transparency = clamp(0.5 + 0.08 * sin(t * 9 + i) + (1 - e) * 0.4, 0, 1)
-			end
-			local tw0 = w * SEG[3][3]
-			local tipLen = tw0 * 1.4
-			local tipPos = at(1) + up * (tipLen * 0.5)
-			tipA.Size = V3(0.5, tw0 * 0.5, tipLen)
-			tipB.Size = V3(0.5, tw0 * 0.5, tipLen)
-			tipA.CFrame = CFrame.fromMatrix(tipPos + side * (tw0 * 0.25), -nrm, side, -up)
-			tipB.CFrame = CFrame.fromMatrix(tipPos - side * (tw0 * 0.25), nrm, -side, -up)
-			tipA.Transparency = segP[3].Transparency
-			tipB.Transparency = segP[3].Transparency
-			-- fios (bordas) seguindo a largura de cada segmento
-			for s, E in ipairs(edges) do
-				local sg = if s == 1 then 1 else -1
-				local a0 = at(0) + side * sg * (w * 0.5)
-				local a1 = at(1) + side * sg * (tw0 * 0.5)
-				local mid = (a0 + a1) / 2
-				local dirE = (a1 - a0).Unit
-				E.p.Size = V3((a1 - a0).Magnitude, 0.05, 0.45)
-				E.p.CFrame = CFrame.fromMatrix(mid, dirE, nrm, dirE:Cross(nrm))
-				setAlpha(E.labels, 0.3 + 0.35 * (1 - e) + 0.15 * sin(t * 17 + s))
-			end
-			-- penas de petala nos fios
-			for _, F in ipairs(feathers) do
-				local k = F.k
-				local wk = if k < 0.5 then 1 elseif k < 0.82 then 0.78 else 0.56
-				local pos = at(k) + side * F.s * (w * wk * 0.5)
-				local out = (side * F.s * 0.75 + up * 0.65).Unit
-				local vis = clamp((f - k * 0.6) / 0.4, 0, 1)
-				local ln = (1.8 + 0.4 * sin(t * 6 + F.ph)) * (0.5 + 0.5 * vis)
-				F.p.Size = V3(ln * 0.74, 0.05, ln)
-				F.p.CFrame = petalCF(pos + out * ln * 0.45, nrm, out)
-				setAlpha(F.labels, 1 - vis * 0.92)
-			end
-			-- flores embutidas
-			for _, FL in ipairs(inlays) do
-				local cpos = at(FL.k) + nrm * 0.35
-				local vis = clamp((f - FL.k) / 0.3, 0, 1)
-				for i, P in ipairs(FL.petals) do
-					local ang = t * 2.2 * FL.dirn + (i - 1) * math.pi * 2 / 5
-					local dd = side * cos(ang) + up * sin(ang)
-					local ln = w * 0.42 * vis
-					P.p.Size = V3(math.max(0.05, ln * 0.74), 0.05, math.max(0.05, ln))
-					P.p.CFrame = petalCF(cpos + dd * ln * 0.45, nrm, dd)
-					setAlpha(P.labels, 1 - vis * 0.9)
-				end
-			end
+			local hilt = base + up * 0.4
+			K.set(hilt, up, math.max(0.02, e), clamp(0.25 + e, 0, 1), t, dt)
+			local side, nrm = K.side, K.nrm
 			-- construcao: petalas vem de fora, depois espiralam ao longo da lamina
 			for i, S in ipairs(spiral) do
-				local k = (S.off + t * 0.55) % 1
-				local ang = t * 7 + i * 1.9
-				local target = bstart + up * (k * len) + (side * cos(ang) + nrm * sin(ang)) * (w * 0.8)
+				local k = (S.off + t * 0.5) % 1
+				local ang = t * 6 + i * 1.9
+				local target = K.onBlade(k * e) + (side * cos(ang) + nrm * sin(ang)) * (3.6 * 0.9)
 				if f < 1 then
-					S.from = S.from or (bstart + (side * cos(ang) + nrm * sin(ang)) * 16 + up * rand() * 6)
-					local q = clamp(f * 1.6 - i * 0.05, 0, 1)
+					S.from = S.from or (hilt + (side * cos(ang) + nrm * sin(ang)) * 16 + up * rand() * 6)
+					local q = clamp(f * 1.6 - i * 0.04, 0, 1)
 					target = S.from:Lerp(target, q * q)
 				end
 				S.p.CFrame = petalCF(target, (side * cos(ang) + nrm * sin(ang)), up)
 				setAlpha(S.labels, 0.08)
 			end
-			bl.Brightness = 4.5 * e
-			bl.Range = 14 + 12 * e
-			shedE.Rate = 14 * e
-			-- raios de energia: correm pelo fio e saltam da lamina para o ar
+			-- raios: correm pelo gume e saltam da lamina para o ar
 			zapAcc += dt
-			local rate = if low then 0.16 else 0.07
-			if f > 0.25 and zapAcc >= rate then
+			if f > 0.3 and zapAcc >= (if low then 0.18 else 0.08) then
 				zapAcc = 0
-				local s = if rand() < 0.5 then 1 else -1
-				local k0 = rand() * 0.8
-				local k1 = math.min(1, k0 + 0.15 + rand() * 0.25)
-				zap(at(k0) + side * s * (w * 0.5), at(k1) + side * s * (w * 0.4), { segs = 5, jitter = 0.9, width = 0.12, life = 0.1 })
-				if rand() < 0.45 then
-					local kk = 0.2 + rand() * 0.8
-					local from = at(kk) + side * s * (w * 0.5)
-					local out = (side * s + up * (rand() * 0.8) + nrm * (rand() * 0.6 - 0.3)).Unit
+				local q0 = rand() * 0.75
+				local q1 = math.min(1, q0 + 0.12 + rand() * 0.2)
+				local sd = if rand() < 0.6 then 1 else -1
+				zap(K.onBlade(q0 * e) + side * sd * 1.6, K.onBlade(q1 * e) + side * sd * 1.2, { segs = 5, jitter = 0.9, width = 0.12, life = 0.1 })
+				if rand() < 0.4 then
+					local from = K.onBlade((0.2 + rand() * 0.75) * e) + side * sd * 1.6
+					local out = (side * sd + up * (rand() * 0.8) + nrm * (rand() * 0.6 - 0.3)).Unit
 					zap(from, from + out * (3 + rand() * 4), { segs = 4, jitter = 0.8, width = 0.1, life = 0.1, branch = true })
 				end
 			end
@@ -1701,17 +1777,14 @@ do
 		ownConn(token, conn)
 		-- espada pronta: raio desce do ceu ate a ponta, estalo de luz percorre a lamina
 		task.delay(formT, function()
-			if not casts[token] then
+			if not casts[token] or not K.tip then
 				return
 			end
-			local bs, tip = bladeEnds(char)
-			local upv = if (tip - bs).Magnitude > 0.1 then (tip - bs).Unit else V3(0, 1, 0)
-			local gtip = bs + upv * (L + 2)
-			zap(gtip + V3(rand() * 4 - 2, 30, rand() * 4 - 2), gtip, { segs = 9, jitter = 3, width = 0.35, life = 0.22, branch = true })
-			ripplePulse(bs + upv * (L * 0.5), 2, 12, SAKURA_W)
-			VFXKit.emit("Sparks", tip, 12, SAKURA_W)
-			sfx(BOOM, tip, 0.35, 1.6)
-			sfx(SWING, tip, 0.4, 1.4)
+			zap(K.tip + V3(rand() * 4 - 2, 30, rand() * 4 - 2), K.tip, { segs = 9, jitter = 3, width = 0.35, life = 0.22, branch = true })
+			ripplePulse(K.onBlade(0.5), 2, 12, SAKURA_W)
+			VFXKit.emit("Sparks", K.tip, 12, SAKURA_W)
+			sfx(BOOM, K.tip, 0.35, 1.6)
+			sfx(SWING, K.tip, 0.4, 1.4)
 			if me then
 				VFXKit.screenFlash(SAKURA_W, 0.14, 0.18)
 				VFXKit.shake(0.3)
@@ -1776,13 +1849,8 @@ do
 			-- a espada colossal se desfaz em petalas que seguem a onda
 			local G = c.data.giant
 			if G then
-				for _, pp in pairs(G) do
-					if pp.Parent then
-						TweenService:Create(pp, TweenInfo.new(0.35), { Transparency = 1 }):Play()
-						Debris:AddItem(pp, 0.4)
-					end
-				end
 				c.data.giant = nil
+				G.dissolve(dir * 22)
 			end
 			local GF = c.data.giantFx
 			if GF then
@@ -1977,114 +2045,31 @@ do
 		end
 	end)
 
-	-- espada de sakura pequena: nucleo de luz, lamina em 2 segmentos que afinam, ponta, cabo neon e guarda em flor
+	-- espada de sakura pequena = katana de sakura (mesma linguagem da espada colossal, em escala menor)
 	local function makeSword(token, L, W, low)
-		local S = { L = L, W = W, feathers = {}, guard = {}, k = 0 }
-		S.core = own(token, part({ Size = V3(0.18, 0.1, 1), Color = SAKURA_CORE, Transparency = 1 }))
-		S.inner = own(token, part({ Size = V3(1, 0.16, 1), Color = SAKURA, Material = Enum.Material.ForceField, Transparency = 1 }))
-		S.s1 = own(token, part({ Size = V3(1, 0.3, 1), Color = SAKURA_DEEP, Transparency = 1 }))
-		S.s2 = own(token, part({ Size = V3(1, 0.3, 1), Color = SAKURA_DEEP, Transparency = 1 }))
-		S.tipA = own(token, part({ Size = V3(0.3, 1, 1), Color = SAKURA_DEEP, Transparency = 1 }))
-		S.tipB = own(token, part({ Size = V3(0.3, 1, 1), Color = SAKURA_DEEP, Transparency = 1 }))
-		for _, tp in ipairs({ S.tipA, S.tipB }) do
-			local wm = Instance.new("SpecialMesh")
-			wm.MeshType = Enum.MeshType.Wedge
-			wm.Parent = tp
-		end
-		S.grip = own(token, part({ Size = V3(0.32, 0.32, L * 0.22), Color = SAKURA_W, Transparency = 1 }))
-		for i = 1, (if low then 3 else 5) do
-			local p, labels = petalCard(token, W * 0.7, if i % 2 == 0 then PETAL_TONES[2] else PETAL_TONES[3], 2.4)
-			setAlpha(labels, 1)
-			S.guard[i] = { p = p, labels = labels }
-		end
-		S.parts = { S.core, S.inner, S.s1, S.s2, S.tipA, S.tipB, S.grip }
-		-- coloca a espada: cabo em 'hilt', lamina na direcao 'u'; k = quanto da lamina ja existe; a = opacidade
+		local K = katana(token, L, W, { low = low, scales = if low then 2 else 4 })
+		local S = { L = L, W = W, feathers = {}, K = K, s1 = K.host }
 		function S.set(hilt, u, k, a, t)
-			S.hilt, S.u = hilt, u
-			local cam = Workspace.CurrentCamera
-			local toCam = if cam then (cam.CFrame.Position - hilt).Unit else V3(0, 0, 1)
-			local side = u:Cross(toCam)
-			side = if side.Magnitude > 0.05 then side.Unit else u:Cross(V3(1, 0, 0)).Unit
-			local nrm = side:Cross(u)
-			S.side, S.nrm = side, nrm
-			local len = math.max(0.2, L * k)
-			local w = W * (0.4 + 0.6 * k)
-			local function at(q)
-				return hilt + u * (len * q)
-			end
-			local function fr(q0, q1)
-				return CFrame.fromMatrix((at(q0) + at(q1)) / 2, side, nrm, -u)
-			end
-			local pulse = 0.06 * sin((t or 0) * 9)
-			S.core.Size = V3(0.18, 0.1, len)
-			S.core.CFrame = fr(0, 1)
-			S.core.Transparency = 1 - a * 0.95
-			S.inner.Size = V3(w * 0.45, 0.16, len * 0.98)
-			S.inner.CFrame = fr(0, 0.98)
-			S.inner.Transparency = 1 - a
-			S.s1.Size = V3(w, 0.28, len * 0.6)
-			S.s1.CFrame = fr(0, 0.6)
-			S.s2.Size = V3(w * 0.72, 0.28, len * 0.4 + 0.02)
-			S.s2.CFrame = fr(0.6, 1)
-			local tr = clamp(1 - a * (0.5 + pulse), 0, 1)
-			S.s1.Transparency = tr
-			S.s2.Transparency = tr
-			local tw0 = w * 0.72
-			local tipLen = tw0 * 1.5
-			local tipPos = at(1) + u * (tipLen * 0.5)
-			S.tipA.Size = V3(0.28, tw0 * 0.5, tipLen)
-			S.tipB.Size = V3(0.28, tw0 * 0.5, tipLen)
-			S.tipA.CFrame = CFrame.fromMatrix(tipPos + side * (tw0 * 0.25), -nrm, side, -u)
-			S.tipB.CFrame = CFrame.fromMatrix(tipPos - side * (tw0 * 0.25), nrm, -side, -u)
-			S.tipA.Transparency = tr
-			S.tipB.Transparency = tr
-			S.grip.CFrame = CFrame.fromMatrix(hilt - u * (L * 0.11), side, nrm, -u)
-			S.grip.Transparency = 1 - a * 0.9
-			S.tip = at(1) + u * tipLen
-			for i, G in ipairs(S.guard) do
-				local ang = (i - 1) * math.pi * 2 / #S.guard + (t or 0) * 1.5
-				local dd = (side * cos(ang) + nrm * sin(ang)) * 0.85 + u * 0.15
-				dd = dd.Unit
-				local ln = W * 0.75 * a
-				G.p.Size = V3(math.max(0.05, ln * 0.74), 0.05, math.max(0.05, ln))
-				G.p.CFrame = petalCF(hilt + dd * ln * 0.45, u, dd)
-				setAlpha(G.labels, 1 - a * 0.9)
-			end
-			-- petalas da formacao viram o fio da lamina
+			K.set(hilt, u, k, a, t, 1 / 60)
+			S.hilt, S.u, S.side, S.nrm, S.tip = K.hilt, K.u, K.side, K.nrm, K.tip
+			-- petalas da formacao se fundem na lamina quando ela acende
 			for _, F in ipairs(S.feathers) do
 				if F.locked then
-					local q = F.q * k
-					local wq = if F.q < 0.6 then w else w * 0.72
-					local pos = at(q) + side * F.s * (wq * 0.5)
-					local out = (side * F.s * 0.7 + u * 0.7).Unit
-					local ln = F.len * (1 + 0.08 * sin((t or 0) * 7 + F.q * 9))
-					F.p.Size = V3(ln * 0.74, 0.05, ln)
-					F.p.CFrame = petalCF(pos + out * ln * 0.4, nrm, out)
+					setAlpha(F.labels, clamp(0.06 + a * 1.2, 0, 1))
 				end
 			end
 		end
-		function S.edgePoint(q, s)
-			-- onde a petala 'q' do fio deve encaixar (com a espada ainda inteira)
+		function S.edgePoint(q, sd)
 			local side, u, hilt = S.side or V3(1, 0, 0), S.u or V3(0, 1, 0), S.hilt or Vector3.zero
-			local wq = if q < 0.6 then W else W * 0.72
-			return hilt + u * (L * q) + side * s * (wq * 0.5)
+			return hilt + u * (L * q) + side * sd * (W * 0.5 * (1 - q * 0.8))
 		end
 		function S.dissolve(vel)
 			for _, F in ipairs(S.feathers) do
 				if F.p.Parent then
-					flutter(F.p.Position, (vel or Vector3.zero) * 0.3 + V3(rand() * 10 - 5, 6 + rand() * 6, rand() * 10 - 5), 1.2, 0.9)
 					F.p:Destroy()
 				end
 			end
-			for _, G in ipairs(S.guard) do
-				G.p:Destroy()
-			end
-			for _, p in ipairs(S.parts) do
-				if p.Parent then
-					TweenService:Create(p, TweenInfo.new(0.25), { Transparency = 1 }):Play()
-					Debris:AddItem(p, 0.3)
-				end
-			end
+			K.dissolve(vel)
 		end
 		return S
 	end
@@ -2163,7 +2148,7 @@ do
 		local tModel = if typeof(d.target) == "Instance" then d.target else nil
 		local up = V3(0, 1, 0)
 		local side0 = look:Cross(up).Unit
-		local L, W = 8.5, 1.5
+		local L, W = 9, 1.5
 		c.data.swords = {}
 		c.data.aimGoal = function()
 			local r = tModel and tModel.Parent and tModel:FindFirstChild("HumanoidRootPart")

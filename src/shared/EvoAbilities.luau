@@ -28,7 +28,7 @@ A.LIST = {
 		-- 10/12: Energia das Petalas — espada erguida, uma flor de energia desabrocha acima da lamina por 3 s com petalas
 		-- orbitando; no golpe descendente a flor e lancada como cometa ate o alvo (acerto direto + explosao de petalas)
 		id = "SakuraBladeCharge", name = "Energia das Petalas", short = "ENERGIA DAS\nPETALAS", evo = 1, slot = 1,
-		cd = 10, energy = 30, range = 60, lock = 4.3,
+		cd = 10, energy = 30, range = 60, lock = 4.3, moveT = 3.0,
 		charge = 3.0, releaseT = 3.0, launchT = 3.24, orbSpeed = 92, flightMin = 0.28, flightMax = 0.6,
 		dmgStrike = 3.2, dmgBurst = 1.4, burstR = 12,
 		color = Color3.fromRGB(255, 150, 205), color2 = Color3.fromRGB(255, 240, 248),
@@ -39,7 +39,7 @@ A.LIST = {
 		-- circulo de 5 m, corpo e espada brilham e uma espada colossal de energia se forma envolvendo a arma (>= 5 s).
 		-- O corte lanca uma onda larga pelo chao (dano por passagem) e uma florada explosiva no alvo (dano separado).
 		id = "SakuraPetalEvolution", name = "Evolucao da Energia das Petalas", short = "EVOLUCAO\nDAS PETALAS", evo = 2, slot = 1,
-		cd = 14, energy = 40, range = 70, lock = 6.2,
+		cd = 14, energy = 40, range = 70, lock = 6.2, moveT = 4.4,
 		orbitR = 5 * M, bladeT = 1.2, releaseT = 4.4, slamT = 4.78, bladeLen = 24,
 		waveSpeed = 78, laneW = 7, waveMin = 14, dmgWave = 2.4, burstR = 16, dmgBurst = 2.2,
 		color = Color3.fromRGB(255, 120, 196), color2 = Color3.fromRGB(255, 236, 246),
@@ -48,7 +48,7 @@ A.LIST = {
 		-- 10/12: Espadas de Sakura — petalas sobem do chao e constroem seis espadas de energia, uma a uma; elas apontam e
 		-- sao lancadas no alvo. Onde cada espada crava nasce uma flor gigante ou uma arvorezinha de sakura (~2 s).
 		id = "SakuraSwords", name = "Espadas de Sakura", short = "ESPADAS\nDE SAKURA", evo = 2, slot = 2,
-		cd = 16, energy = 45, range = 70, lock = 5.4,
+		cd = 16, energy = 45, range = 70, lock = 5.4, moveT = 5.4,
 		formT = 0.75, formEach = 0.24, formDur = 1.1, launchT = 3.35, launchGap = 0.15, slotH = 8,
 		swords = 6, swordSpeed = 105, dmgSword = 0.75, swordR = 6, bloomLife = 2.0,
 		color = Color3.fromRGB(255, 140, 200), color2 = Color3.fromRGB(255, 236, 246),

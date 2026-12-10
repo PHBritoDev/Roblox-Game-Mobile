@@ -33,6 +33,7 @@ export type Move = {
 	loop: boolean?,
 	fx: string?, -- forma do VFX (rise/spin/thrust/cross/slam/fall/finisher)
 	fly: boolean?, -- golpe de voo (nao pousa)
+	upper: boolean?, -- so tronco/bracos: se o jogador anda, as pernas seguem a locomocao
 }
 
 local M = {}
@@ -1536,7 +1537,7 @@ do
 	local PETAL_UP = { S = { 8, 0, 0 }, C = { 10, -6, 0 }, N = { -8, 0, 0 }, Hd = { -16, 0, 0 }, rUA = { 172, -8, 10 }, rLA = { 8, 0, 0 }, rH = { -82, 0, 0 },
 		lUA = { 36, 24, -42 }, lLA = { 34, 0, 0 }, lH = { 0, 0, -10 }, rUL = { 12, 0, 10 }, rLL = { -14, 0, 0 }, rF = { 4, 0, 0 }, lUL = { -8, 0, -10 }, lLL = { -10, 0, 0 } }
 	Mv.AB_PetalCharge = {
-		dur = 3.1, weapon = "R",
+		upper = true, dur = 3.1, weapon = "R",
 		keys = {
 			K(0, {}),
 			K(0.5, PETAL_UP, { 0, -0.03, 0, -8 }, "out"),
@@ -1566,7 +1567,7 @@ do
 		lUA = { 158, 6, 34 }, lLA = { 14, 0, 0 }, lH = { -84, 0, 0 }, rUL = { 14, 0, 14 }, lUL = { -6, 0, -14 }, rLL = { -14, 0, 0 }, lLL = { -12, 0, 0 },
 		rF = { 0, 0, -6 }, lF = { 0, 0, 6 } }
 	Mv.AB_PetalGiantRaise = {
-		dur = 4.5, weapon = "R",
+		upper = true, dur = 4.5, weapon = "R",
 		keys = {
 			K(0, {}),
 			K(0.6, GRIP_UP, { 0, -0.04, 0, 0 }, "out"),
@@ -1595,7 +1596,7 @@ do
 	local CONDUCT = { S = { 4, 0, 0 }, C = { 6, -8, 0 }, N = { -6, 8, 0 }, Hd = { -12, 0, 0 }, rUA = { 160, -8, 8 }, rLA = { 12, 0, 0 }, rH = { -86, 0, 0 },
 		lUA = { 70, 30, -44 }, lLA = { 40, 0, 0 }, lH = { 0, 0, -30 }, rUL = { 14, 0, 12 }, lUL = { -8, 0, -12 }, rLL = { -14, 0, 0 }, lLL = { -12, 0, 0 } }
 	Mv.AB_SakuraConduct = {
-		dur = 3.2, weapon = "R",
+		upper = true, dur = 3.2, weapon = "R",
 		keys = {
 			K(0, {}),
 			K(0.5, mix(CONDUCT, { lUA = { 30, 20, -30 }, lLA = { 30, 0, 0 } }), { 0, -0.05, 0, -6 }, "out"),

@@ -957,8 +957,13 @@ RunService.RenderStepped:Connect(function(dt)
 		targetSpd *= 0.35
 	end
 	if abilityLocked() then
-		targetSpd = 0
-		hum.WalkSpeed = 0
+		local mt = tonumber(char:GetAttribute("AbilityMove"))
+		if mt and Workspace:GetServerTimeNow() < mt then
+			targetSpd = walkSpd * 0.6 -- carga de habilidade: anda devagar, sem correr
+		else
+			targetSpd = 0
+			hum.WalkSpeed = 0
+		end
 	end
 	hum.WalkSpeed += (targetSpd - hum.WalkSpeed) * math.clamp(stepDt * 8, 0, 1)
 	runBtn.BackgroundColor3 = if isSprinting then Color3.fromRGB(118, 214, 210) else Color3.fromRGB(64, 118, 132)

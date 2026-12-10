@@ -2189,6 +2189,24 @@ local function updateEnemy(st, dt, camPos)
 			local cr = EnemyMoves.sample(mv, tt, clip)
 			-- entra em 0.07 s, sai nos ultimos 0.12 s
 			actK = clamp(tt / 0.07, 0, 1) * (if act == "Death" then 1 else clamp((mv.dur - tt) / 0.12, 0, 1))
+			-- 10/12: golpes "upper" (cargas das habilidades) deixam as pernas com a locomocao quando o jogador anda
+			local legK = 0
+			if mv.upper and st.root then
+				local v = st.root.AssemblyLinearVelocity
+				local spd = Vector3.new(v.X, 0, v.Z).Magnitude
+				st.upperLegK = (st.upperLegK or 0) + (clamp((spd - 1) / 5, 0, 1) - (st.upperLegK or 0)) * clamp(dt * 10, 0, 1)
+				legK = st.upperLegK
+			end
+			if legK > 0.01 then
+				for n in pairs(clip) do
+					if n:find("Leg") or n:find("Foot") then
+						local v = clip[n]
+						local b = pose[n] or { 0, 0, 0 }
+						clip[n] = { v[1] + (b[1] - v[1]) * legK, v[2] + (b[2] - v[2]) * legK, v[3] + (b[3] - v[3]) * legK }
+					end
+				end
+				cr = { cr[1] * (1 - legK), cr[2] * (1 - legK), cr[3] * (1 - legK), cr[4] }
+			end
 			for n, v in pairs(clip) do
 				local b = pose[n]
 				if b then
@@ -2199,7 +2217,7 @@ local function updateEnemy(st, dt, camPos)
 			end
 			-- partes do corpo que o clipe nao cita voltam ao neutro sob o golpe (exceto asas/cauda/capa)
 			for n, b in pairs(pose) do
-				if not clip[n] and not n:find("Wing") and not n:find("Tail") and not n:find("Cape") then
+				if not clip[n] and not n:find("Wing") and not n:find("Tail") and not n:find("Cape") and not (legK > 0.01 and (n:find("Leg") or n:find("Foot"))) then
 					local k = 1 - actK * 0.85
 					pose[n] = { b[1] * k, b[2] * k, b[3] * k }
 				end
