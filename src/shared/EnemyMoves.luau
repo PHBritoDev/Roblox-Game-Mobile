@@ -1559,6 +1559,37 @@ do
 			K(0.95, {}, nil, "io"),
 		},
 	}
+	-- 10/12: Evolucao da Energia das Petalas (TT2) — espada erguida com as DUAS maos acima da cabeca (laminas para o
+	-- ceu), base firme e aberta; o corpo se arqueia cada vez mais enquanto a espada gigante se forma; no golpe o
+	-- personagem sobe na ponta dos pes, arqueia para tras e desce a espada colossal num corte vertical ao chao
+	local GRIP_UP = { S = { 4, 0, 0 }, C = { 6, 0, 0 }, N = { -10, 0, 0 }, Hd = { -14, 0, 0 }, rUA = { 158, -6, -28 }, rLA = { 14, 0, 28 }, rH = { -78, 0, 0 },
+		lUA = { 158, 6, 34 }, lLA = { 14, 0, 0 }, lH = { -84, 0, 0 }, rUL = { 14, 0, 14 }, lUL = { -6, 0, -14 }, rLL = { -14, 0, 0 }, lLL = { -12, 0, 0 },
+		rF = { 0, 0, -6 }, lF = { 0, 0, 6 } }
+	Mv.AB_PetalGiantRaise = {
+		dur = 4.5, weapon = "R",
+		keys = {
+			K(0, {}),
+			K(0.6, GRIP_UP, { 0, -0.04, 0, 0 }, "out"),
+			K(2.0, mix(GRIP_UP, { S = { 5, 0, 0 }, C = { 8, 0, 0 }, Hd = { -18, 0, 0 }, rH = { -75, 0, 0 } }), { 0, -0.05, 0, 0 }),
+			K(3.4, mix(GRIP_UP, { S = { 7, 0, 0 }, C = { 10, 0, 0 }, Hd = { -22, 0, 0 }, rH = { -72, 0, 0 }, rUL = { 20, 0, 16 }, lUL = { -10, 0, -16 }, rLL = { -22, 0, 0 }, lLL = { -18, 0, 0 } }),
+				{ 0, -0.08, 0.01, 0 }),
+			K(4.5, mix(GRIP_UP, { S = { 8, 0, 0 }, C = { 12, 0, 0 }, Hd = { -24, 0, 0 }, rH = { -70, 0, 0 }, rUL = { 22, 0, 16 }, lUL = { -12, 0, -16 }, rLL = { -26, 0, 0 },
+				lLL = { -22, 0, 0 } }), { 0, -0.09, 0.02, 0 }),
+		},
+	}
+	Mv.AB_PetalGiantSlash = {
+		dur = 1.3, weapon = "R", trail = { 0.2, 0.5 },
+		keys = {
+			K(0, mix(GRIP_UP, { S = { 8, 0, 0 }, C = { 12, 0, 0 }, rH = { -70, 0, 0 } }), { 0, -0.09, 0.02, 0 }),
+			K(0.24, mix(GRIP_UP, { S = { 14, 0, 0 }, C = { 18, 0, 0 }, Hd = { -18, 0, 0 }, rUA = { 170, -6, -28 }, lUA = { 170, 6, 34 }, rH = { -70, 0, 0 },
+				rUL = { 4, 0, 10 }, lUL = { 4, 0, -10 }, rLL = { -4, 0, 0 }, lLL = { -4, 0, 0 } }), { 0, 0.06, 0.05, 0 }, "out"),
+			K(0.38, { S = { -30, 0, 0 }, C = { -32, 0, 0 }, N = { 14, 0, 0 }, rUA = { 70, -6, -10 }, rLA = { 6, 0, 10 }, rH = { -30, 0, 0 }, lUA = { 70, 6, 30 }, lLA = { 6, 0, 0 },
+				lH = { -30, 0, 0 }, rUL = { 60, 0, 10 }, rLL = { -70, 0, 0 }, rF = { 10, 0, 0 }, lUL = { -34, 0, -10 }, lLL = { -20, 0, 0 } }, { 0, -0.18, -0.08, 0 }, "in"),
+			K(0.85, { S = { -26, 0, 0 }, C = { -26, 0, 0 }, N = { 10, 0, 0 }, rUA = { 62, -6, -10 }, rLA = { 6, 0, 10 }, rH = { -24, 0, 0 }, lUA = { 62, 6, 30 }, lH = { -24, 0, 0 },
+				rUL = { 52, 0, 10 }, rLL = { -60, 0, 0 }, lUL = { -28, 0, -10 } }, { 0, -0.16, -0.07, 0 }),
+			K(1.3, {}, nil, "io"),
+		},
+	}
 	local RAISED = { S = { 10, 0, 0 }, C = { 12, 0, 0 }, N = { -10, 0, 0 }, Hd = { -12, 0, 0 }, rUA = { 168, -10, 8 }, rLA = { 12, 0, 0 }, rH = { 10, 0, 0 },
 		lUA = { 160, 14, -14 }, lLA = { 24, 0, 0 }, rUL = { 6, 0, 8 }, lUL = { -4, 0, -8 }, rLL = { -6, 0, 0 }, lLL = { -6, 0, 0 } }
 	Mv.AB_RaiseBoth = {

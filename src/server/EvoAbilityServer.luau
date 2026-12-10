@@ -357,6 +357,57 @@ RUN.SakuraBladeCharge = function(ctx)
 	ctx:at(ab.lock)
 end
 
+-- 2a) SAKURA (Evo2) — Evolucao da Energia das Petalas: carga longa com orbita de petalas de 5 m e espada colossal;
+-- o corte vertical lanca uma onda larga pelo chao (cada inimigo no corredor leva dano quando a frente passa) e,
+-- ao chegar no alvo, uma florada explosiva em area. Dois eventos de dano separados, ambos decididos aqui.
+RUN.SakuraPetalEvolution = function(ctx)
+	local ab = ctx.ab
+	ctx:act("AB_PetalGiantRaise", 1)
+	ctx:fx("charge", { dur = ab.releaseT, r = ab.orbitR })
+	if not ctx:at(ab.bladeT) then
+		return
+	end
+	ctx:fx("blade", { len = ab.bladeLen, formT = 2.0 })
+	if not ctx:at(ab.releaseT) then
+		return
+	end
+	local o = ctx.root.Position
+	local goal = ctx:targetPos()
+	local dir = unitFlat(goal - o, ctx.aim)
+	ctx:move({ kind = "face", dir = dir })
+	ctx:act("AB_PetalGiantSlash", 1)
+	local start = groundAt(o + dir * 5)
+	local len = math.clamp(flat(goal - o).Magnitude, ab.waveMin, ab.range) + 4
+	local flight = len / ab.waveSpeed
+	local endPos = groundAt(o + dir * len)
+	ctx:fx("release", { dir = dir, start = start, endPos = endPos, slam = ab.slamT - ab.releaseT, flight = flight, len = len })
+	if not ctx:at(ab.slamT) then
+		return
+	end
+	-- onda: agenda o acerto de cada inimigo no corredor no instante em que a frente da onda o alcanca
+	for _, e in ipairs(api.enemies) do
+		if e.alive and e.root then
+			local d = e.root.Position - start
+			local along = flat(d):Dot(dir)
+			local lateral = (flat(d) - dir * along).Magnitude
+			if along >= -3 and along <= len + 2 and lateral <= ab.laneW + e.root.Size.X * 0.5 and math.abs(d.Y) < 24 then
+				task.delay(math.max(0, along) / ab.waveSpeed, function()
+					if ctx.player.Parent and e.alive then
+						ctx:hit(e, ab.dmgWave, "wave", true, dir)
+					end
+				end)
+			end
+		end
+	end
+	if not ctx:at(ab.slamT + flight) then
+		return
+	end
+	local burstPos = if ctx:targetAlive() and flat(ctx:targetPos() - endPos).Magnitude < ab.burstR then groundAt(ctx:targetPos()) else endPos
+	ctx:hitRadius(burstPos, ab.burstR, ab.dmgBurst, "burst", { heavy = true })
+	ctx:fx("impact", { pos = burstPos, dir = dir, r = ab.burstR })
+	ctx:at(ab.lock)
+end
+
 -- 2) SAKURA — Florada Colossal: petalas orbitando o corpo, espada colossal, corte de grande alcance e 6 espadas de petalas
 RUN.SakuraColossus = function(ctx)
 	local ab = ctx.ab

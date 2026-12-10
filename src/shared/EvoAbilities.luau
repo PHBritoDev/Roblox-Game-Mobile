@@ -33,8 +33,19 @@ A.LIST = {
 		dmgStrike = 3.2, dmgBurst = 1.4, burstR = 12,
 		color = Color3.fromRGB(255, 150, 205), color2 = Color3.fromRGB(255, 240, 248),
 	},
+	-- ===================== SAKURA (Evo2: Tung Tung Coroa de Petalas) =====================
 	{
-		id = "SakuraColossus", name = "Florada Colossal", short = "FLORADA\nCOLOSSAL", evo = 1, slot = 2,
+		-- 10/12: Evolucao da Energia das Petalas — espada erguida com as duas maos; petalas orbitam o corpo inteiro num
+		-- circulo de 5 m, corpo e espada brilham e uma espada colossal de energia se forma envolvendo a arma (>= 5 s).
+		-- O corte lanca uma onda larga pelo chao (dano por passagem) e uma florada explosiva no alvo (dano separado).
+		id = "SakuraPetalEvolution", name = "Evolucao da Energia das Petalas", short = "EVOLUCAO\nDAS PETALAS", evo = 2, slot = 1,
+		cd = 14, energy = 40, range = 70, lock = 6.2,
+		orbitR = 5 * M, bladeT = 1.2, releaseT = 4.4, slamT = 4.78, bladeLen = 24,
+		waveSpeed = 78, laneW = 7, waveMin = 14, dmgWave = 2.4, burstR = 16, dmgBurst = 2.2,
+		color = Color3.fromRGB(255, 120, 196), color2 = Color3.fromRGB(255, 236, 246),
+	},
+	{
+		id = "SakuraColossus", name = "Florada Colossal", short = "FLORADA\nCOLOSSAL", evo = 2, slot = 2,
 		cd = 18, energy = 50, range = 60, lock = 5.9,
 		orbitR = 5 * M, raiseT = 0.0, swordT = 1.5, strikeT = 2.45, strikeReach = 34, strikeArc = 150, dmgStrike = 2.6,
 		formT = 3.0, launchT = 4.0, launchGap = 0.17, swords = 6, swordSpeed = 150, dmgSword = 0.65, swordR = 7,
