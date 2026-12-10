@@ -45,11 +45,12 @@ A.LIST = {
 		color = Color3.fromRGB(255, 120, 196), color2 = Color3.fromRGB(255, 236, 246),
 	},
 	{
-		id = "SakuraColossus", name = "Florada Colossal", short = "FLORADA\nCOLOSSAL", evo = 2, slot = 2,
-		cd = 18, energy = 50, range = 60, lock = 5.9,
-		orbitR = 5 * M, raiseT = 0.0, swordT = 1.5, strikeT = 2.45, strikeReach = 34, strikeArc = 150, dmgStrike = 2.6,
-		formT = 3.0, launchT = 4.0, launchGap = 0.17, swords = 6, swordSpeed = 150, dmgSword = 0.65, swordR = 7,
-		bloomLife = 2.0,
+		-- 10/12: Espadas de Sakura — petalas sobem do chao e constroem seis espadas de energia, uma a uma; elas apontam e
+		-- sao lancadas no alvo. Onde cada espada crava nasce uma flor gigante ou uma arvorezinha de sakura (~2 s).
+		id = "SakuraSwords", name = "Espadas de Sakura", short = "ESPADAS\nDE SAKURA", evo = 2, slot = 2,
+		cd = 16, energy = 45, range = 70, lock = 5.4,
+		formT = 0.75, formEach = 0.24, formDur = 1.1, launchT = 3.35, launchGap = 0.15, slotH = 8,
+		swords = 6, swordSpeed = 105, dmgSword = 0.75, swordR = 6, bloomLife = 2.0,
 		color = Color3.fromRGB(255, 140, 200), color2 = Color3.fromRGB(255, 236, 246),
 	},
 	-- ===================== VULCAO (Evo3: Brasa Viva) =====================

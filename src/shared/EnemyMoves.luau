@@ -1590,6 +1590,31 @@ do
 			K(1.3, {}, nil, "io"),
 		},
 	}
+	-- 10/12: Espadas de Sakura (TT2) — maestro: espada erguida ao ceu com a mao direita e a mao esquerda aberta para
+	-- cima chamando as petalas do chao; no lancamento a espada aponta para o alvo como uma ordem
+	local CONDUCT = { S = { 4, 0, 0 }, C = { 6, -8, 0 }, N = { -6, 8, 0 }, Hd = { -12, 0, 0 }, rUA = { 160, -8, 8 }, rLA = { 12, 0, 0 }, rH = { -86, 0, 0 },
+		lUA = { 70, 30, -44 }, lLA = { 40, 0, 0 }, lH = { 0, 0, -30 }, rUL = { 14, 0, 12 }, lUL = { -8, 0, -12 }, rLL = { -14, 0, 0 }, lLL = { -12, 0, 0 } }
+	Mv.AB_SakuraConduct = {
+		dur = 3.2, weapon = "R",
+		keys = {
+			K(0, {}),
+			K(0.5, mix(CONDUCT, { lUA = { 30, 20, -30 }, lLA = { 30, 0, 0 } }), { 0, -0.05, 0, -6 }, "out"),
+			K(1.2, CONDUCT, { 0, -0.03, 0, -6 }),
+			K(2.4, mix(CONDUCT, { lUA = { 120, 30, -40 }, lLA = { 20, 0, 0 }, C = { 9, -8, 0 }, Hd = { -18, 0, 0 } }), { 0, -0.02, 0, -6 }),
+			K(3.2, mix(CONDUCT, { lUA = { 140, 24, -36 }, lLA = { 14, 0, 0 }, C = { 11, -8, 0 }, Hd = { -20, 0, 0 } }), { 0, -0.02, 0, -6 }),
+		},
+	}
+	Mv.AB_SakuraCommand = {
+		dur = 1.5, weapon = "R", trail = { 0.05, 0.3 },
+		keys = {
+			K(0, mix(CONDUCT, { lUA = { 140, 24, -36 }, lLA = { 14, 0, 0 } }), { 0, -0.02, 0, -6 }),
+			K(0.2, { S = { -10, 0, 0 }, C = { -8, 14, 0 }, N = { 6, -10, 0 }, rUA = { 88, -6, 6 }, rLA = { 4, 0, 0 }, rH = { -86, 0, 0 }, lUA = { -20, 0, -40 }, lLA = { 30, 0, 0 },
+				rUL = { 44, 0, 8 }, rLL = { -50, 0, 0 }, lUL = { -26, 0, -8 }, lLL = { -14, 0, 0 } }, { 0, -0.1, -0.05, 14 }, "out"),
+			K(1.0, { S = { -8, 0, 0 }, C = { -6, 12, 0 }, rUA = { 84, -6, 6 }, rLA = { 6, 0, 0 }, rH = { -84, 0, 0 }, lUA = { -16, 0, -38 }, lLA = { 30, 0, 0 },
+				rUL = { 38, 0, 8 }, rLL = { -44, 0, 0 }, lUL = { -22, 0, -8 } }, { 0, -0.09, -0.04, 12 }),
+			K(1.5, {}, nil, "io"),
+		},
+	}
 	local RAISED = { S = { 10, 0, 0 }, C = { 12, 0, 0 }, N = { -10, 0, 0 }, Hd = { -12, 0, 0 }, rUA = { 168, -10, 8 }, rLA = { 12, 0, 0 }, rH = { 10, 0, 0 },
 		lUA = { 160, 14, -14 }, lLA = { 24, 0, 0 }, rUL = { 6, 0, 8 }, lUL = { -4, 0, -8 }, rLL = { -6, 0, 0 }, lLL = { -6, 0, 0 } }
 	Mv.AB_RaiseBoth = {

@@ -408,58 +408,46 @@ RUN.SakuraPetalEvolution = function(ctx)
 	ctx:at(ab.lock)
 end
 
--- 2) SAKURA — Florada Colossal: petalas orbitando o corpo, espada colossal, corte de grande alcance e 6 espadas de petalas
-RUN.SakuraColossus = function(ctx)
+-- 2b) SAKURA (Evo2) — Espadas de Sakura: petalas sobem do chao, se organizam e constroem seis espadas (uma a uma,
+-- visivel); as espadas apontam e sao lancadas automaticamente no alvo. Cada espada e um acerto proprio decidido
+-- aqui, e onde ela crava nasce uma flor gigante ou uma arvorezinha de sakura (~2 s).
+RUN.SakuraSwords = function(ctx)
 	local ab = ctx.ab
-	ctx:act("AB_RaiseBoth", 1)
-	ctx:fx("aura", { r = ab.orbitR, dur = ab.strikeT + 0.4 })
-	if not ctx:at(ab.swordT) then
-		return
-	end
-	ctx:fx("sword", {})
-	if not ctx:at(ab.strikeT) then
-		return
-	end
-	local o = ctx.root.Position
-	local look = unitFlat(ctx:targetPos() - o, ctx.aim)
-	ctx:act("AB_ColossalSlash", 1)
-	ctx:fx("strike", { dir = look, reach = ab.strikeReach })
-	task.delay(0.2, function()
-		if ctx:valid() then
-			local minDot = math.cos(math.rad(ab.strikeArc * 0.5))
-			for _, e in ipairs(api.enemies) do
-				if e.alive then
-					local d = e.root.Position - o
-					local fd = flat(d)
-					if fd.Magnitude <= ab.strikeReach + e.root.Size.X * 0.5 and math.abs(d.Y) < 22 and (fd.Magnitude < 6 or fd.Unit:Dot(look) >= minDot) then
-						ctx:hit(e, ab.dmgStrike, "strike", true, fd)
-					end
-				end
-			end
-		end
-	end)
+	ctx:act("AB_SakuraConduct", 1)
+	local base = ctx.root.Position
+	local look = ctx.aim
+	ctx:fx("rise", { base = base, dur = ab.formT + 0.4 })
 	if not ctx:at(ab.formT) then
 		return
 	end
-	ctx:act("AB_SummonPose", 1)
-	local base = ctx.root.Position
-	ctx:fx("form", { count = ab.swords, base = base, look = look })
+	ctx:fx("form", { count = ab.swords, base = base, look = look, each = ab.formEach, formDur = ab.formDur, aimAt = ab.launchT - ab.formT - 0.35,
+		target = if ctx.target then ctx.target.model else nil })
+	if not ctx:at(ab.launchT - 0.2) then
+		return
+	end
+	ctx:act("AB_SakuraCommand", 1)
 	for i = 1, ab.swords do
 		if not ctx:at(ab.launchT + (i - 1) * ab.launchGap) then
 			return
 		end
-		local tp = ctx:targetPos()
-		local ang = (i / ab.swords) * math.pi * 2
-		local goal = groundAt(tp + Vector3.new(math.cos(ang), 0, math.sin(ang)) * (if i == 1 then 0 else 3.5))
-		local a = (i - 1) / ab.swords * math.pi * 2
-		local start = base + Vector3.new(0, 11, 0) + (look:Cross(Vector3.yAxis).Unit * math.cos(a) + Vector3.yAxis * math.sin(a) * 0.5) * 7
-		local travel = math.clamp((goal - start).Magnitude / ab.swordSpeed, 0.18, 0.7)
-		ctx:fx("launch", { i = i, from = start, goal = goal, travel = travel })
+		local alive = ctx:targetAlive()
+		local center = if alive then ctx:targetPos() else ctx.aimPoint
+		local ang = (i / ab.swords) * math.pi * 2 + 0.6
+		local spread = if i == 1 then 0 elseif alive then 2.6 else 6
+		local goal = center + Vector3.new(math.cos(ang), 0, math.sin(ang)) * spread
+		if not alive then
+			goal = groundAt(goal) + Vector3.new(0, 0.5, 0)
+		end
+		local start = base + Vector3.new(0, ab.slotH, 0)
+		local travel = math.clamp((goal - start).Magnitude / ab.swordSpeed, 0.2, 0.75)
+		ctx:fx("launch", { i = i, goal = goal, travel = travel })
 		local myI = i
 		task.delay(travel, function()
 			if ctx.player.Parent then
 				ctx:hitRadius(goal, ab.swordR, ab.dmgSword, "sword" .. myI, {})
-				api.vfx:FireAllClients("EvoAb", goal, ab.color, ab.id .. ":bloom", { caster = ctx.player, pos = goal, life = ab.bloomLife, i = myI, token = ctx.token })
+				local g = groundAt(goal)
+				api.vfx:FireAllClients("EvoAb", g, ab.color, ab.id .. ":bloom",
+					{ caster = ctx.player, pos = g, hit = goal, life = ab.bloomLife, tree = (myI == 1 or myI == 4), i = myI, token = ctx.token })
 			end
 		end)
 	end
