@@ -76,8 +76,11 @@ CombatConfig.PLAYER_ABILITY = {
 	DisplayName = "Ressonancia Tung",
 	Cooldown = 8, -- ajustavel (faixa pedida 7-9s)
 	Waves = 3,
-	WaveInterval = 0.2,
-	WaveSpeed = 72,
+	WaveInterval = 0.2, -- legado (sem uso): as ondas nascem nas batidas abaixo
+	-- 10/12: tres batidas "tung" sincronizadas com a animacao (segundos desde o inicio) e duracao total da animacao
+	Beats = { 0.30, 0.62, 1.02 },
+	Duration = 1.55,
+	WaveSpeed = 66,
 	WaveRange = 52,
 	WaveHalfWidth = 5.5,
 	DamageMultiplier = 1.0,

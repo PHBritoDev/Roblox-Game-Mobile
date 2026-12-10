@@ -501,10 +501,10 @@ local function triggerWaves()
 		return
 	end
 	wavesReadyAt = now + ABILITY.Cooldown
-	wavesUntil = now + 0.9
+	wavesUntil = now + (ABILITY.Duration or 1.55)
 	local aimDir = getCombatAimDir(root)
 	root.CFrame = CFrame.lookAt(root.Position, root.Position + aimDir)
-	cameraShakeAmp = math.max(cameraShakeAmp, 0.35)
+	localPlayer:SetAttribute("WavesLocalT0", Workspace:GetServerTimeNow())
 	CombatAction:FireServer("TungWaves", aimDir, lockedEnemyModel)
 end
 
@@ -951,7 +951,9 @@ RunService.RenderStepped:Connect(function(dt)
 	local walkSpd, runSpd = getBaseSpeed()
 	local moving = hum.MoveDirection.Magnitude > 0.1
 	local targetSpd = if isSprinting and moving then runSpd else walkSpd
-	if now < wavesUntil or now < flourishUntil then
+	if now < wavesUntil then
+		targetSpd *= 0.45
+	elseif now < flourishUntil then
 		targetSpd *= 0.35
 	end
 	if abilityLocked() then
@@ -996,7 +998,7 @@ RunService.RenderStepped:Connect(function(dt)
 		trailOn = true
 	elseif now < wavesUntil then
 		char:SetAttribute("ClientAnimState", "Waves")
-		char:SetAttribute("ClientAnimAlpha", 1 - (wavesUntil - now) / 0.9)
+		char:SetAttribute("ClientAnimAlpha", 1 - (wavesUntil - now) / (ABILITY.Duration or 1.55))
 		trailOn = true
 	elseif now < dashActiveUntil then
 		char:SetAttribute("ClientAnimState", "Dash")

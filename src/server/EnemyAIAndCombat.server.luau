@@ -820,19 +820,39 @@ CombatAction.OnServerEvent:Connect(function(player, actionType, payload, variant
 		local flatGoal = Vector3.new(goal.X - origin.X, 0, goal.Z - origin.Z)
 		local travel = math.max(8, flatGoal.Magnitude)
 		local dirGoal = if flatGoal.Magnitude > 0.5 then flatGoal.Unit else aimLook
-		CombatVFXEvent:FireAllClients("PlayerWaves", origin, ab.Color, ab.Waves, { dir = dirGoal, goal = goal, target = if target then target.model else nil })
-		for w = 1, ab.Waves do
-			local launchDelay = (w - 1) * ab.WaveInterval + 0.16
+		-- 10/12: cada onda nasce numa batida da animacao (ab.Beats) e voa um tempo deterministico; o cliente recebe os
+		-- mesmos tempos, entao o impacto visual e o dano acontecem juntos (sem dano antes/depois do efeito)
+		local flight = math.clamp(travel / ab.WaveSpeed, 0.28, 0.85)
+		local t0 = workspace:GetServerTimeNow()
+		local ch = player.Character
+		if ch then
+			ch:SetAttribute("WavesT0", t0)
+		end
+		local beats = ab.Beats or { 0.3, 0.62, 1.02 }
+		local mult = { 0.85, 0.85, 1.5 }
+		-- morte/respawn durante a animacao cancela as ondas que ainda nao foram lancadas
+		local castHum = ch and ch:FindFirstChildOfClass("Humanoid")
+		local launched = {}
+		local function alive()
+			return castHum ~= nil and castHum.Health > 0 and player.Character == ch
+		end
+		CombatVFXEvent:FireAllClients("PlayerWaves", origin, ab.Color, #beats, { dir = dirGoal, goal = goal, target = if target then target.model else nil, t0 = t0, flight = flight, caster = player })
+		for w = 1, #beats do
+			local launchDelay = beats[w]
+			local isLast = w == #beats
 			local hitSet = {}
+			task.delay(math.max(0, launchDelay - 0.03), function()
+				launched[w] = alive()
+			end)
 			-- o alvo sempre e atingido (a onda o persegue); inimigos no caminho tambem sofrem o corte
 			if target then
 				local e = target
 				hitSet[e] = true
-				task.delay(launchDelay + travel / ab.WaveSpeed, function()
-					if e.alive and player.Parent then
+				task.delay(launchDelay + flight, function()
+					if e.alive and player.Parent and launched[w] then
 						local isCrit = math.random() < CombatConfig.PLAYER.CritChance * 0.5
-						local dmg = math.floor(baseDmg * ab.DamageMultiplier * (if isCrit then CombatConfig.PLAYER.CritMultiplier else 1) + 0.5)
-						applyHitToEnemy(player, e, dmg, isCrit, w == ab.Waves, nil)
+						local dmg = math.floor(baseDmg * ab.DamageMultiplier * mult[w] * (if isCrit then CombatConfig.PLAYER.CritMultiplier else 1) + 0.5)
+						applyHitToEnemy(player, e, dmg, isCrit, isLast, nil)
 					end
 				end)
 			end
@@ -843,9 +863,9 @@ CombatAction.OnServerEvent:Connect(function(player, actionType, payload, variant
 					local lateral = (info.flat - dirGoal * along).Magnitude
 					if along > -2 and lateral <= ab.WaveHalfWidth + e.root.Size.X * 0.5 then
 						hitSet[e] = true
-						task.delay(launchDelay + math.max(0, along) / ab.WaveSpeed, function()
-							if e.alive and player.Parent then
-								local dmg = math.floor(baseDmg * ab.DamageMultiplier * 0.8 + 0.5)
+						task.delay(launchDelay + flight * math.clamp(along / travel, 0, 1), function()
+							if e.alive and player.Parent and launched[w] then
+								local dmg = math.floor(baseDmg * ab.DamageMultiplier * mult[w] * 0.8 + 0.5)
 								applyHitToEnemy(player, e, dmg, false, false, nil)
 							end
 						end)

@@ -159,6 +159,22 @@ AnimationProfiles.PROFILES = {
 
 -- Avalia a pose completa de corpo inteiro (Root, Neck, LeftArm, RightArm, LeftLeg, RightLeg, WeaponR, WeaponL)
 -- respeitando estritamente o eixo frontal -Z para que TODOS avancem, girem e ataquem para a frente!
+-- 10/12: quadros-chave da Ressonancia Tung (a = fracao de 1.55s). Batidas em a=0.194, 0.40, 0.658 (CombatConfig.Beats).
+-- { a, rootY, rootZ, rootP, rootYaw, neckP, neckY, rAx, rAy, rAz, lAx, lAy, lAz, lLeg, rLeg, wpn, curva(1=golpe 2=acompanha) }
+local WAVES_KEYS = {
+	{ 0.000, 0.00, 0.00, 0, 0, 0, 0, 20, 0, 15, 0, 0, -15, 0.00, 0.00, 0, 0 },
+	{ 0.120, -0.12, 0.12, 4, -38, 4, 16, 138, -55, 34, 22, 0, -26, 0.18, -0.22, 8, 0 },
+	{ 0.194, -0.20, -0.30, -12, 8, 8, -4, 58, 8, 30, -18, 0, -30, 0.42, -0.36, 42, 1 },
+	{ 0.250, -0.15, -0.26, -10, 38, 6, -16, 14, 52, 30, -28, 0, -30, 0.36, -0.30, 30, 2 },
+	{ 0.330, -0.12, -0.16, -4, 46, 4, -20, 66, 68, 40, 12, 0, -22, 0.10, 0.05, 18, 0 },
+	{ 0.400, -0.20, -0.32, -14, -10, 8, 8, 56, -14, 26, -24, 0, -30, -0.34, 0.40, 42, 1 },
+	{ 0.460, -0.14, -0.24, -10, -36, 6, 16, 24, -48, 30, -20, 0, -28, -0.28, 0.34, 26, 2 },
+	{ 0.565, 0.42, 0.10, 12, -6, -10, 0, 168, -4, 10, 158, 4, -10, 0.30, 0.22, -12, 0 },
+	{ 0.658, -0.52, -0.50, -30, 0, 20, 0, -28, 0, 10, -24, 0, -10, 0.58, -0.46, 46, 1 },
+	{ 0.760, -0.44, -0.42, -24, 0, 16, 0, -20, 0, 12, -16, 0, -12, 0.50, -0.40, 40, 2 },
+	{ 1.000, 0.00, 0.00, 0, 0, 0, 0, 20, 0, 15, 0, 0, -15, 0.00, 0.00, 0, 0 },
+}
+
 function AnimationProfiles.evaluatePose(profileKey, state, clock, phaseSeed, moveSpeedNorm, comboStep, actionAlpha, lookYaw, lookPitch, turnRate)
 	local p = AnimationProfiles.PROFILES[profileKey] or AnimationProfiles.PROFILES.PlayerTungTung
 	local t = clock + (phaseSeed or 0)
@@ -495,28 +511,35 @@ function AnimationProfiles.evaluatePose(profileKey, state, clock, phaseSeed, mov
 		rLegT = CFrame.Angles(-0.25 * crouch + 0.2 * roar, 0, math.rad(12 + 6 * roar))
 
 	elseif state == "Waves" then
-		-- Ressonancia Tung: tres batidas ritmicas do bastao (direita, esquerda, golpe descendente) — cada onda nasce no impacto
-		local beat = math.clamp(a * 3, 0, 2.999)
-		local idx = math.floor(beat) + 1
-		local f = beat - math.floor(beat)
-		local snap = math.sin(math.clamp(f / 0.45, 0, 1) * math.pi * 0.5)
-		local settle = math.clamp((f - 0.45) / 0.55, 0, 1)
-		local sideSign = if idx == 2 then -1 else 1
-		if idx < 3 then
-			rootT = CFrame.new(0, -0.15 * snap, -0.35 * snap) * CFrame.Angles(-0.2 * snap, math.rad(sideSign * (-40 + 80 * snap)), 0)
-			neckT = CFrame.Angles(0.1 * snap + headP, math.rad(-sideSign * 20 * snap) + headY, 0)
-			rArmT = CFrame.Angles(math.rad(130 - 150 * snap + 20 * settle), math.rad(sideSign * (-50 + 100 * snap)), math.rad(30))
-			lArmT = CFrame.Angles(math.rad(-30 * snap), 0, math.rad(-30))
-		else
-			local lift = 1 - snap
-			rootT = CFrame.new(0, 0.5 * lift - 0.45 * snap, -0.5 * snap) * CFrame.Angles(0.2 * lift - 0.5 * snap, 0, 0)
-			neckT = CFrame.Angles(-0.15 * lift + 0.35 * snap + headP, headY, 0)
-			rArmT = CFrame.Angles(math.rad(170 - 210 * snap), 0, math.rad(10))
-			lArmT = CFrame.Angles(math.rad(160 - 195 * snap), 0, math.rad(-10))
+		-- 10/12: Ressonancia Tung refeita (1.55s): antecipacao -> batida 1 (corte diagonal da direita) -> batida 2 (revés
+		-- encadeado no embalo) -> salto curto com o bastao acima da cabeca -> batida 3 (golpe no chao) -> recuperacao.
+		-- Quadros-chave com aceleracao para dentro de cada batida e desaceleracao no acompanhamento (sem "travadas").
+		-- Canais: rootY rootZ rootP rootYaw neckP neckY rAx rAy rAz lAx lAy lAz lLeg rLeg wpn
+		local K = WAVES_KEYS
+		local i = 1
+		while i < #K - 1 and a >= K[i + 1][1] do
+			i += 1
 		end
-		lLegT = CFrame.Angles(0.45 * snap, 0, math.rad(-8))
-		rLegT = CFrame.Angles(-0.4 * snap, 0, math.rad(8))
-		wpnRT = CFrame.Angles(math.rad(40 * snap), 0, 0)
+		local k0, k1 = K[i], K[i + 1]
+		local u = math.clamp((a - k0[1]) / math.max(1e-3, k1[1] - k0[1]), 0, 1)
+		if k1[17] == 1 then
+			u = u * u * u -- golpe: acelera ate a batida
+		elseif k1[17] == 2 then
+			u = 1 - (1 - u) ^ 3 -- acompanhamento: sai rapido e assenta
+		else
+			u = u * u * (3 - 2 * u)
+		end
+		local function ch(c)
+			return k0[c] + (k1[c] - k0[c]) * u
+		end
+		local R = math.rad
+		rootT = CFrame.new(0, ch(2), ch(3)) * CFrame.Angles(R(ch(4)), R(ch(5)), 0)
+		neckT = CFrame.Angles(R(ch(6)) + headP, R(ch(7)) + headY, 0)
+		rArmT = CFrame.Angles(R(ch(8)), R(ch(9)), R(ch(10)))
+		lArmT = CFrame.Angles(R(ch(11)), R(ch(12)), R(ch(13)))
+		lLegT = CFrame.Angles(ch(14), 0, R(-8))
+		rLegT = CFrame.Angles(ch(15), 0, R(8))
+		wpnRT = CFrame.Angles(R(ch(16)), 0, 0)
 
 	elseif state == "Flourish" then
 		-- Finalizacao acrobatica: impulso, mortal para tras em espiral e pouso com batida no chao

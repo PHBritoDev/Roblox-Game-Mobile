@@ -12,6 +12,7 @@ local localPlayer = Players.LocalPlayer
 local AnimationProfiles = require(ReplicatedStorage:WaitForChild("AnimationProfiles"))
 local SakuraMeshes = require(ReplicatedStorage:WaitForChild("SakuraMeshes"))
 local CombatClips = require(ReplicatedStorage:WaitForChild("CombatClips"))
+local WAVES_DUR = require(ReplicatedStorage:WaitForChild("CombatConfig")).PLAYER_ABILITY.Duration or 1.55
 
 -- Marcadores de animacao (VFX/sons sincronizados ao quadro do golpe)
 local clipMarkerEvent = ReplicatedStorage:FindFirstChild("ClipMarker") or Instance.new("BindableEvent")
@@ -496,6 +497,17 @@ RunService.RenderStepped:Connect(function(dt)
 		local actionAttr = tostring(char:GetAttribute("ClientAnimState") or "")
 		local comboStep = tonumber(char:GetAttribute("ClientComboStep")) or tonumber(player:GetAttribute("ComboStep")) or 1
 		local actionAlpha = tonumber(char:GetAttribute("ClientAnimAlpha")) or 0
+		-- 10/12: outros jogadores veem as Ondas pelo horario de inicio replicado pelo servidor (WavesT0)
+		if actionAttr == "" then
+			local w0 = tonumber(char:GetAttribute("WavesT0"))
+			if w0 then
+				local el = workspace:GetServerTimeNow() - w0
+				if el >= 0 and el < WAVES_DUR then
+					actionAttr = "Waves"
+					actionAlpha = el / WAVES_DUR
+				end
+			end
+		end
 		local isSprintingAttr = (char:GetAttribute("ClientIsSprinting") == true)
 
 		if rec.wasDashing and actionAttr ~= "Dash" then
