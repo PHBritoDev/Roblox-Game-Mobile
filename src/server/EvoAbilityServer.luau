@@ -512,19 +512,31 @@ RUN.LavaOrb = function(ctx)
 		end
 		api.vfx:FireAllClients("EvoAb", goal, ab.color, ab.id .. ":blast",
 			{ caster = player, pos = goal, puddles = puddles, life = ab.puddleLife, r = ab.puddleR, token = ctx.token })
+		-- queimadura: quem pisa na lava fica em chamas por burnDur (renova enquanto estiver dentro); dano por tique com teto
+		local burnUntil = {}
 		local t = 0
-		while t < ab.puddleLife and player.Parent do
+		while t < ab.puddleLife + ab.burnDur and player.Parent do
 			task.wait(ab.burnTick)
 			t += ab.burnTick
+			local now = os.clock()
 			for _, e in ipairs(api.enemies) do
-				if e.alive and (burnCount[e] or 0) < ab.burnMaxTicks then
-					for _, p in ipairs(puddles) do
-						local d = e.root.Position - p
-						if flat(d).Magnitude <= ab.puddleR + e.root.Size.X * 0.4 and d.Y < e.root.Size.Y + 6 then
-							burnCount[e] = (burnCount[e] or 0) + 1
-							api.applyHit(player, e, ctx:dmg(ab.dmgBurn), false, false, nil)
-							break
+				if e.alive then
+					if t <= ab.puddleLife then
+						for _, p in ipairs(puddles) do
+							local d = e.root.Position - p
+							if flat(d).Magnitude <= ab.puddleR + e.root.Size.X * 0.4 and d.Y < e.root.Size.Y + 6 then
+								if (burnUntil[e] or 0) < now then
+									api.vfx:FireAllClients("EvoAb", e.root.Position, ab.color, ab.id .. ":burn",
+										{ caster = player, target = e.model, dur = ab.burnDur, token = ctx.token })
+								end
+								burnUntil[e] = now + ab.burnDur
+								break
+							end
 						end
+					end
+					if (burnUntil[e] or 0) > now and (burnCount[e] or 0) < ab.burnMaxTicks then
+						burnCount[e] = (burnCount[e] or 0) + 1
+						api.applyHit(player, e, ctx:dmg(ab.dmgBurn), false, false, nil)
 					end
 				end
 			end

@@ -63,10 +63,12 @@ A.LIST = {
 		color = Color3.fromRGB(255, 110, 30), color2 = Color3.fromRGB(255, 214, 120),
 	},
 	{
+		-- 10/12: Esfera de Lava — nucleo de magma com crosta girando, formado na mao livre apontada ao alvo; explode em
+		-- cratera, respingos e pocas vivas. Pisar na lava incendeia o inimigo por alguns segundos (queimadura com teto).
 		id = "LavaOrb", name = "Esfera de Lava", short = "ESFERA\nDE LAVA", evo = 3, slot = 2,
-		cd = 13, energy = 35, range = 70, lock = 1.75,
-		formT = 1.25, speed = 95, dmgBlast = 2.4, blastR = 13, puddles = 3, puddleR = 6, puddleLife = 4.5,
-		burnTick = 0.5, dmgBurn = 0.22, burnMaxTicks = 6,
+		cd = 13, energy = 35, range = 70, lock = 2.0,
+		formT = 1.5, speed = 85, dmgBlast = 2.4, blastR = 13, puddles = 3, puddleR = 5.5, puddleLife = 4.5,
+		burnTick = 0.5, burnDur = 2.0, dmgBurn = 0.22, burnMaxTicks = 8,
 		color = Color3.fromRGB(255, 90, 20), color2 = Color3.fromRGB(255, 200, 90),
 	},
 	-- ===================== VULCAO (Evo4: Garra de Ignivar) =====================
