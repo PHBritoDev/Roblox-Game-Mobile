@@ -575,7 +575,8 @@ return function(E)
 			cleanup(token)
 		end)
 		local gy, gmat, gcol = groundInfo(pos)
-		local g = V3(pos.X, gy, pos.Z)
+		local air = pos.Y - gy > 8 -- 12/12: explosao no ar quando o alvo voa (sem cratera/poeira de chao)
+		local g = if air then pos else V3(pos.X, gy, pos.Z)
 		local dustSeq = ColorSequence.new({
 			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 238, 200)),
 			ColorSequenceKeypoint.new(0.35, gcol:Lerp(Color3.fromRGB(230, 190, 140), 0.5)),
@@ -692,8 +693,10 @@ return function(E)
 				VFXKit.shockRing(g + V3(0, 0.6, 0), shockR * 0.75, HOLY_G, shockT * 1.2)
 			end)
 			-- 5) base surge: poeira do chao rolando para fora + riscos de vento rentes ao chao
-			radialDust(token, g, if low then 8 else 16, NumberRange.new(R * 2.0, R * 3.0), dustSeq, ns(6, 16, 24),
-				NumberRange.new(2.2, 3.2), if low then 2 else 4, 0.2)
+			if not air then
+				radialDust(token, g, if low then 8 else 16, NumberRange.new(R * 2.0, R * 3.0), dustSeq, ns(6, 16, 24),
+					NumberRange.new(2.2, 3.2), if low then 2 else 4, 0.2)
+			end
 			for i = 1, (if low then 12 else 30) do
 				local ang = i / (if low then 12 else 30) * math.pi * 2 + rand() * 0.15
 				local dv = V3(cos(ang), 0.03 + rand() * 0.06, sin(ang)).Unit
@@ -711,8 +714,10 @@ return function(E)
 			})
 			windDust:Emit(if low then 40 else 110)
 			-- 6) cratera (placas do chao erguidas) + rochas arremessadas longe com rastro de poeira
-			holyCrater(token, g, R * 0.5, low)
-			for _ = 1, (if low then 5 else 12) do
+			if not air then
+				holyCrater(token, g, R * 0.5, low)
+			end
+			for _ = 1, (if air then 0 elseif low then 5 else 12) do
 				local s = 1.2 + rand() * 2.4
 				local rock = own(token, part({ Size = V3(s, s * 0.8, s * 0.9), Color = gcol, Material = gmat }))
 				rock.Material = gmat
@@ -1341,7 +1346,8 @@ return function(E)
 			cleanup(token)
 		end)
 		local gy = groundInfo(pos)
-		local g = V3(pos.X, gy, pos.Z)
+		local air = pos.Y - gy > 8
+		local g = if air then pos else V3(pos.X, gy, pos.Z)
 		local P = c.data.pillar
 		if P then
 			local t0 = os.clock()
@@ -1503,9 +1509,11 @@ return function(E)
 			end
 		end)
 		-- 6) onda de poeira de luz rente ao chao + aneis
-		radialDust(token, g, if low then 8 else 14, NumberRange.new(R * 1.6, R * 2.4),
-			ColorSequence.new({ ColorSequenceKeypoint.new(0, Color3.fromRGB(235, 245, 255)), ColorSequenceKeypoint.new(0.4, AUR_C),
-				ColorSequenceKeypoint.new(1, AUR_V) }), ns(5, 14, 20), NumberRange.new(1.6, 2.4), if low then 2 else 3, 0.45)
+		if not air then
+			radialDust(token, g, if low then 8 else 14, NumberRange.new(R * 1.6, R * 2.4),
+				ColorSequence.new({ ColorSequenceKeypoint.new(0, Color3.fromRGB(235, 245, 255)), ColorSequenceKeypoint.new(0.4, AUR_C),
+					ColorSequenceKeypoint.new(1, AUR_V) }), ns(5, 14, 20), NumberRange.new(1.6, 2.4), if low then 2 else 3, 0.45)
+		end
 		VFXKit.shockRing(g + V3(0, 0.4, 0), R * 1.4, HOLY_W, 0.5)
 		task.delay(0.07, function()
 			VFXKit.shockRing(g + V3(0, 0.6, 0), R * 2.0, AUR_T, 0.75)
@@ -1513,8 +1521,10 @@ return function(E)
 		task.delay(0.14, function()
 			VFXKit.shockRing(g + V3(0, 0.8, 0), R * 2.5, AUR_V, 0.95)
 		end)
-		-- 7) cratera (placas do chao e rochas suspensas)
-		holyCrater(token, g, R * 0.45, low)
+		-- 7) cratera (placas do chao e rochas suspensas) - so no chao
+		if not air then
+			holyCrater(token, g, R * 0.45, low)
+		end
 		-- 8) raios de aurora caindo em volta (poucos, finos)
 		for _ = 1, (if low then 2 else 5) do
 			task.delay(0.1 + rand() * 0.7, function()
@@ -1528,7 +1538,7 @@ return function(E)
 		-- 9) cortinas de aurora subindo do chao em volta da cratera (assinatura da habilidade)
 		local host = anchorHost(token)
 		local cur = {}
-		for i = 1, (if low then 4 else 9) do
+		for i = 1, (if air then 0 elseif low then 4 else 9) do
 			local ang = i / (if low then 4 else 9) * math.pi * 2 + rand() * 0.3
 			local rr = R * (0.55 + rand() * 0.35)
 			local p0 = g + V3(cos(ang) * rr, 0, sin(ang) * rr)
@@ -2470,15 +2480,16 @@ return function(E)
 	local COS_V = Color3.fromRGB(150, 80, 255)
 	local COS_P = Color3.fromRGB(255, 110, 220)
 	local COS_D = Color3.fromRGB(26, 10, 56)
-	local function portalLayout(center, n, r, seed)
+	local function portalLayout(center, n, r, seed, air)
 		local rng = Random.new(seed)
 		local list = {}
 		for i = 1, n do
 			local a = (i - 1) / n * math.pi * 2 + rng:NextNumber(-0.12, 0.12)
-			local h = 8 + rng:NextNumber(0, 15)
+			-- no ar os portais cercam o alvo em todas as alturas (esfera), no chao ficam acima dele
+			local h = if air then rng:NextNumber(-9, 12) else 8 + rng:NextNumber(0, 15)
 			local rr = r * rng:NextNumber(0.85, 1.12)
 			local p = center + V3(cos(a) * rr, h, sin(a) * rr)
-			list[i] = { pos = p, look = center + V3(0, 4, 0), d = rng:NextNumber(7, 9.5), delay = (i - 1) * 0.07 + rng:NextNumber(0, 0.05), spin = rng:NextNumber(0.8, 1.3) }
+			list[i] = { pos = p, look = center + (if air then Vector3.zero else V3(0, 4, 0)), d = rng:NextNumber(7, 9.5), delay = (i - 1) * 0.07 + rng:NextNumber(0, 0.05), spin = rng:NextNumber(0.8, 1.3) }
 		end
 		return list
 	end
@@ -2494,7 +2505,7 @@ return function(E)
 		local n = tonumber(d.count) or 12
 		local life = tonumber(d.life) or 7
 		local low = lowQ()
-		local L = portalLayout(center, n, tonumber(d.r) or 24, tonumber(d.seed) or 1)
+		local L = portalLayout(center, n, tonumber(d.r) or 24, tonumber(d.seed) or 1, d.air == true)
 		local c = castOf(token)
 		c.keep = true
 		task.delay(life + 1.2, function()
@@ -2795,9 +2806,14 @@ return function(E)
 			return if hrp then hrp.Position else goal
 		end
 		local hitN = 0
+		local gap = tonumber(d.gap) or 0.12
+		local emerge = tonumber(d.emerge) or 0.28
+		local nP = #c.data.portals
 		for i, pm in ipairs(c.data.portals) do
 			local M = pm.M
-			task.delay((i - 1) * 0.025, function()
+			-- uma espada apos a outra, alternando lados do anel (passo 5: cruza o campo de batalha)
+			local order = ((i - 1) * 5) % math.max(1, nP)
+			task.delay(order * gap, function()
 				if not pm.a.Parent or (low and i % 2 == 0) then
 					return
 				end
@@ -2807,7 +2823,7 @@ return function(E)
 				local nrm = (M.look - M.pos).Unit
 				local inside = M.pos - nrm * (len + 0.5)
 				-- nasce de dentro do vazio: desliza para fora pela abertura, de ponta
-				every(token, 0.28, function(a)
+				every(token, emerge, function(a)
 					local e = 1 - (1 - a) ^ 2
 					local tip = inside:Lerp(M.pos + nrm * 1.2, e)
 					local dir = (aimPos() - tip)
@@ -2831,7 +2847,8 @@ return function(E)
 					end, function()
 						S.fly(false)
 						hitN += 1
-						VFXKit.impact(prev, COS_P, 0.5)
+						VFXKit.impact(prev, COS_P, 0.8)
+						VFXKit.shockRing(prev, 3.5, if hitN % 2 == 0 then COS_P else COS_V, 0.3, CFrame.Angles(rand() * 3, rand() * 3, 0))
 						S.hide()
 						task.delay(0.45, function()
 							if S.model.Parent then
@@ -2842,7 +2859,7 @@ return function(E)
 				end)
 			end)
 		end
-		task.delay(0.28 + travel + 0.05, function()
+		task.delay((nP - 1) * gap + emerge + travel + 0.05, function()
 			cosmicRupture(token, aimPos(), if final then 11 else 7, final)
 		end)
 		sfx(LUNGE, goal, 0.6, 1.4)

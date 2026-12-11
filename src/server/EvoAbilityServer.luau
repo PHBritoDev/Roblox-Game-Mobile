@@ -329,6 +329,32 @@ local function rootLift(ctx)
 	return ctx.hum.HipHeight + ctx.root.Size.Y * 0.5
 end
 
+-- 12/12: combate aereo. Um ponto esta "no alto" quando passa de 8 studs sobre o chao.
+local function isHigh(p: Vector3): boolean
+	return p.Y - api.groundYAt(p.X, p.Z) > 8
+end
+-- onde o golpe deve acontecer: no proprio alvo se ele estiver voando; senao no chao sob ele
+-- (sem alvo e mirando no ar, fica na altura da mira)
+local function strikeAt(ctx): Vector3
+	local p = ctx:targetPos()
+	local e = ctx.target
+	if e and e.alive then
+		return if isAirborne(e) then p else groundAt(p)
+	end
+	return if isHigh(p) then p else groundAt(p)
+end
+-- onde o personagem termina depois de uma habilidade aerea: se comecou voando, volta para a altura em que estava
+local function restAfter(ctx, from: Vector3, top: Vector3): Vector3
+	if isHigh(from) then
+		return from
+	end
+	return groundAt(top) + Vector3.new(0, rootLift(ctx), 0)
+end
+-- posicao de reposicionamento/soltura de um inimigo (voador fica no ar)
+local function holdPos(e, p: Vector3): Vector3
+	return if e and isAirborne(e) then p else groundAt(p)
+end
+
 ---------------------------------------------------------------------------
 -- HABILIDADES
 ---------------------------------------------------------------------------
@@ -384,9 +410,19 @@ RUN.SakuraPetalEvolution = function(ctx)
 	ctx:act("AB_PetalGiantSlash", 1)
 	local start = groundAt(o + dir * 5)
 	local len = math.clamp(flat(goal - o).Magnitude, ab.waveMin, ab.range) + 4
-	local flight = len / ab.waveSpeed
 	local endPos = groundAt(o + dir * len)
-	ctx:fx("release", { dir = dir, start = start, endPos = endPos, slam = ab.slamT - ab.releaseT, flight = flight, len = len })
+	-- 12/12: no ar (personagem voando ou alvo voando) a onda corre em linha reta pelo ar ate o alvo
+	local aerial = isHigh(o) or (ctx.target ~= nil and isAirborne(ctx.target))
+	local d3 = dir
+	if aerial then
+		local v = goal - o
+		d3 = if v.Magnitude > 1 then v.Unit else dir
+		len = math.clamp(v.Magnitude, ab.waveMin, ab.range) + 4
+		start = o + d3 * 5
+		endPos = o + d3 * len
+	end
+	local flight = len / ab.waveSpeed
+	ctx:fx("release", { dir = dir, start = start, endPos = endPos, slam = ab.slamT - ab.releaseT, flight = flight, len = len, air = aerial })
 	if not ctx:at(ab.slamT) then
 		return
 	end
@@ -394,9 +430,9 @@ RUN.SakuraPetalEvolution = function(ctx)
 	for _, e in ipairs(api.enemies) do
 		if e.alive and e.root then
 			local d = e.root.Position - start
-			local along = flat(d):Dot(dir)
-			local lateral = (flat(d) - dir * along).Magnitude
-			if along >= -3 and along <= len + 2 and lateral <= ab.laneW + e.root.Size.X * 0.5 and math.abs(d.Y) < 24 then
+			local along = if aerial then d:Dot(d3) else flat(d):Dot(dir)
+			local lateral = if aerial then (d - d3 * along).Magnitude else (flat(d) - dir * along).Magnitude
+			if along >= -3 and along <= len + 2 and lateral <= ab.laneW + e.root.Size.X * 0.5 and (aerial or math.abs(d.Y) < 24) then
 				task.delay(math.max(0, along) / ab.waveSpeed, function()
 					if ctx.player.Parent and e.alive then
 						ctx:hit(e, ab.dmgWave, "wave", true, dir)
@@ -408,7 +444,7 @@ RUN.SakuraPetalEvolution = function(ctx)
 	if not ctx:at(ab.slamT + flight) then
 		return
 	end
-	local burstPos = if ctx:targetAlive() and flat(ctx:targetPos() - endPos).Magnitude < ab.burstR then groundAt(ctx:targetPos()) else endPos
+	local burstPos = if ctx:targetAlive() and flat(ctx:targetPos() - endPos).Magnitude < ab.burstR then strikeAt(ctx) else endPos
 	ctx:hitRadius(burstPos, ab.burstR, ab.dmgBurst, "burst", { heavy = true })
 	ctx:fx("impact", { pos = burstPos, dir = dir, r = ab.burstR })
 	ctx:at(ab.lock)
@@ -500,7 +536,7 @@ RUN.LavaOrb = function(ctx)
 	end
 	ctx:act("AB_Throw", 1)
 	local from = ctx.root.Position + Vector3.new(0, 1.5, 0)
-	local goal = groundAt(ctx:targetPos())
+	local goal = strikeAt(ctx)
 	local travel = math.clamp((goal - from).Magnitude / ab.speed, 0.15, 0.9)
 	ctx:fx("throw", { from = from, goal = goal, travel = travel })
 	local player = ctx.player
@@ -560,7 +596,8 @@ RUN.MeteorShower = function(ctx)
 		return
 	end
 	ctx:act("AB_ThrowUp", 1)
-	local center = groundAt(ctx:targetPos())
+	local center = strikeAt(ctx)
+	local aerial = isHigh(center)
 	local apex = center + Vector3.new(0, ab.burstH, 0)
 	ctx:fx("throw", { apex = apex, dur = ab.burstT - ab.throwT })
 	local player = ctx.player
@@ -569,7 +606,8 @@ RUN.MeteorShower = function(ctx)
 	for i = 1, ab.chunks do
 		local a = i * 2.39996 + math.random() * 0.5
 		local r = if i == 1 then 0 else ab.spread * math.sqrt((i - 1) / (ab.chunks - 1)) * (0.8 + math.random() * 0.3)
-		table.insert(spots, groundAt(center + Vector3.new(math.cos(a), 0, math.sin(a)) * r))
+		local sp = center + Vector3.new(math.cos(a), 0, math.sin(a)) * r
+		table.insert(spots, if aerial then sp else groundAt(sp))
 		gaps[i] = ab.fallGap * (0.7 + math.random() * 0.6)
 	end
 	ctx:spawnLinger(function()
@@ -655,7 +693,7 @@ RUN.MagmaColossalSword = function(ctx)
 	if not ctx:at(ab.descendT) then
 		return
 	end
-	local down = groundAt(top) + Vector3.new(0, rootLift(ctx), 0)
+	local down = restAfter(ctx, from, top)
 	ctx:act("AB_Land", 0.8)
 	ctx:move({ kind = "path", from = top, to = down, dur = 0.75, ease = "in", face = ctx.aim })
 	if not ctx:at(ab.descendT + 0.75) then
@@ -732,7 +770,11 @@ RUN.DimensionalAbyss = function(ctx)
 	local dir = unitFlat(tp - o, ctx.aim)
 	-- a fenda nasce entre o personagem e o alvo, no ar, de frente para o personagem
 	local dist = flat(tp - o).Magnitude
-	local riftPos = groundAt(o + dir * math.clamp(dist * 0.45, 8, 22)) + Vector3.new(0, ab.riftH, 0)
+	local riftBase = o + dir * math.clamp(dist * 0.45, 8, 22)
+	local riftPos = groundAt(riftBase) + Vector3.new(0, ab.riftH, 0)
+	if isHigh(o) or (tgt and isAirborne(tgt)) then
+		riftPos = Vector3.new(riftBase.X, math.max(riftPos.Y, (o.Y + tp.Y) * 0.5 + 6), riftBase.Z)
+	end
 	-- 1) rasgo inicial: o personagem forca a realidade (rachaduras crescem no ar)
 	ctx:fx("tear", { pos = riftPos, dir = dir, dur = ab.openT })
 	if not ctx:at(ab.openT) then
@@ -818,7 +860,8 @@ RUN.PhantomHundredCuts = function(ctx)
 	ctx:act("AB_Iaido", 1)
 	ctx:fx("stance", {})
 	local tPos = tgt.root.Position
-	ctx.restore = { [tgt] = groundAt(tPos) }
+	ctx.restore = { [tgt] = holdPos(tgt, tPos) }
+	local tAir = isAirborne(tgt)
 	ctx:control(tgt, function()
 		return CFrame.new(tPos) * CFrame.Angles(0, tgt.yaw or 0, 0)
 	end, false)
@@ -832,7 +875,7 @@ RUN.PhantomHundredCuts = function(ctx)
 	end
 	local o = ctx.root.Position
 	local away = unitFlat(tPos - o, ctx.aim)
-	local behind = groundAt(tPos + away * ab.behind) + Vector3.new(0, rootLift(ctx), 0)
+	local behind = if tAir or isHigh(o) then tPos + away * ab.behind else groundAt(tPos + away * ab.behind) + Vector3.new(0, rootLift(ctx), 0)
 	ctx:move({ kind = "path", from = behind, to = behind, dur = 0.01, face = -away, hold = true })
 	ctx.char:SetAttribute("AbHidden", nil)
 	ctx:fx("appear", { pos = behind, dir = -away })
@@ -861,7 +904,7 @@ RUN.PhantomHundredCuts = function(ctx)
 	if ctx:targetAlive() then
 		ctx:hit(tgt, ab.dmgFinal, "final", true, nil)
 	end
-	ctx:release(tgt, groundAt(tPos))
+	ctx:release(tgt, if tAir then tPos else groundAt(tPos))
 	ctx:at(ab.lock)
 end
 
@@ -900,7 +943,7 @@ RUN.CelestialSpear = function(ctx)
 		return
 	end
 	-- 4) impacto: acerto direto + explosao celestial (eventos separados)
-	local hitPos = groundAt(goal)
+	local hitPos = if isHigh(goal) then goal else groundAt(goal)
 	if tgt and tgt.alive and (tgt.root.Position - goal).Magnitude < 16 then
 		hitPos = tgt.root.Position
 		ctx:hit(tgt, ab.dmgDirect, "direct", true, nil)
@@ -920,7 +963,7 @@ RUN.CelestialSpear = function(ctx)
 	end
 	ctx.char:SetAttribute("WeaponHidden", nil)
 	-- 6) desce
-	local down = groundAt(perch) + Vector3.new(0, rootLift(ctx), 0)
+	local down = if isHigh(from) then from else groundAt(perch) + Vector3.new(0, rootLift(ctx), 0)
 	ctx:act("AB_Land", 0.8)
 	ctx:move({ kind = "path", from = perch, to = down, dur = 0.6, ease = "in", face = dir })
 	if not ctx:at(ab.throwT + travel + ab.returnT + ab.returnDur + 0.6) then
@@ -942,7 +985,7 @@ RUN.DivineRelease = function(ctx)
 	if not ctx:at(ab.beamT) then
 		return
 	end
-	local goal = groundAt(ctx:targetPos())
+	local goal = strikeAt(ctx)
 	ctx:act("AB_AuroraStrike", 1)
 	ctx:fx("beam", { goal = goal, travel = ab.impactT - ab.beamT })
 	if not ctx:at(ab.impactT) then
@@ -1076,7 +1119,7 @@ RUN.ColossalCelestialSword = function(ctx)
 		return
 	end
 	ctx:act("AB_SummonPoint", 1)
-	local tp = groundAt(ctx:targetPos())
+	local tp = strikeAt(ctx)
 	ctx:fx("summon", { pos = tp + Vector3.new(0, ab.swordH + ab.portalUp, 0), ground = tp, len = ab.swordH, form = ab.formDur })
 	if not ctx:at(ab.dropT) then
 		return
@@ -1084,12 +1127,13 @@ RUN.ColossalCelestialSword = function(ctx)
 	-- alvo no ar: a espada e teleguiada ate ele (o cliente segue o modelo durante a queda); no chao: crava no chao
 	local tgt = ctx.target
 	local homing = tgt ~= nil and isAirborne(tgt)
-	local goal = if homing then tgt.root.Position else groundAt(ctx:targetPos())
-	ctx:fx("drop", { goal = goal, travel = ab.impactT - ab.dropT, homing = homing, target = if homing then tgt.model else nil })
+	local goal = if homing then tgt.root.Position else strikeAt(ctx)
+	homing = homing or isHigh(goal)
+	ctx:fx("drop", { goal = goal, travel = ab.impactT - ab.dropT, homing = homing, target = if homing and tgt then tgt.model else nil })
 	if not ctx:at(ab.impactT) then
 		return
 	end
-	if homing and tgt.alive then
+	if homing and tgt and tgt.alive and isAirborne(tgt) then
 		goal = tgt.root.Position
 	end
 	local direct = ctx:targetAlive() and (if homing then (ctx:targetPos() - goal).Magnitude < 14 else flat(ctx:targetPos() - goal).Magnitude < 12)
@@ -1111,7 +1155,7 @@ RUN.ColossalCelestialSword = function(ctx)
 	if not ctx:at(ab.descendT) then
 		return
 	end
-	local down = groundAt(top) + Vector3.new(0, rootLift(ctx), 0)
+	local down = restAfter(ctx, from, top)
 	ctx:act("AB_Land", 0.8)
 	ctx:move({ kind = "path", from = top, to = down, dur = 0.7, ease = "in", face = ctx.aim })
 	if not ctx:at(ab.descendT + 0.75) then
@@ -1125,9 +1169,10 @@ end
 RUN.CelestialMirrors = function(ctx)
 	local ab = ctx.ab
 	ctx:act("AB_HandRaise", 1)
-	local center = groundAt(ctx:targetPos())
+	local center = strikeAt(ctx)
+	local aerial = isHigh(center)
 	local seed = math.random(1, 1e6)
-	ctx:fx("mirrors", { center = center, count = ab.mirrors, r = ab.ringR, seed = seed, gap = ab.appearGap, life = ab.endT })
+	ctx:fx("mirrors", { center = center, count = ab.mirrors, r = ab.ringR, seed = seed, gap = ab.appearGap, life = ab.endT, air = aerial })
 	local player = ctx.player
 	ctx:spawnLinger(function()
 		for k, vt in ipairs(ab.volleyT) do
@@ -1142,19 +1187,23 @@ RUN.CelestialMirrors = function(ctx)
 			local travel = math.clamp(ab.ringR / ab.swordSpeed + 0.12, 0.15, 0.6)
 			api.vfx:FireAllClients("EvoAb", goal, ab.color, ab.id .. ":volley",
 				{ caster = player, center = center, goal = goal, k = k, count = ab.mirrors, r = ab.ringR, seed = seed, travel = travel, token = ctx.token,
-					target = if ctx.target and ctx.target.alive then ctx.target.model else nil })
-			task.delay(travel + 0.25, function()
-				if not player.Parent then
-					return
-				end
-				local tgt = ctx.target
-				if tgt and tgt.alive and (tgt.root.Position - goal).Magnitude < 16 then
-					for m = 1, ab.mirrors do
+					gap = ab.swordGap, emerge = ab.emergeT, target = if ctx.target and ctx.target.alive then ctx.target.model else nil })
+			-- 12/12: as espadas saem uma apos a outra; cada uma acerta quando chega (o servidor decide cada acerto)
+			for m = 1, ab.mirrors do
+				task.delay((m - 1) * ab.swordGap + ab.emergeT + travel, function()
+					if not player.Parent then
+						return
+					end
+					local tgt = ctx.target
+					if tgt and tgt.alive and (tgt.root.Position - goal).Magnitude < 24 then
 						ctx:hit(tgt, ab.dmgSword, "v" .. k .. "_" .. m, m == ab.mirrors, nil)
 					end
-				end
-				ctx:hitRadius(goal, 9, ab.dmgSword * 3, "vs" .. k, { exclude = tgt })
-			end)
+					if m == ab.mirrors then
+						local at = if tgt and tgt.alive then tgt.root.Position else goal
+						ctx:hitRadius(at, 9, ab.dmgSword * 3, "vs" .. k, { exclude = tgt })
+					end
+				end)
+			end
 		end
 	end)
 	ctx:at(ab.lock)
@@ -1209,7 +1258,8 @@ function S.request(player: Player, slot: number, hint)
 		t0 = now, st0 = Workspace:GetServerTimeNow(), target = target, aim = if target then unitFlat(target.root.Position - root.Position, aim) else aim,
 		baseDmg = api.baseDamage(player), hits = {}, counts = {}, controlled = {},
 	}, Ctx)
-	ctx.aimPoint = groundAt(root.Position + ctx.aim * math.min(ab.range, 30)) + Vector3.new(0, 3, 0)
+	ctx.aimPoint = if isHigh(root.Position) then root.Position + ctx.aim * math.min(ab.range, 30)
+		else groundAt(root.Position + ctx.aim * math.min(ab.range, 30)) + Vector3.new(0, 3, 0)
 	busy[player] = ctx
 	char:SetAttribute("AbilityLock", Workspace:GetServerTimeNow() + ab.lock)
 	-- 10/12: cargas longas deixam andar (as pernas seguem a locomocao; golpes/dash continuam travados)

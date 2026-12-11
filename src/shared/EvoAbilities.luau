@@ -167,7 +167,7 @@ A.LIST = {
 		-- 12 portais cosmicos ao redor do alvo; a cada 2 s cada portal dispara uma espada cosmica teleguiada (3 rajadas)
 		id = "CelestialMirrors", name = "Portais Cosmicos", short = "PORTAIS\nCOSMICOS", evo = 8, slot = 3,
 		cd = 24, energy = 60, range = 70, lock = 1.3,
-		mirrors = 12, ringR = 24, appearGap = 0.07, volleyT = { 1.6, 3.6, 5.6 }, endT = 7.0, swordSpeed = 120,
+		mirrors = 12, ringR = 24, appearGap = 0.07, volleyT = { 1.3, 3.4, 5.5 }, endT = 7.8, swordSpeed = 120, swordGap = 0.12, emergeT = 0.28,
 		dmgSword = 0.32, maxVolleyHits = 12,
 		color = Color3.fromRGB(220, 240, 255), color2 = Color3.fromRGB(255, 226, 160),
 	},

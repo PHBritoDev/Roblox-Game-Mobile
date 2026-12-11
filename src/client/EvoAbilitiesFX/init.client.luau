@@ -1832,11 +1832,16 @@ do
 			if not casts[token] then
 				return
 			end
-			local gy = groundY(start, char)
+			-- 12/12: no ar a onda corre pelo ar ate o alvo (sem marcas no chao)
+			local air = d.air == true
+			local gy = if air then start.Y else groundY(start, char)
 			local s0 = V3(start.X, gy, start.Z)
+			local adir = if air and (endPos - start).Magnitude > 1 then (endPos - start).Unit else dir
 			-- impacto da espada no chao
 			VFXKit.impact(s0 + V3(0, 1, 0), SAKURA, 2.2, dir)
-			VFXKit.groundCrack(s0 + V3(0, 1, 0), 7, SAKURA_DEEP, 1.6)
+			if not air then
+				VFXKit.groundCrack(s0 + V3(0, 1, 0), 7, SAKURA_DEEP, 1.6)
+			end
 			VFXKit.shockRing(s0 + V3(0, 0.3, 0), 14, SAKURA_W, 0.45)
 			VFXKit.emit("Smoke", s0 + V3(0, 0.5, 0), 5, Color3.fromRGB(255, 214, 232))
 			shake(s0, 1.2)
@@ -1878,8 +1883,8 @@ do
 			VFXKit.travelCrescent({
 				color = SAKURA, accent = SAKURA_W, radius = 7.5, duration = flight, emitKey = "Petals", emitCount = 2,
 				getCF = function(a)
-					local p = s0:Lerp(V3(endPos.X, gy, endPos.Z), a) + V3(0, 3.2, 0)
-					return CFrame.lookAt(p, p + dir) * CFrame.Angles(0, 0, rad(90))
+					local p = if air then s0:Lerp(endPos, a) else s0:Lerp(V3(endPos.X, gy, endPos.Z), a) + V3(0, 3.2, 0)
+					return CFrame.lookAt(p, p + adir) * CFrame.Angles(0, 0, rad(90))
 				end,
 			})
 			local side = dir:Cross(V3(0, 1, 0)).Unit
@@ -1888,6 +1893,10 @@ do
 				local k = i / math.max(1, marks)
 				task.delay(flight * k, function()
 					local p = s0:Lerp(endPos, k)
+					if air then
+						VFXKit.emit("Petals", p, 4, SAKURA)
+						return
+					end
 					local y = groundY(p, char)
 					local gp = V3(p.X, y, p.Z)
 					groundPetal(gp + side * (rand() * 4 - 2), dir:Lerp(side * (if i % 2 == 0 then 1 else -1), 0.35), 3 + rand() * 1.6,

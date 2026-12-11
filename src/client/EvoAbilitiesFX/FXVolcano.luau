@@ -763,7 +763,8 @@ return function(E)
 		local low = lowQv()
 		local me = isMe(d)
 		local gy0 = groundInfo(pos, d.char)
-		local g = V3(pos.X, gy0, pos.Z)
+		local air = pos.Y - gy0 > 8 -- 12/12: explodiu no ar (alvo voando): sem cratera, respingos caem no chao
+		local g = if air then pos else V3(pos.X, gy0, pos.Z)
 		-- 1) a crosta estoura em fragmentos, clarão e bola de fogo
 		if c.data.orb then
 			c.data.orb.shatter(V3(0, 10, 0))
@@ -788,7 +789,9 @@ return function(E)
 		ash:Emit(if low then 5 else 10)
 		kill(fb, 2.4)
 		-- 2) chao parte em cratera quente
-		crater(token, g, 7.5, { low = low, life = 2.6, ignore = d.char })
+		if not air then
+			crater(token, g, 7.5, { low = low, life = 2.6, ignore = d.char })
+		end
 		VFXKit.shockRing(g + V3(0, 0.4, 0), 18, MAGMA, 0.45)
 		-- 3) respingos de lava em arco que deixam marcas incandescentes no chao
 		for _ = 1, (if low then 7 else 14) do
@@ -1193,9 +1196,12 @@ return function(E)
 			end
 			-- impacto proprio deste pedaco: cratera do chao, bola de fogo, onda de calor, luz e som com variacao
 			local gy0 = groundInfo(p, d.char)
-			local g = V3(p.X, gy0, p.Z)
-			crater(token, g, R * 0.42, { low = low, life = 2.2, debris = if low then 2 else 4, ignore = d.char,
-				rings = { { r = R * 0.42, n = if low then 4 else 6, s = 1 } } })
+			local air = p.Y - gy0 > 8
+			local g = if air then p else V3(p.X, gy0, p.Z)
+			if not air then
+				crater(token, g, R * 0.42, { low = low, life = 2.2, debris = if low then 2 else 4, ignore = d.char,
+					rings = { { r = R * 0.42, n = if low then 4 else 6, s = 1 } } })
+			end
 			local fb = own(token, part({ Transparency = 1, Size = V3(2, 1, 2), CFrame = CF(g + V3(0, 1, 0)) }))
 			local burst = emitter(fb, {
 				Texture = TEX.AuraFlame, FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4, FlipbookMode = Enum.ParticleFlipbookMode.OneShot,
