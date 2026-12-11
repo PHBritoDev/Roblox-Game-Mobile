@@ -1849,6 +1849,11 @@ do
 	}
 	local SPEAR_UP = { S = { 12, 0, 0 }, C = { 14, 0, 0 }, N = { -14, 0, 0 }, Hd = { -16, 0, 0 }, rUA = { 170, -6, 14 }, rLA = { 8, 0, 0 }, rH = { 0, 0, 90 }, lUA = { 170, 6, -14 },
 		lLA = { 8, 0, 0 }, rUL = { 6, 0, 10 }, lUL = { 6, 0, -10 }, rLL = { -8, 0, 0 }, lLL = { -8, 0, 0 } }
+	-- 10/12: Lanca Celestial — lanca erguida acima da cabeca enquanto cresce em luz (o corpo arqueia levemente)
+	Mv.AB_SpearCharge = {
+		dur = 1.2, weapon = "R",
+		keys = { K(0, {}), K(0.3, SPEAR_UP, { 0, 0.02, 0, 0 }, "out"), K(1.2, mix(SPEAR_UP, { S = { 14, 0, 0 }, C = { 16, 0, 0 } }), { 0, 0.03, 0, 0 }) },
+	}
 	Mv.AB_SpearRaise = {
 		dur = 3.3, weapon = "R",
 		keys = { K(0, {}), K(0.45, SPEAR_UP, { 0, 0.02, 0, 0 }, "out"), K(2.0, mix(SPEAR_UP, { S = { 16, 0, 0 }, C = { 18, 0, 0 } }), { 0, 0.03, 0, 0 }),

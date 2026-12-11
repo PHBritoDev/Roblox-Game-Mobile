@@ -129,8 +129,9 @@ A.LIST = {
 	-- ===================== CEU (Evo7: Arauto da Aurora) =====================
 	{
 		id = "CelestialSpear", name = "Lanca Celestial", short = "LANCA\nCELESTIAL", evo = 7, slot = 1,
-		cd = 13, energy = 35, range = 90, lock = 1.9,
-		leapDur = 0.55, back = 16, up = 9, growT = 0.25, throwT = 1.2, speed = 150, grow = 3,
+		-- 10/12: transformacao propria (halos sobem pela haste, penas de luz espiralam, selo dourado, a lanca real cresce 3x)
+		cd = 13, energy = 35, range = 90, lock = 2.5,
+		leapDur = 0.55, back = 16, up = 9, growT = 0.55, throwT = 1.75, speed = 140, grow = 3,
 		dmgDirect = 2.6, dmgBlast = 1.2, blastR = 10 * M,
 		color = Color3.fromRGB(255, 244, 210), color2 = Color3.fromRGB(160, 220, 255),
 	},

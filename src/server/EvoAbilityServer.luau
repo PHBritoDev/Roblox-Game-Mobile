@@ -262,6 +262,9 @@ function Ctx:finish(reason: string?)
 	if self.char.Parent then
 		self.char:SetAttribute("AbilityLock", nil)
 		self.char:SetAttribute("AbilityFlying", nil)
+		if self.ab and self.ab.id == "CelestialSpear" then
+			self.char:SetAttribute("WeaponScale", nil)
+		end
 		self.char:SetAttribute("AbHidden", nil)
 		if self.char:GetAttribute("Act") and tostring(self.char:GetAttribute("Act")):sub(1, 3) == "AB_" then
 			self.char:SetAttribute("Act", "")
@@ -868,16 +871,21 @@ RUN.CelestialSpear = function(ctx)
 	local tp0 = ctx:targetPos()
 	local dir = unitFlat(tp0 - from, ctx.aim)
 	local perch = from - dir * ab.back + Vector3.new(0, ab.up, 0)
+	ctx.char:SetAttribute("AbilityFlying", true) -- as asas batem enquanto ele recua e paira
 	ctx:act("AB_SpearBackLeap", 1)
 	ctx:move({ kind = "arc", from = from, to = perch, dur = ab.leapDur, apex = 5, face = dir, hold = true })
 	ctx:fx("leap", { from = from, to = perch, dur = ab.leapDur })
 	if not ctx:at(ab.growT) then
 		return
 	end
+	-- transformacao: a lanca real cresce (WeaponScale) enquanto a luz celestial se manifesta
+	ctx:act("AB_SpearCharge", 1)
+	ctx.char:SetAttribute("WeaponScale", ab.grow)
 	ctx:fx("grow", { scale = ab.grow, dur = ab.throwT - ab.growT })
 	if not ctx:at(ab.throwT) then
 		return
 	end
+	ctx.char:SetAttribute("WeaponScale", nil)
 	ctx:act("AB_SpearThrow", 1)
 	local goal = ctx:targetPos()
 	local start = perch + Vector3.new(0, 3, 0)
@@ -903,6 +911,10 @@ RUN.CelestialSpear = function(ctx)
 	end
 	local down = groundAt(perch) + Vector3.new(0, rootLift(ctx), 0)
 	ctx:move({ kind = "path", from = perch, to = down, dur = 0.35, ease = "in", face = dir })
+	if not ctx:at(ab.throwT + 0.65) then
+		return
+	end
+	ctx.char:SetAttribute("AbilityFlying", nil)
 	ctx:at(ab.lock)
 end
 

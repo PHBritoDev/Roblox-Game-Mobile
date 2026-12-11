@@ -2560,118 +2560,50 @@ require(script:WaitForChild("FXInferno"))({
 
 -- ========== 10) INFERNO — Corte Dimensional: no modulo FXInferno ==========
 
--- ========== 11) CEU — Lanca Celestial ==========
-FX["CelestialSpear:leap"] = function(d, token)
-	local root = rootOf(d.char)
-	if not root then
-		return
-	end
-	VFXKit.shockRing(root.Position - V3(0, 2.6, 0), 12, HOLY, 0.4)
-	VFXKit.emit("Petals", root.Position, 12, HOLY) -- penas de luz
-	sfx(WHOOSH, root.Position, 0.7, 0.9)
-end
-FX["CelestialSpear:grow"] = function(d, token)
-	local char = d.char
-	local scale = tonumber(d.scale) or 3
-	local dur = tonumber(d.dur) or 0.95
-	local w = weaponOf(char, 1)
-	if not w then
-		return
-	end
-	local copy = own(token, w:Clone())
-	for _, ch in ipairs(copy:GetChildren()) do
-		if ch:IsA("Trail") or ch:IsA("ParticleEmitter") or ch:IsA("Light") then
-			ch:Destroy()
-		end
-	end
-	copy.Anchored = true
-	copy.CanCollide = false
-	copy.CanQuery = false
-	copy.CanTouch = false
-	copy.Parent = folder
-	local size0 = w.Size
-	local hl = own(token, Instance.new("Highlight"))
-	hl.FillColor = HOLY
-	hl.OutlineColor = GOLD
-	hl.FillTransparency = 0.35
-	hl.OutlineTransparency = 0
-	hl.Adornee = copy
-	hl.Parent = folder
-	local l = light(copy, HOLY, 30, 5)
-	local motes = emitter(copy, { Texture = TEX.Glow, Color = cs(HOLY, SKYB), Size = ns(0.9, 0), Lifetime = NumberRange.new(0.4, 0.7), Rate = 40,
-		Speed = NumberRange.new(1, 3), Shape = Enum.ParticleEmitterShape.Box, ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume, Brightness = 4 })
-	w.LocalTransparencyModifier = 1
-	local c = castOf(token)
-	c.data.spear = copy
-	c.data.spearW = w
-	c.data.spearSize0 = size0
-	c.onEnd = function()
-		if w.Parent then
-			w.LocalTransparencyModifier = 0
-		end
-	end
-	every(token, dur + 0.05, function(a)
-		if c.data.thrown then
-			return
-		end
-		local k = 1 + (scale - 1) * (1 - (1 - a) ^ 2)
-		copy.Size = size0 * k
-		local grip = w.CFrame * CF(0, -size0.Y * 0.38, 0)
-		copy.CFrame = grip * CF(0, size0.Y * 0.38 * k, 0)
-	end)
-	sfx(WHOOSH, w.Position, 0.5, 1.6)
-	VFXKit.impact(w.Position, HOLY, 1.2)
-end
-FX["CelestialSpear:throw"] = function(d, token)
-	local c = castOf(token)
-	local copy = c.data.spear
-	local from, goal, travel = d.from, d.goal, tonumber(d.travel) or 0.3
-	if not copy or typeof(goal) ~= "Vector3" then
-		return
-	end
-	c.data.thrown = true
-	local start = copy.Position
-	addTrail(token, copy, HOLY, SKYB, 0.35, 1.4)
-	local dirv = goal - start
-	sfx(LUNGE, start, 0.8, 1.2)
-	if isMe(d) then
-		fovKick(8, 0.08, travel, 0.3)
-	end
-	every(token, travel, function(a)
-		local p = start:Lerp(goal, a)
-		copy.CFrame = CFrame.lookAt(p, p + dirv) * CFrame.Angles(-math.pi / 2, 0, 0)
-	end, function()
-		copy.Transparency = 1
-	end)
-	-- a lanca real volta a mao com um brilho
-	task.delay(0.25, function()
-		local w = c.data.spearW
-		if w and w.Parent then
-			w.LocalTransparencyModifier = 0
-			VFXKit.impact(w.Position, HOLY, 0.8)
-		end
-	end)
-end
-FX["CelestialSpear:impact"] = function(d, token)
-	local pos = d.pos
-	if typeof(pos) ~= "Vector3" then
-		return
-	end
-	local r = tonumber(d.r) or 35
-	blast(token, pos, r * 0.55, HOLY, GOLD, { crackDur = 2.6 })
-	dome(token, pos, r, SKYB, 0.7)
-	task.delay(0.1, function()
-		VFXKit.shockRing(pos - V3(0, 1, 0), r * 1.2, GOLD, 0.6)
-	end)
-	pillar(token, pos, 50, 9, HOLY, 0.55)
-	VFXKit.emit("Petals", pos, 30, HOLY)
-	VFXKit.emit("Sparks", pos, 30, GOLD)
-	shake(pos, 1.8)
-	sfx(BOOM, pos, 1, 1.1)
-	if near(pos, 140) then
-		VFXKit.screenFlash(HOLY, 0.35, 0.3)
-	end
-end
+-- ========== 11) CEU: em modulo proprio (FXSky) ==========
+require(script:WaitForChild("FXSky"))({
+	FX = FX,
+	V3 = V3,
+	CF = CF,
+	rad = rad,
+	sin = sin,
+	cos = cos,
+	clamp = clamp,
+	rand = rand,
+	own = own,
+	ownConn = ownConn,
+	castOf = castOf,
+	casts = casts,
+	cleanup = cleanup,
+	part = part,
+	tw = tw,
+	kill = kill,
+	every = every,
+	emitter = emitter,
+	ns = ns,
+	cs = cs,
+	light = light,
+	rootOf = rootOf,
+	bladeEnds = bladeEnds,
+	weaponOf = weaponOf,
+	isMe = isMe,
+	near = near,
+	shake = shake,
+	sfx = sfx,
+	fovKick = fovKick,
+	SWING = SWING,
+	LUNGE = LUNGE,
+	BOOM = BOOM,
+	HIT = HIT,
+	WHOOSH = WHOOSH,
+	VFXKit = VFXKit,
+	TEX = TEX,
+	RunService = RunService,
+	TweenService = TweenService,
+	Workspace = Workspace,
+	Debris = Debris,
+	folder = folder,
+})
 
 -- ========== 12) CEU — Libertacao Divina ==========
 FX["DivineRelease:raise"] = function(d, token)
