@@ -149,10 +149,10 @@ A.LIST = {
 	{
 		-- a habilidade mais forte do jogo: sequencia cinematografica de ~43 s em 7 fases (ver EvoAbilityServer)
 		id = "WhiteHoleMoon", name = "ULTIMATE: O Buraco Branco", short = "ULTIMATE\nBURACO BRANCO", evo = 8, slot = 1,
-		cd = 90, energy = 100, range = 60, lock = 43.4,
-		appearT = 0.45, strikeT = 0.95, riseH = 700, riseDur = 1.2, flyDur = 3.3, camBackT = 7.8, leapT = 9.6, leapRise = 1.0,
-		starDur = 3.8, solarT = 15.6, handT = 22.6, darkT = 23.0, moonBlastT = 26.0, absorbT = 26.7, silenceT = 27.5,
-		holeT = 29.0, spinT = 31.0, closeT = 35.0, blastT = 36.6, fadeT = 41.2, backT = 41.7, restoreT = 42.7,
+		cd = 90, energy = 100, range = 60, lock = 51.4,
+		appearT = 1.5, strikeT = 2.6, riseH = 700, riseDur = 2.0, flyDur = 3.6, camBackT = 10.6, leapT = 13.0, leapRise = 2.0,
+		starDur = 5.0, solarT = 21.2, handT = 30.2, darkT = 30.8, moonBlastT = 34.0, absorbT = 34.7, silenceT = 35.5,
+		holeT = 37.0, spinT = 39.0, closeT = 43.0, blastT = 44.6, fadeT = 49.2, backT = 49.7, restoreT = 50.7,
 		spaceUp = 40000, earthR = 1000, moonDist = 3000, moonUp = 400, moonR = 260, hoverGap = 300,
 		dmgStrike = 1.5, dmgMoon = 1.5, dmgBlast = 6.0,
 		color = Color3.fromRGB(255, 255, 255), color2 = Color3.fromRGB(170, 210, 255),

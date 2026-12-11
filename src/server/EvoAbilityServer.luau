@@ -1005,7 +1005,7 @@ RUN.DivineRelease = function(ctx)
 	ctx:at(ab.lock)
 end
 
--- 13) FORMA SUPREMA — ULTIMATE O Buraco Branco (~43 s). O espaco e um palco proprio, LONGE da arena (9000 studs
+-- 13) FORMA SUPREMA — ULTIMATE O Buraco Branco (~49 s). O espaco e um palco proprio, LONGE da arena (40 mil studs
 -- acima): la ficam a Terra (planeta), a Lua, o Sol e os planetas do sistema solar, criados so no cliente de quem
 -- lancou. Nada do mapa muda. Fases: 1) foco nitido nos dois, teletransporte atras do alvo e golpe colossal: o alvo
 -- dispara para o ceu e, no espaco, sai da atmosfera da Terra em velocidade absurda ate colidir com a Lua (metade dela
@@ -1033,9 +1033,30 @@ RUN.WhiteHoleMoon = function(ctx)
 	local MI = M - toMoon * R * 0.92
 	local exitT = E + (toMoon + Vector3.new(0, 0.25, 0)).Unit * (RE + 30)
 	local exitP = E + (toMoon + side * 0.35 + Vector3.new(0, 0.3, 0)).Unit * (RE + 30)
-	local hover = M - toMoon * (R + ab.hoverGap) + side * 80 + Vector3.new(0, 40, 0)
+	-- de lado para a Lua: de onde o personagem flutua, a silhueta mostra a metade que foi arrancada
+	local hover = M + (side * 0.82 - toMoon * 0.57).Unit * (R + ab.hoverGap) + Vector3.new(0, 40, 0)
 	local TF = MI - toMoon * 80 - side * 50 + Vector3.new(0, 30, 0)
-	ctx:fx("start", { E = E, earthR = RE, moon = M, r = R, away = away, home = homeCF.Position, tHome = tHome, target = tgt.model, lock = ab.lock })
+	-- o alvo viaja ate o espaco (muito longe de quem lancou): fica sempre replicado para esse jogador (streaming)
+	local tm = tgt.model
+	local prevMode
+	if Workspace.StreamingEnabled and tm and tm:IsA("Model") then
+		pcall(function()
+			prevMode = tm.ModelStreamingMode
+			tm.ModelStreamingMode = Enum.ModelStreamingMode.PersistentPerPlayer
+			tm:AddPersistentPlayer(ctx.player)
+		end)
+		local function unpin()
+			pcall(function()
+				if tm.Parent then
+					tm:RemovePersistentPlayer(ctx.player)
+					tm.ModelStreamingMode = prevMode
+				end
+			end)
+		end
+		task.delay(ab.lock + 1, unpin)
+	end
+	ctx:fx("start", { E = E, earthR = RE, moon = M, r = R, away = away, home = homeCF.Position, tHome = tHome, target = tgt.model, lock = ab.lock,
+		appearT = ab.appearT, strikeT = ab.strikeT })
 	local deferred = {}
 	local function cineHit(mult, key)
 		if not tgt.alive then
@@ -1048,15 +1069,23 @@ RUN.WhiteHoleMoon = function(ctx)
 		end
 	end
 	-- FASE 1 — teletransporte atras do alvo e golpe
+	-- foco nos dois; o personagem some num lampejo e reaparece atras do alvo
+	if not ctx:at(ab.appearT - 0.12) then
+		return
+	end
 	ctx.char:SetAttribute("AbHidden", true)
+	ctx:fx("vanish", {})
 	if not ctx:at(ab.appearT) then
 		return
 	end
 	local behind = holdPos(tgt, T0 + away * 9) + (if isAirborne(tgt) then Vector3.zero else Vector3.new(0, rootLift(ctx), 0))
 	ctx:move({ kind = "path", from = behind, to = behind, dur = 0.01, face = -away, hold = true })
 	ctx.char:SetAttribute("AbHidden", nil)
+	ctx:fx("appear", { pos = behind, target = tgt.model, dur = ab.strikeT - ab.appearT })
+	if not ctx:at(ab.strikeT - 0.3) then
+		return
+	end
 	ctx:act("AB_UltStrike", 1)
-	ctx:fx("appear", { pos = behind, target = tgt.model })
 	if not ctx:at(ab.strikeT) then
 		return
 	end
@@ -1119,7 +1148,7 @@ RUN.WhiteHoleMoon = function(ctx)
 	if not ctx:at(ab.handT) then
 		return
 	end
-	ctx:act("AB_HandRaise", 1)
+	ctx:act("AB_HandPush", 1)
 	ctx:fx("hand", {})
 	if not ctx:at(ab.darkT) then
 		return

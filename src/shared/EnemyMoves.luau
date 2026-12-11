@@ -1888,6 +1888,12 @@ do
 	local HAND_UP = { S = { 8, 0, 0 }, C = { 10, -10, 0 }, N = { -16, 0, 0 }, Hd = { -14, 0, 0 }, lUA = { 165, 10, -20 }, lLA = { 6, 0, 0 }, lH = { 0, 0, 0 },
 		rUA = { 10, -10, 30 }, rLA = { 30, 0, 0 }, rUL = { 4, 0, 4 }, lUL = { -4, 0, -4 }, rLL = { -12, 0, 0 }, lLL = { -16, 0, 0 } }
 	Mv.AB_HandRaise = { dur = 2.0, weapon = "R", keys = { K(0, {}), K(0.45, HAND_UP, nil, "out"), K(2.0, mix(HAND_UP, { lUA = { 170, 10, -16 } })) } }
+	-- mao estendida para a frente, apontando para a Lua (a energia sai da palma); no fim um empurrao seco que a explode
+	local HAND_PUSH = { S = { 12, 0, 0 }, C = { 16, -18, 0 }, N = { -8, 10, 0 }, Hd = { -6, 8, 0 }, lUA = { 92, 6, -8 }, lLA = { 6, 0, 0 },
+		lH = { 0, 0, 0 }, rUA = { 6, -10, 32 }, rLA = { 36, 0, 0 }, rUL = { -8, 0, 4 }, lUL = { 22, 0, -4 }, rLL = { -6, 0, 0 }, lLL = { -26, 0, 0 } }
+	local HAND_THRUST = mix(HAND_PUSH, { S = { 20, 0, 0 }, C = { 24, -22, 0 }, lUA = { 96, 4, -4 }, lLA = { 0, 0, 0 }, N = { -14, 12, 0 } })
+	Mv.AB_HandPush = { dur = 4.4, weapon = "R", keys = { K(0, {}), K(0.5, HAND_PUSH, nil, "out"), K(2.4, mix(HAND_PUSH, { lUA = { 90, 8, -10 } })),
+		K(3.2, mix(HAND_PUSH, { lUA = { 88, 6, -8 }, lLA = { 14, 0, 0 }, S = { 8, 0, 0 } }), nil, "io"), K(3.42, HAND_THRUST, nil, "out"), K(4.4, HAND_THRUST) } }
 	Mv.AB_HandClose = {
 		dur = 0.8, weapon = "R",
 		keys = { K(0, HAND_UP), K(0.2, mix(HAND_UP, { lUA = { 120, 10, -24 }, lLA = { 50, 0, 0 }, S = { -6, 0, 0 }, C = { -8, -10, 0 } }), nil, "out"),
