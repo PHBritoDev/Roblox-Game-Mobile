@@ -2551,83 +2551,10 @@ require(script:WaitForChild("FXInferno"))({
 	VOID_D = VOID_D,
 	BLOOD = BLOOD,
 	folder = folder,
+	weaponOf = weaponOf,
 })
 
--- ========== 8) INFERNO — Fortalecimento Demoniaco (machado 3x) ==========
-FX["DemonWeaponEmpower:empower"] = function(d, token)
-	local char = d.char
-	local dur = tonumber(d.dur) or 10
-	local root = rootOf(char)
-	if not root then
-		return
-	end
-	VFXKit.shockRing(root.Position - V3(0, 2.6, 0), 18, Color3.fromRGB(30, 4, 14), 0.55)
-	VFXKit.shockRing(root.Position, 14, BLOOD, 0.45, CFrame.Angles(math.pi / 2, 0, 0))
-	VFXKit.emit("Smoke", root.Position, 16, Color3.fromRGB(14, 2, 10))
-	shake(root.Position, 0.9)
-	sfx(BOOM, root.Position, 0.7, 0.45)
-	-- aura negra, fumaca e distorcao presas a arma real (que o cliente amplia 3x pelo atributo WeaponScale)
-	local host = own(token, part({ Transparency = 1, Size = V3(1, 1, 1), CFrame = root.CFrame }))
-	local smoke = emitter(host, { Texture = TEX.Smoke, Color = cs(Color3.fromRGB(10, 2, 8), Color3.fromRGB(40, 4, 16)), LightEmission = 0, Size = ns(1.5, 3.5),
-		Transparency = ns(0.35, 1), Lifetime = NumberRange.new(0.5, 0.9), Rate = 40, Speed = NumberRange.new(0.5, 2), Acceleration = V3(0, 3, 0),
-		Shape = Enum.ParticleEmitterShape.Box, ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume, RotSpeed = NumberRange.new(-60, 60), Rotation = NumberRange.new(0, 360) })
-	local flames = emitter(host, { Texture = TEX.AuraFlame, FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4, FlipbookMode = Enum.ParticleFlipbookMode.Loop,
-		FlipbookFramerate = NumberRange.new(22, 30), Color = cs(BLOOD, Color3.fromRGB(40, 0, 20)), Size = ns(1.2, 1.8, 0), Transparency = ns(0.3, 0.6, 1),
-		Lifetime = NumberRange.new(0.25, 0.4), Rate = 30, Speed = NumberRange.new(1, 3), Acceleration = V3(0, 6, 0), Shape = Enum.ParticleEmitterShape.Box,
-		ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume, Brightness = 2 })
-	local haze = own(token, part({ Material = Enum.Material.ForceField, Color = BLOOD, Transparency = 0.2, Size = V3(1, 1, 1) }))
-	local bodyHost = own(token, part({ Transparency = 1, Size = V3(4, 7, 4), CFrame = root.CFrame }))
-	local bodySmoke = emitter(bodyHost, { Texture = TEX.Smoke, Color = cs(Color3.fromRGB(8, 2, 8)), LightEmission = 0, Size = ns(2, 4), Transparency = ns(0.55, 1),
-		Lifetime = NumberRange.new(0.6, 1.0), Rate = 14, Speed = NumberRange.new(0.5, 1.5), Acceleration = V3(0, 4, 0), Shape = Enum.ParticleEmitterShape.Box,
-		ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume })
-	local hl
-	local r = rig(char)
-	every(token, dur, function(a, _, t)
-		if t > 1 and char:GetAttribute("WeaponScale") == nil then
-			cleanup(token, true)
-			return
-		end
-		local w = weaponOf(char, 1)
-		local rp = rootOf(char)
-		if w then
-			host.CFrame = w.CFrame
-			host.Size = w.Size
-			haze.CFrame = w.CFrame * CFrame.Angles(0, t * 0.6, 0)
-			haze.Size = w.Size * V3(1.25, 1.06, 2.2)
-			haze.Transparency = 0.25 + 0.15 * sin(t * 9)
-			if not hl then
-				hl = own(token, Instance.new("Highlight"))
-				hl.FillColor = Color3.fromRGB(20, 0, 10)
-				hl.OutlineColor = BLOOD
-				hl.FillTransparency = 0.55
-				hl.OutlineTransparency = 0.1
-				hl.DepthMode = Enum.HighlightDepthMode.Occluded
-				hl.Adornee = w
-				hl.Parent = folder
-			end
-		end
-		if rp then
-			bodyHost.CFrame = rp.CFrame
-		end
-		if a > 0.92 then
-			smoke.Rate = 40 * (1 - (a - 0.92) / 0.08)
-			flames.Rate = smoke.Rate * 0.75
-		end
-	end, function()
-		smoke.Enabled = false
-		flames.Enabled = false
-		bodySmoke.Enabled = false
-		tw(haze, 0.3, { Transparency = 1 })
-		if hl then
-			hl:Destroy()
-		end
-		task.delay(0.8, function()
-			cleanup(token)
-		end)
-	end)
-	-- o efeito dura alem do lock da habilidade: nao some no ':end'
-	castOf(token).keep = true
-end
+-- ========== 8) INFERNO — Amplificacao Sombria: no modulo FXInferno ==========
 
 -- ========== 9) INFERNO — Abismo Dimensional ==========
 local function cosmicPortal(token, cf, w, h)

@@ -10,6 +10,7 @@ return function(E)
 	local VFXKit, TEX, RunService, TweenService, Workspace, Debris = E.VFXKit, E.TEX, E.RunService, E.TweenService, E.Workspace, E.Debris
 	local VOID, VOID_D, BLOOD = E.VOID, E.VOID_D, E.BLOOD
 	local folder = E.folder
+	local weaponOf = E.weaponOf
 
 	local OBSIDIAN = Color3.fromRGB(16, 8, 16)
 	local CRIMSON = Color3.fromRGB(200, 24, 54)
@@ -318,5 +319,223 @@ return function(E)
 			end)
 		end
 		sfx(WHOOSH, tailTip(char), 0.7, 1.1)
+	end
+
+	-- ========== 8) INFERNO — Amplificacao Sombria (machado 3x) ==========
+	-- Referencias: auras de arma em camadas (efeito "sustentado" + rastro de golpe mais forte quando a arma se move rapido
+	-- + efeito no acerto), rastros estilizados com fumaca + cor base + cor extra + cabeca + particulas; leitura limpa
+	-- (aura discreta no corpo para nao poluir as animacoes). Aqui: o machado erguido SUGA um vortice de fumaca negra,
+	-- explode em tamanho (3x, a partir do punho) com uma onda escura, e passa a carregar chamas negro-carmesim, fumaca
+	-- densa escorrendo da lamina, fitas sombrias orbitando a cabeca do machado, faiscas carmesim e rastro escuro nos golpes.
+	local function darkZap(a, b, w, life)
+		if not VFXKit.budgetOk(a) then
+			return
+		end
+		local holder = Instance.new("Folder")
+		holder.Parent = VFXKit.folder()
+		local segs = 4
+		local ax = b - a
+		local n = ax:Cross(V3(0, 1, 0))
+		n = if n.Magnitude > 0.01 then n.Unit else V3(1, 0, 0)
+		local m = ax:Cross(n).Unit
+		local prev = a
+		local parts = {}
+		for i = 1, segs do
+			local k = i / segs
+			local p = if i == segs then b else a:Lerp(b, k) + (n * (rand() * 2 - 1) + m * (rand() * 2 - 1)) * ax.Magnitude * 0.18
+			local seg = VFXKit.part("DarkZap", V3(w, w, (p - prev).Magnitude + w), CFrame.lookAt((prev + p) / 2, p))
+			seg.Material = Enum.Material.Neon
+			seg.Color = CRIMSON
+			seg.Parent = holder
+			table.insert(parts, seg)
+			prev = p
+		end
+		VFXKit.animate(holder, life, function(t)
+			for _, s in ipairs(parts) do
+				s.Transparency = t
+			end
+		end)
+	end
+
+	FX["DemonWeaponEmpower:empower"] = function(d, token)
+		local char = d.char
+		local dur = tonumber(d.dur) or 10
+		local infuse = tonumber(d.infuse) or 0.55
+		local root = rootOf(char)
+		if not root then
+			return
+		end
+		local low = lowQ()
+		local c = castOf(token)
+		c.keep = true -- o efeito dura alem da trava da habilidade
+		local g = V3(root.Position.X, gY(root.Position, char), root.Position.Z)
+		-- 1) chamado: circulo sombrio no chao e fumaca negra sendo sugada em espiral ate a cabeca do machado
+		local circ, cl = VFXKit.plane("EmpowerCircle", CF(g + V3(0, 0.1, 0)), Vector2.new(4, 4), TEX.Ring, CRIMSON, 1.5)
+		own(token, circ)
+		local swirl = {}
+		for i = 1, (if low then 6 else 12) do
+			swirl[i] = { a0 = i / (if low then 6 else 12) * math.pi * 2, r0 = 7 + rand() * 4, h0 = rand() * 2 }
+		end
+		sfx(WHOOSH, root.Position, 0.6, 0.4)
+		local sAcc = 0
+		every(token, infuse + 0.4, function(_, dt, t)
+			local a = clamp(t / infuse, 0, 1)
+			local _, tip = bladeEnds(char)
+			local s = 6 + 12 * a
+			circ.Size = V3(s, 0.05, s)
+			circ.CFrame = CF(g + V3(0, 0.1, 0)) * CFrame.Angles(0, -t * 2, 0)
+			for _, img in ipairs(cl) do
+				img.ImageTransparency = if t < infuse then 0.9 - 0.5 * a else 0.4 + (t - infuse) * 1.5
+			end
+			sAcc += dt
+			if t < infuse and sAcc > 0.04 then
+				sAcc = 0
+				local S = swirl[rand(1, #swirl)]
+				local ang = S.a0 + t * 6
+				local r = S.r0 * (1 - a)
+				VFXKit.emit("Smoke", tip:Lerp(g + V3(cos(ang) * r, S.h0, sin(ang) * r), 1 - a * 0.8), 1, SHADOW)
+			end
+		end)
+		-- 2) infusao: o machado cresce (o servidor publica WeaponScale agora) com uma onda de energia escura
+		task.delay(infuse, function()
+			if not casts[token] then
+				return
+			end
+			local rp = rootOf(char)
+			local p = rp and rp.Position or root.Position
+			local _, tip = bladeEnds(char)
+			VFXKit.impact(tip, CRIMSON, 1.6)
+			VFXKit.shockRing(g + V3(0, 0.3, 0), 18, SHADOW, 0.55)
+			VFXKit.shockRing(p, 12, CRIMSON, 0.4, CFrame.Angles(math.pi / 2, 0, 0))
+			VFXKit.emit("Smoke", p, if low then 8 else 16, SHADOW)
+			for _ = 1, (if low then 2 else 4) do
+				darkZap(tip, tip + V3(rand() * 2 - 1, rand() * 1.5, rand() * 2 - 1).Unit * (4 + rand() * 4), 0.18, 0.14)
+			end
+			shake(p, 0.9)
+			sfx(BOOM, p, 0.7, 0.45)
+			if isMe(d) then
+				VFXKit.screenFlash(CRIMSON, 0.15, 0.2)
+			end
+		end)
+		-- 3) aura sustentada na arma real (segue o machado ampliado)
+		local host = own(token, part({ Transparency = 1, Size = V3(1, 1, 1), CFrame = root.CFrame }))
+		local smoke = emitter(host, {
+			Texture = TEX.Smoke, Color = cs(Color3.fromRGB(12, 2, 10), Color3.fromRGB(36, 4, 18)), LightEmission = 0, Size = ns(1.5, 4), Transparency = ns(0.3, 1),
+			Lifetime = NumberRange.new(0.6, 1.0), Rate = 0, Speed = NumberRange.new(0.5, 2), Acceleration = V3(0, 4, 0), Shape = Enum.ParticleEmitterShape.Box,
+			ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume, RotSpeed = NumberRange.new(-60, 60), Rotation = NumberRange.new(0, 360),
+		})
+		local flames = emitter(host, {
+			Texture = TEX.AuraFlame, FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4, FlipbookMode = Enum.ParticleFlipbookMode.Loop,
+			FlipbookFramerate = NumberRange.new(22, 30), Color = cs(CRIMSON, Color3.fromRGB(30, 0, 14)), Size = ns(1.4, 2.2, 0), Transparency = ns(0.25, 0.55, 1),
+			Lifetime = NumberRange.new(0.25, 0.45), Rate = 0, Speed = NumberRange.new(1, 3), Acceleration = V3(0, 7, 0), Shape = Enum.ParticleEmitterShape.Box,
+			ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume, Brightness = 2,
+		})
+		local drip = emitter(host, {
+			Texture = TEX.Smoke, Color = cs(Color3.fromRGB(6, 0, 6)), LightEmission = 0, Size = ns(0.8, 2), Transparency = ns(0.35, 1),
+			Lifetime = NumberRange.new(0.8, 1.2), Rate = 0, Speed = NumberRange.new(0, 0.5), Acceleration = V3(0, -6, 0), Shape = Enum.ParticleEmitterShape.Box,
+		})
+		local embers = emitter(host, {
+			Texture = TEX.Spark or TEX.Glow, Color = cs(Color3.fromRGB(255, 70, 90), CRIMSON), Size = ns(0.35, 0), Lifetime = NumberRange.new(0.4, 0.8),
+			Rate = 0, Speed = NumberRange.new(3, 7), SpreadAngle = Vector2.new(180, 180), Brightness = 3, Shape = Enum.ParticleEmitterShape.Box,
+		})
+		-- fitas sombrias orbitando a cabeca do machado
+		local ribbons = {}
+		for i = 1, (if low then 1 else 2) do
+			local rh = own(token, part({ Transparency = 1, Size = V3(0.2, 0.2, 0.2), CFrame = root.CFrame }))
+			local a0 = Instance.new("Attachment")
+			a0.Position = V3(0, 0.35, 0)
+			a0.Parent = rh
+			local a1 = Instance.new("Attachment")
+			a1.Position = V3(0, -0.35, 0)
+			a1.Parent = rh
+			local tr = Instance.new("Trail")
+			tr.Attachment0, tr.Attachment1 = a0, a1
+			tr.Texture = TEX.Trail
+			tr.LightEmission = 0.5
+			tr.Brightness = 1.6
+			tr.Lifetime = 0.4
+			tr.FaceCamera = true
+			tr.Color = ColorSequence.new(CRIMSON, SHADOW)
+			tr.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.15), NumberSequenceKeypoint.new(1, 1) })
+			tr.Parent = rh
+			ribbons[i] = { p = rh, off = i * math.pi }
+		end
+		local hl, swingTr
+		local zapAcc = 0
+		every(token, dur, function(a, dt, t)
+			if t > 1.2 and char:GetAttribute("WeaponScale") == nil then
+				cleanup(token, true)
+				return
+			end
+			local on = clamp((t - infuse) / 0.4, 0, 1) * (1 - clamp((a - 0.93) / 0.07, 0, 1))
+			local w = weaponOf(char, 1)
+			if w then
+				host.CFrame = w.CFrame
+				host.Size = w.Size
+				local base, tip = bladeEnds(char)
+				if not hl and on > 0 then
+					hl = own(token, Instance.new("Highlight"))
+					hl.FillColor = Color3.fromRGB(20, 0, 10)
+					hl.OutlineColor = CRIMSON
+					hl.DepthMode = Enum.HighlightDepthMode.Occluded
+					hl.Adornee = w
+					hl.Parent = folder
+					-- rastro escuro nos golpes: so aparece quando a arma se move rapido (Trail)
+					local b0 = w:FindFirstChild("BladeBase")
+					local b1 = w:FindFirstChild("BladeTip")
+					if b0 and b1 then
+						swingTr = Instance.new("Trail")
+						swingTr.Attachment0, swingTr.Attachment1 = b0, b1
+						swingTr.Texture = TEX.Trail
+						swingTr.LightEmission = 0.3
+						swingTr.Brightness = 1.5
+						swingTr.Lifetime = 0.28
+						swingTr.MinLength = 0.4
+						swingTr.Color = ColorSequence.new(CRIMSON, SHADOW)
+						swingTr.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.25), NumberSequenceKeypoint.new(1, 1) })
+						swingTr.Parent = w
+						own(token, swingTr)
+					end
+				end
+				if hl then
+					hl.FillTransparency = 1 - 0.45 * on
+					hl.OutlineTransparency = 1 - 0.9 * on * (0.8 + 0.2 * sin(t * 8))
+				end
+				for _, R in ipairs(ribbons) do
+					local ang = R.off + t * 7
+					local hd = tip - (tip - base) * 0.15
+					local axis = (tip - base).Unit
+					local s1 = axis:Cross(V3(0, 1, 0))
+					s1 = if s1.Magnitude > 0.05 then s1.Unit else V3(1, 0, 0)
+					local s2 = axis:Cross(s1).Unit
+					R.p.CFrame = CF(hd + (s1 * cos(ang) + s2 * sin(ang)) * (2.2 + 0.5 * sin(t * 3 + R.off)) * on + axis * sin(t * 2 + R.off) * 1.5)
+				end
+				zapAcc += dt
+				if on > 0.5 and not low and zapAcc > 0.35 + rand() * 0.4 then
+					zapAcc = 0
+					local q = base:Lerp(tip, 0.4 + rand() * 0.6)
+					darkZap(q, q + V3(rand() * 2 - 1, rand() * 2 - 0.5, rand() * 2 - 1).Unit * (2 + rand() * 2.5), 0.1, 0.1)
+				end
+			end
+			smoke.Rate = (if low then 14 else 34) * on
+			flames.Rate = (if low then 10 else 26) * on
+			drip.Rate = (if low then 3 else 8) * on
+			embers.Rate = (if low then 3 else 7) * on
+		end, function()
+			smoke.Enabled = false
+			flames.Enabled = false
+			drip.Enabled = false
+			embers.Enabled = false
+			if hl then
+				hl:Destroy()
+			end
+			local rp = rootOf(char)
+			if rp then
+				VFXKit.emit("Smoke", rp.Position + V3(0, 2, 0), if low then 4 else 8, SHADOW)
+			end
+			task.delay(0.8, function()
+				cleanup(token)
+			end)
+		end)
 	end
 end

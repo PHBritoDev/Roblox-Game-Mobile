@@ -698,8 +698,12 @@ end
 RUN.DemonWeaponEmpower = function(ctx)
 	local ab = ctx.ab
 	ctx:act("AB_Empower", 1)
-	local untilT = Workspace:GetServerTimeNow() + ab.duration
-	ctx:fx("empower", { dur = ab.duration, untilT = untilT })
+	local untilT = Workspace:GetServerTimeNow() + ab.infuseT + ab.duration
+	ctx:fx("empower", { dur = ab.infuseT + ab.duration, untilT = untilT, infuse = ab.infuseT })
+	-- o machado suga a fumaca negra e so entao cresce 3x (o bonus de ataque vale a partir da infusao)
+	if not ctx:at(ab.infuseT) then
+		return
+	end
 	ctx.player:SetAttribute("AxeEmpowerUntil", untilT)
 	ctx.char:SetAttribute("WeaponScale", ab.weaponScale)
 	local char, player = ctx.char, ctx.player

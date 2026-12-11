@@ -101,8 +101,10 @@ A.LIST = {
 		color = Color3.fromRGB(40, 10, 30), color2 = Color3.fromRGB(220, 40, 70),
 	},
 	{
-		id = "DemonWeaponEmpower", name = "Fortalecimento Demoniaco", short = "MACHADO\nDEMONIACO", evo = 5, slot = 2,
-		cd = 24, energy = 40, range = 0, lock = 0.85,
+		-- 10/12: Amplificacao Sombria — o machado suga um vortice de fumaca negra e cresce 3x; aura de chamas negro-carmesim,
+		-- fumaca, fitas sombrias e rastro escuro; +30% so na velocidade dos ataques (movimento intacto)
+		id = "DemonWeaponEmpower", name = "Amplificacao Sombria", short = "AMPLIFICACAO\nSOMBRIA", evo = 5, slot = 2,
+		cd = 24, energy = 40, range = 0, lock = 1.15, infuseT = 0.55,
 		duration = 10, weaponScale = 3, attackSpeed = 1.3, reachMult = 1.7, dmgMult = 1.15,
 		color = Color3.fromRGB(20, 6, 18), color2 = Color3.fromRGB(200, 30, 60),
 	},
