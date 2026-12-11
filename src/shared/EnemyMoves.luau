@@ -1860,6 +1860,22 @@ do
 			K(2.3, mix(SPEAR_UP, { rUA = { 110, -6, 14 }, lUA = { 110, 6, -14 }, S = { -6, 0, 0 } }), { 0, -0.02, -0.02, 0 }, "out"),
 			K(3.3, {}, nil, "io") },
 	}
+	-- Explosao da Aurora: ergue a lanca com as duas maos (carga com leve agachamento de forca) e golpeia em arco
+	Mv.AB_AuroraRaise = {
+		dur = 2.6, weapon = "R",
+		keys = { K(0, {}), K(0.5, mix(SPEAR_UP, { rUL = { 18, 0, 10 }, lUL = { 18, 0, -10 }, rLL = { -26, 0, 0 }, lLL = { -26, 0, 0 } }), { 0, -0.06, 0, 0 }, "out"),
+			K(1.4, mix(SPEAR_UP, { S = { 18, 0, 0 }, C = { 20, 0, 0 }, Hd = { -24, 0, 0 } }), { 0, 0.02, 0, 0 }, "io"),
+			K(2.6, mix(SPEAR_UP, { S = { 22, 0, 0 }, C = { 22, 0, 0 }, Hd = { -26, 0, 0 } }), { 0, 0.03, 0, 0 }) },
+	}
+	Mv.AB_AuroraStrike = {
+		dur = 1.5, weapon = "R", trail = { 0.0, 0.4 },
+		keys = { K(0, mix(SPEAR_UP, { S = { 22, 0, 0 }, C = { 22, 0, 0 } }), { 0, 0.03, 0, 0 }),
+			K(0.3, mix(SPEAR_UP, { S = { -24, 0, 0 }, C = { -18, 0, 0 }, N = { 6, 0, 0 }, Hd = { 8, 0, 0 }, rUA = { 70, -6, 14 }, lUA = { 70, 6, -14 },
+				rUL = { 46, 0, 8 }, rLL = { -56, 0, 0 }, lUL = { -22, 0, -8 }, lLL = { -12, 0, 0 } }), { 0, -0.1, -0.04, 0 }, "in"),
+			K(0.9, mix(SPEAR_UP, { S = { -20, 0, 0 }, C = { -16, 0, 0 }, rUA = { 64, -6, 14 }, lUA = { 64, 6, -14 },
+				rUL = { 44, 0, 8 }, rLL = { -54, 0, 0 }, lUL = { -20, 0, -8 }, lLL = { -12, 0, 0 } }), { 0, -0.1, -0.04, 0 }),
+			K(1.5, {}, nil, "io") },
+	}
 	Mv.AB_UltStrike = {
 		dur = 0.8, weapon = "R", trail = { 0.08, 0.4 },
 		keys = {

@@ -929,10 +929,11 @@ RUN.CelestialSpear = function(ctx)
 	ctx.char:SetAttribute("AbilityFlying", nil)
 end
 
--- 12) CEU — Libertacao Divina: lanca erguida com as duas maos, coluna de luz de 30 m e energia dirigida ao alvo
+-- 12) CEU — Explosao da Aurora: carga (redemoinho), lamina de 30 m erguida, golpe em arco e explosao em leque.
+-- Acerto direto no alvo e dano em area da explosao sao eventos separados.
 RUN.DivineRelease = function(ctx)
 	local ab = ctx.ab
-	ctx:act("AB_SpearRaise", 1)
+	ctx:act("AB_AuroraRaise", 1)
 	ctx:fx("raise", { dur = ab.glowEnd })
 	if not ctx:at(ab.pillarT) then
 		return
@@ -942,15 +943,18 @@ RUN.DivineRelease = function(ctx)
 		return
 	end
 	local goal = groundAt(ctx:targetPos())
-	ctx:fx("beam", { goal = goal, h = ab.pillarH, travel = ab.impactT - ab.beamT })
+	ctx:act("AB_AuroraStrike", 1)
+	ctx:fx("beam", { goal = goal, travel = ab.impactT - ab.beamT })
 	if not ctx:at(ab.impactT) then
 		return
 	end
-	if ctx:targetAlive() and (ctx:targetPos() - goal).Magnitude < 20 then
+	-- acerto direto so se o alvo estiver no ponto do golpe; senao ele entra no dano da explosao como os demais
+	local direct = ctx:targetAlive() and (ctx:targetPos() - goal).Magnitude < 20
+	if direct then
 		ctx:hit(ctx.target, ab.dmgImpact, "impact", true, nil)
 	end
-	ctx:hitRadius(goal, ab.impactR, ab.dmgSplash, "splash", { exclude = ctx.target, heavy = true, push = true })
-	ctx:fx("impact", { pos = goal, r = ab.impactR })
+	ctx:hitRadius(goal, ab.impactR, ab.dmgSplash, "splash", { exclude = if direct then ctx.target else nil, heavy = true, push = true })
+	ctx:fx("impact", { pos = goal, r = ab.impactR, from = ctx.root.Position })
 	if not ctx:at(ab.glowEnd) then
 		return
 	end

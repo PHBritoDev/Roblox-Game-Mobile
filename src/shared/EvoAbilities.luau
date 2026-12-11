@@ -138,10 +138,11 @@ A.LIST = {
 		color = Color3.fromRGB(255, 244, 210), color2 = Color3.fromRGB(160, 220, 255),
 	},
 	{
-		id = "DivineRelease", name = "Libertacao Divina", short = "LIBERTACAO\nDIVINA", evo = 7, slot = 2,
-		cd = 19, energy = 55, range = 80, lock = 3.4,
-		raiseT = 0.0, pillarT = 0.9, pillarH = 30 * M, beamT = 2.05, impactT = 2.3, glowEnd = 3.2,
-		dmgImpact = 3.0, impactR = 16, dmgSplash = 1.1,
+		-- carga com redemoinho de aurora, lamina de luz de 30 m erguida, golpe em arco sobre o alvo e explosao em leque
+		id = "DivineRelease", name = "Explosao da Aurora", short = "EXPLOSAO\nDA AURORA", evo = 7, slot = 2,
+		cd = 20, energy = 60, range = 85, lock = 4.5,
+		raiseT = 0.0, pillarT = 1.45, pillarH = 30 * M, beamT = 2.55, impactT = 2.9, glowEnd = 3.7,
+		dmgImpact = 3.2, impactR = 11 * M, dmgSplash = 1.3,
 		color = Color3.fromRGB(255, 250, 230), color2 = Color3.fromRGB(255, 220, 130),
 	},
 	-- ===================== FORMA FINAL (Evo8: Juiz Celestial) =====================
