@@ -804,7 +804,7 @@ return function(E)
 	-- fenda: plano XY do 'cf' (LookVector = normal voltada ao conjurador); w = meia largura, h = meia altura
 	local function makeRift(token, low)
 		local R = { w = 0, h = 0, a = 0, cf = CFrame.identity, t = 0 }
-		local nStrip = if low then 7 else 12
+		local nStrip = if low then 12 else 24
 		R.strips = {}
 		for i = 1, nStrip do
 			R.strips[i] = own(token, part({ Size = V3(1, 1, 0.1), Color = VOIDC, Transparency = 1 }))
@@ -908,9 +908,6 @@ return function(E)
 		return R
 	end
 
-	-- mao colossal articulada: palma, 4 dedos de 3 falanges + polegar, antebraco que sai do plano da fenda;
-	-- vazio violeta com linhas geometricas ciano, contorno brilhante (Highlight) e estrelas dentro
-	-- dedos longos e finos (silhueta de entidade de outra dimensao, referencia de escala/presenca: Anti-Spiral)
 	local FINGERS = {
 		{ x = 1.35, len = { 2.2, 1.6, 1.25 }, spread = 0.14 },
 		{ x = 0.45, len = { 2.5, 1.8, 1.4 }, spread = 0.04 },
@@ -918,8 +915,11 @@ return function(E)
 		{ x = -1.3, len = { 1.9, 1.35, 1.05 }, spread = -0.16 },
 	}
 	local HAND_VOID = Color3.fromRGB(6, 8, 26)
+	-- mao colossal v2 (organica, viva): palma elipsoide, falanges que afinam com juntas arredondadas, GARRAS curvas na
+	-- ponta (mesma malha do espinho), dedos ondulando com fases proprias, punho que balanca e segue o alvo com inercia
+	-- (nada de pose travada), corpo de vazio com estrelas, contorno claro e fumaca de vazio escorrendo.
 	local function makeHand(token, sd, s, low)
-		local H = { sd = sd, s = s, segs = {} }
+		local H = { sd = sd, s = s, segs = {}, wcur = nil }
 		local model = Instance.new("Model")
 		model.Name = "AbyssHand"
 		model.Parent = VFXKit.folder()
@@ -929,120 +929,158 @@ return function(E)
 			if shape then
 				p.Shape = shape
 			end
+			p.Material = Enum.Material.SmoothPlastic
 			p.Parent = model
 			return p
 		end
-		H.palm = mk({ Size = V3(3.6 * s, 0.9 * s, 4.4 * s), Color = HAND_VOID, Material = Enum.Material.SmoothPlastic, Transparency = 1 })
-		H.palm.Material = Enum.Material.SmoothPlastic
+		H.palm = mk({ Size = V3(3.4 * s, 0.7 * s, 4.2 * s), Color = HAND_VOID, Transparency = 1 })
 		local pm = Instance.new("SpecialMesh")
 		pm.MeshType = Enum.MeshType.Sphere
 		pm.Parent = H.palm
-		H.palmLine = mk({ Size = V3(3.0 * s, 0.1, 0.18), Color = LINE_C, Transparency = 1 })
-		H.arm = mk({ Size = V3(1, 2.6 * s, 2.6 * s), Color = HAND_VOID, Material = Enum.Material.SmoothPlastic, Transparency = 1 }, Enum.PartType.Cylinder)
-		H.arm.Material = Enum.Material.SmoothPlastic
-		H.armLine = mk({ Size = V3(0.18, 0.18, 1), Color = LINE_C, Transparency = 1 })
+		H.knuckles = mk({ Size = V3(3.1 * s, 0.6 * s, 0.9 * s), Color = HAND_VOID, Transparency = 1 })
+		local km = Instance.new("SpecialMesh")
+		km.MeshType = Enum.MeshType.Sphere
+		km.Parent = H.knuckles
+		H.arm = mk({ Size = V3(1, 2.4 * s, 2.4 * s), Color = HAND_VOID, Transparency = 1 }, Enum.PartType.Cylinder)
+		H.wristBall = mk({ Size = V3(2.2 * s, 2.2 * s, 2.2 * s), Color = HAND_VOID, Transparency = 1 }, Enum.PartType.Ball)
 		for fi, F in ipairs(FINGERS) do
 			H.segs[fi] = {}
 			for k = 1, 3 do
-				local w = (0.62 - k * 0.1) * s
-				H.segs[fi][k] = {
-					p = mk({ Size = V3(1, w, w), Color = HAND_VOID, Material = Enum.Material.SmoothPlastic, Transparency = 1 }, Enum.PartType.Cylinder),
-					line = mk({ Size = V3(0.12, 0.12, 1), Color = LINE_C, Transparency = 1 }),
-					joint = mk({ Size = V3(w * 0.7, w * 0.7, w * 0.7), Color = LINE_C, Transparency = 1 }, Enum.PartType.Ball),
-					w = w,
-				}
-				H.segs[fi][k].p.Material = Enum.Material.SmoothPlastic
+				local w = (0.66 - k * 0.12) * s
+				local seg = { w = w }
+				seg.joint = mk({ Size = V3(w * 1.08, w * 1.08, w * 1.08), Color = HAND_VOID, Transparency = 1 }, Enum.PartType.Ball)
+				if k < 3 then
+					seg.p = mk({ Size = V3(1, w, w), Color = HAND_VOID, Transparency = 1 }, Enum.PartType.Cylinder)
+				elseif thornTpl then
+					seg.claw = thornTpl.part:Clone()
+					seg.claw.Transparency = 1
+					seg.claw.Parent = model
+				else
+					seg.p = mk({ Size = V3(1, w, w), Color = HAND_VOID, Transparency = 1 }, Enum.PartType.Cylinder)
+				end
+				H.segs[fi][k] = seg
 			end
 		end
 		H.thumb = {}
 		for k = 1, 2 do
-			local w = (0.85 - k * 0.12) * s
-			H.thumb[k] = { p = mk({ Size = V3(1, w, w), Color = HAND_VOID, Material = Enum.Material.SmoothPlastic, Transparency = 1 }, Enum.PartType.Cylinder), w = w }
-			H.thumb[k].p.Material = Enum.Material.SmoothPlastic
+			local w = (0.78 - k * 0.14) * s
+			local seg = { w = w, joint = mk({ Size = V3(w * 1.08, w * 1.08, w * 1.08), Color = HAND_VOID, Transparency = 1 }, Enum.PartType.Ball) }
+			if k == 2 and thornTpl then
+				seg.claw = thornTpl.part:Clone()
+				seg.claw.Transparency = 1
+				seg.claw.Parent = model
+			else
+				seg.p = mk({ Size = V3(1, w, w), Color = HAND_VOID, Transparency = 1 }, Enum.PartType.Cylinder)
+			end
+			H.thumb[k] = seg
 		end
 		local hl = Instance.new("Highlight")
 		hl.Adornee = model
-		hl.FillColor = Color3.fromRGB(10, 14, 44)
+		hl.FillColor = Color3.fromRGB(14, 18, 52)
 		hl.OutlineColor = Color3.fromRGB(205, 235, 255)
 		hl.DepthMode = Enum.HighlightDepthMode.Occluded
 		hl.FillTransparency = 1
 		hl.OutlineTransparency = 1
 		hl.Parent = model
 		H.hl = hl
-		H.stars = emitter(H.palm, {
-			Texture = TEX.Glow, Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), LINE_C), Size = ns(0.2, 0.04), LightEmission = 1, Brightness = 3,
-			Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.3, 0), NumberSequenceKeypoint.new(1, 1) }),
+		local starTex = {
+			Texture = TEX.Glow, Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(150, 210, 255)), Size = ns(0.22, 0.04), LightEmission = 1,
+			Brightness = 3, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.3, 0), NumberSequenceKeypoint.new(1, 1) }),
 			Lifetime = NumberRange.new(0.8, 1.4), Rate = 0, Speed = NumberRange.new(0, 0.3), Shape = Enum.ParticleEmitterShape.Box,
-		})
-		H.armStars = emitter(H.arm, {
-			Texture = TEX.Glow, Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), RIFT_GLOW), Size = ns(0.24, 0.05), LightEmission = 1, Brightness = 3,
-			Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.3, 0), NumberSequenceKeypoint.new(1, 1) }),
-			Lifetime = NumberRange.new(0.8, 1.4), Rate = 0, Speed = NumberRange.new(0, 0.3), Shape = Enum.ParticleEmitterShape.Box,
+		}
+		H.stars = emitter(H.palm, starTex)
+		H.armStars = emitter(H.arm, starTex)
+		H.smoke = emitter(H.arm, {
+			Texture = TEX.Smoke, Color = ColorSequence.new(Color3.fromRGB(20, 16, 50), Color3.fromRGB(4, 2, 12)), Size = ns(1.5 * s, 3.5 * s), Transparency = ns(0.5, 1),
+			Lifetime = NumberRange.new(0.6, 1.0), Rate = 0, Speed = NumberRange.new(0.5, 1.5), LightEmission = 0, Rotation = NumberRange.new(0, 360),
+			RotSpeed = NumberRange.new(-40, 40), Shape = Enum.ParticleEmitterShape.Box,
 		})
 		local function cyl(p, a, b, w)
 			local len = math.max(0.05, (b - a).Magnitude)
-			p.Size = V3(len + w * 0.25, w, w)
+			p.Size = V3(len + w * 0.15, w, w)
 			p.CFrame = CFrame.lookAt((a + b) / 2, b) * CFrame.Angles(0, math.pi / 2, 0)
 		end
-		-- wrist: CFrame do punho (-Z = direcao dos dedos, +Y = dorso); curl 0..1; armEnd = ponto no plano da fenda
-		function H.set(wrist, curl, alpha, armEnd, t)
+		local function claw(mp, a, dir, len, w)
+			-- garra curva: malha do espinho (raiz em 'a', curva para o dorso)
+			local tpl = thornTpl
+			local sx, sy, sz = w / 0.22, len * 0.9, len
+			local cf = CFrame.lookAt(a, a + dir)
+			mp.Size = V3(0.22 * sx, tpl.size.Y * sy, sz)
+			mp.CFrame = cf * CFrame.Angles(0, 0, math.pi) * CF(0, tpl.center.Y * sy, tpl.center.Z * sz)
+		end
+		-- wrist: punho alvo (-Z = dedos, +Y = dorso); curl 0..1; armEnd = ponto no plano da fenda
+		function H.set(wrist, curl, alpha, armEnd, t, dt)
 			t = t or 0
+			dt = dt or 1 / 60
+			-- inercia: o punho persegue o alvo (sem estalos), com balanco organico
+			local sway = CFrame.Angles(0.07 * sin(t * 1.7 + sd), 0.06 * sin(t * 1.3), 0.09 * sin(t * 2.1 + sd))
+			local target = wrist * sway
+			H.wcur = if H.wcur then H.wcur:Lerp(target, clamp(dt * 9, 0, 1)) else target
+			local wcf = H.wcur
 			local tr = 1 - alpha
-			local palmCF = wrist * CF(0, 0, -2.2 * s)
+			local palmCF = wcf * CF(0, 0, -2.2 * s)
 			H.palm.CFrame = palmCF
 			H.palm.Transparency = tr
-			H.palmLine.CFrame = palmCF * CF(0, 0.47 * s, -1.4 * s)
-			H.palmLine.Transparency = 1 - alpha * 0.45
-			-- antebraco: do punho ate o plano da fenda (parece sair de dentro da outra dimensao)
-			local wp = wrist.Position
-			local ae = armEnd or (wrist * CF(0, 0, 6 * s)).Position
-			cyl(H.arm, wp, ae, 2.6 * s * (0.85 + 0.15 * clamp((ae - wp).Magnitude / 20, 0, 1)))
+			H.knuckles.CFrame = palmCF * CF(0, 0.15 * s, -2.0 * s)
+			H.knuckles.Transparency = tr
+			H.wristBall.CFrame = wcf
+			H.wristBall.Transparency = tr
+			local wp = wcf.Position
+			local ae = armEnd or (wcf * CF(0, 0, 6 * s)).Position
+			cyl(H.arm, wp, ae, 2.4 * s)
 			H.arm.Transparency = tr
-			local mid = (wp + ae) / 2
-			H.armLine.Size = V3(0.18, 0.18, math.max(0.1, (ae - wp).Magnitude * 0.9))
-			H.armLine.CFrame = CFrame.lookAt(mid, ae) * CF(0, 1.3 * s, 0)
-			H.armLine.Transparency = 1 - alpha * 0.45
 			for fi, F in ipairs(FINGERS) do
-				local base = palmCF * CF(F.x * s * sd, 0, -2.2 * s)
-				local cur = base * CFrame.Angles(0, -F.spread * sd * (1 - curl) * 2, 0)
-				-- cada dedo tem um atraso e um leve tremor proprio (entidade viva, nao modelo rigido)
-				local c = clamp(curl + 0.05 * sin(t * 5 + fi), 0, 1)
+				local base = palmCF * CF(F.x * s * sd, 0, -2.25 * s)
+				local spr = F.spread * sd * (1.6 - curl) * (1 + 0.25 * sin(t * 1.9 + fi))
+				local cur = base * CFrame.Angles(0, -spr, 0)
 				for k, S in ipairs(H.segs[fi]) do
-					local ang = c * (if k == 1 then 0.9 else 1.25)
+					-- onda que percorre o dedo (cada falange com atraso): nunca parado
+					local c = clamp(curl + 0.13 * sin(t * 3.2 + fi * 0.9 - k * 0.7), 0, 1)
+					local ang = c * (if k == 1 then 0.85 else 1.2) - (if curl < 0.3 then 0.12 else 0)
 					cur = cur * CFrame.Angles(-ang, 0, 0)
 					local len = F.len[k] * s
 					local a0 = cur.Position
-					local b0 = (cur * CF(0, 0, -len)).Position
-					cyl(S.p, a0, b0, S.w * (if k == 3 then 0.8 else 1))
-					S.p.Transparency = tr
 					S.joint.CFrame = CF(a0)
-					S.joint.Transparency = 1 - alpha * 0.75
-					S.line.Size = V3(0.12, 0.12, len * 0.8)
-					S.line.CFrame = cur * CF(0, S.w * 0.5, -len * 0.5)
-					S.line.Transparency = 1 - alpha * 0.45
+					S.joint.Transparency = tr
+					if S.claw then
+						claw(S.claw, a0, cur.LookVector, len * 1.15, S.w * 1.1)
+						S.claw.Transparency = tr
+					else
+						cyl(S.p, a0, (cur * CF(0, 0, -len)).Position, S.w)
+						S.p.Transparency = tr
+					end
 					cur = cur * CF(0, 0, -len)
 				end
 			end
-			-- polegar: sai da lateral da palma e fecha em diagonal
-			local tb = palmCF * CF(1.9 * s * sd, -0.1 * s, 0.6 * s) * CFrame.Angles(0, sd * (0.9 - curl * 0.6), 0)
+			local tb = palmCF * CF(1.85 * s * sd, -0.15 * s, 0.4 * s) * CFrame.Angles(0, sd * (0.95 - curl * 0.6), 0)
 			local cur = tb
 			for k, S in ipairs(H.thumb) do
-				cur = cur * CFrame.Angles(-curl * 0.8, 0, 0)
-				local len = (if k == 1 then 1.5 else 1.1) * s
-				cyl(S.p, cur.Position, (cur * CF(0, 0, -len)).Position, S.w)
-				S.p.Transparency = tr
+				cur = cur * CFrame.Angles(-(curl * 0.8 + 0.08 * sin(t * 2.6 + k)), 0, 0)
+				local len = (if k == 1 then 1.7 else 1.4) * s
+				S.joint.CFrame = CF(cur.Position)
+				S.joint.Transparency = tr
+				if S.claw then
+					claw(S.claw, cur.Position, cur.LookVector, len, S.w)
+					S.claw.Transparency = tr
+				else
+					cyl(S.p, cur.Position, (cur * CF(0, 0, -len)).Position, S.w)
+					S.p.Transparency = tr
+				end
 				cur = cur * CF(0, 0, -len)
 			end
-			H.hl.FillTransparency = 1 - alpha * 0.35
+			H.hl.FillTransparency = 1 - alpha * 0.3
 			H.hl.OutlineTransparency = 1 - alpha * 0.95
 			H.stars.Rate = (if low then 8 else 22) * alpha
 			H.armStars.Rate = (if low then 10 else 30) * alpha
+			H.smoke.Rate = (if low then 3 else 8) * alpha
 			H.palmPos = palmCF.Position
 		end
 		return H
 	end
 
-	-- 1) rasgo inicial: uma linha de rachadura cresce no ar e se ramifica; a realidade "racha" antes de abrir
+	-- 1) rasgo inicial (v2, referencia enviada pelo criador): o personagem gira e arma o golpe de costas, solta um corte
+	-- horizontal enorme que varre a tela, e o espaco SE PARTE na linha do corte: uma fenda vertical incandescente se abre
+	-- com raios de luz, riscos vermelhos cruzando, faiscas azuis e o mundo escurecendo por um instante
 	FX["DimensionalAbyss:tear"] = function(d, token)
 		local pos, dir = d.pos, d.dir
 		if typeof(pos) ~= "Vector3" then
@@ -1052,6 +1090,7 @@ return function(E)
 		c.keep = true
 		local low = lowQ()
 		local dur = tonumber(d.dur) or 1
+		local char = d.char
 		local flat = V3(dir.X, 0, dir.Z)
 		flat = if flat.Magnitude > 0.05 then flat.Unit else V3(0, 0, -1)
 		local cf = CFrame.lookAt(pos, pos - flat) -- normal voltada para o conjurador
@@ -1059,26 +1098,132 @@ return function(E)
 		local R = makeRift(token, low)
 		R.cf = cf
 		c.data.rift = R
-		sfx(SWING, pos, 0.7, 0.5)
-		task.delay(0.3, function()
-			if casts[token] then
-				sfx(SWING, pos, 0.7, 0.42)
+		local me = isMe(d)
+		-- escurecimento do mundo (so para quem esta perto) durante o rasgo
+		local cc
+		if near(pos, 140) then
+			cc = Instance.new("ColorCorrectionEffect")
+			cc.Name = "AbyssTearCC"
+			cc.Parent = game:GetService("Lighting")
+			own(token, cc)
+			TweenService:Create(cc, TweenInfo.new(0.45), { Brightness = -0.12, Contrast = 0.15, Saturation = -0.15, TintColor = Color3.fromRGB(210, 195, 255) }):Play()
+			task.delay(dur + 0.9, function()
+				if cc.Parent then
+					TweenService:Create(cc, TweenInfo.new(0.6), { Brightness = 0, Contrast = 0, Saturation = 0, TintColor = Color3.new(1, 1, 1) }):Play()
+					Debris:AddItem(cc, 0.65)
+				end
+			end)
+		end
+		-- preparo: energia violeta sendo puxada para as laminas
+		local rp = rootOf(char)
+		local p0 = rp and rp.Position or pos
+		sfx(WHOOSH, p0, 0.6, 0.45)
+		local slashAt, splitAt = 0.48, 0.58
+		task.delay(slashAt, function()
+			if not casts[token] then
+				return
+			end
+			local r2 = rootOf(char)
+			local o = (r2 and r2.Position or p0) + V3(0, 1.5, 0)
+			-- corte horizontal gigante (varredura em camadas) na direcao da fenda
+			local base = CFrame.lookAt(o, o + flat) * CFrame.Angles(0, 0, math.pi / 2)
+			VFXKit.crescent(base, 16, RIFT_GLOW, { duration = 0.32, line = true })
+			VFXKit.crescent(base * CFrame.Angles(0, 0, rad(4)), 14, RIFT_EDGE, { duration = 0.26 })
+			VFXKit.crescent(base * CFrame.Angles(0, 0, rad(-6)), 18, Color3.fromRGB(110, 60, 230), { duration = 0.36 })
+			VFXKit.streakLine(o + flat * 6, flat, 26, RIFT_EDGE, 0.25)
+			sfx(SWING, o, 0.9, 0.55)
+			sfx(LUNGE, o, 0.6, 0.7)
+			if me then
+				VFXKit.speedLines(RIFT_EDGE, 0.3, 0.7)
+				VFXKit.shake(0.45)
 			end
 		end)
+		local split = false
+		local lasers = {}
 		every(token, dur + 0.05, function(a, dt, t)
-			-- fase do rasgo: so a rachadura (h cresce, w quase zero); no fim abre uma fresta
-			local e = 1 - (1 - a) ^ 2
-			R.h = 0.5 + 2.6 * e
-			R.w = if a < 0.7 then 0.03 else 0.03 + 0.9 * ((a - 0.7) / 0.3)
-			R.a = 1
+			-- antes do corte: so uma linha fina tremendo no ar; depois: a fenda se parte de cima a baixo
+			if t < splitAt then
+				R.h = 0.6 + 1.2 * (t / splitAt)
+				R.w = 0.02
+				R.a = 0.5 + 0.5 * (t / splitAt)
+			else
+				local k = clamp((t - splitAt) / (dur - splitAt), 0, 1)
+				local e = 1 - (1 - k) ^ 3
+				R.h = 1.8 + 3.6 * e
+				R.w = 0.05 + 1.25 * e
+				R.a = 1
+			end
 			R.update(t, dt)
-			if rand() < dt * 14 then
-				local y = rand() * 2 - 1
-				VFXKit.emit("Sparks", R.edgePoint(if rand() < 0.5 then 1 else -1, y), 2, RIFT_EDGE)
+			if t >= splitAt and not split then
+				split = true
+				-- coluna de luz vertical na fenda + raios + riscos vermelhos cruzando
+				local col = VFXKit.part("TearColumn", V3(0.8, 1, 0.8), cf)
+				col.Material = Enum.Material.Neon
+				col.Color = RIFT_EDGE
+				col.Parent = VFXKit.folder()
+				local glow = VFXKit.part("TearGlow", V3(3, 1, 0.5), cf)
+				glow.Material = Enum.Material.Neon
+				glow.Color = RIFT_GLOW
+				glow.Transparency = 0.55
+				glow.Parent = VFXKit.folder()
+				VFXKit.animate(col, 0.7, function(k2)
+					local hh = 34 * (1 - (1 - math.min(1, k2 / 0.25)) ^ 3)
+					col.Size = V3(0.8 * (1 - k2 * 0.6), hh, 0.8)
+					col.Transparency = k2 ^ 1.5
+					glow.Size = V3(3.4 * (1 - k2 * 0.5), hh * 1.05, 0.5)
+					glow.Transparency = 0.55 + 0.45 * k2
+				end)
+				Debris:AddItem(glow, 0.75)
+				for i = 1, (if low then 3 else 6) do
+					local yy = (rand() * 2 - 1) * 9
+					local ang = rad((rand() * 2 - 1) * 14)
+					local las = VFXKit.part("TearLaser", V3(0.18, 0.18, 1), cf * CF(0, yy, -0.5))
+					las.Material = Enum.Material.Neon
+					las.Color = Color3.fromRGB(255, 40, 80)
+					las.Parent = VFXKit.folder()
+					local delay = i * 0.04
+					local L = 26 + rand() * 18
+					VFXKit.animate(las, 0.55 + delay, function(k3)
+						local kk = clamp((k3 * (0.55 + delay) - delay) / 0.55, 0, 1)
+						local grow = 1 - (1 - math.min(1, kk / 0.3)) ^ 2
+						las.Size = V3(0.16 * (1 - kk * 0.5), 0.16 * (1 - kk * 0.5), math.max(0.05, L * grow))
+						las.CFrame = cf * CF(0, yy, -0.6) * CFrame.Angles(0, math.pi / 2, ang) * CF(0, 0, -L * grow * 0.5 + L * 0.25)
+						las.Transparency = if kk <= 0 then 1 else kk ^ 2
+					end)
+					table.insert(lasers, las)
+				end
+				-- raios de luz saindo da fenda (planos largos e translucidos)
+				for i = 1, (if low then 2 else 4) do
+					local ray, rl = VFXKit.plane("TearRay", cf, Vector2.new(4, 30), TEX.Line, RIFT_GLOW, 1.6)
+					local ang = rad(-60 + i * 30 + rand() * 10)
+					VFXKit.animate(ray, 0.8, function(k4)
+						ray.Size = V3(30 * (0.4 + 0.6 * k4), 0.05, 3 * (1 - k4 * 0.5))
+						ray.CFrame = cf * CF(0, 0, -0.4) * CFrame.Angles(0, 0, ang) * CFrame.Angles(math.pi / 2, 0, 0)
+						for _, img in ipairs(rl) do
+							img.ImageTransparency = 0.4 + 0.6 * k4
+						end
+					end)
+				end
+				local sp = own(token, part({ Transparency = 1, Size = V3(8, 16, 1), CFrame = cf }))
+				local sparks = emitter(sp, {
+					Texture = TEX.Glow, Color = ColorSequence.new(Color3.fromRGB(140, 200, 255), RIFT_GLOW), Size = ns(0.5, 0.05), LightEmission = 1, Brightness = 3,
+					Lifetime = NumberRange.new(0.6, 1.2), Speed = NumberRange.new(4, 12), SpreadAngle = Vector2.new(180, 180), Shape = Enum.ParticleEmitterShape.Box,
+				})
+				sparks:Emit(if low then 15 else 40)
+				VFXKit.impact(cf.Position, RIFT_EDGE, 2.2)
+				VFXKit.shockRing(cf.Position, 14, RIFT_GLOW, 0.4, cf.Rotation * CFrame.Angles(math.pi / 2, 0, 0))
+				shake(cf.Position, 0.9)
+				sfx(BOOM, cf.Position, 0.7, 0.45)
+				if me then
+					VFXKit.screenFlash(RIFT_EDGE, 0.25, 0.2)
+				end
+			end
+			if t >= splitAt and rand() < dt * 18 then
+				VFXKit.emit("Sparks", R.edgePoint(if rand() < 0.5 then 1 else -1, rand() * 2 - 1), 2, RIFT_EDGE)
 			end
 		end)
-		if isMe(d) then
-			fovKick(-4, dur, 0.1, 0.3)
+		if me then
+			fovKick(-5, slashAt, 0.15, 0.4)
 		end
 	end
 
@@ -1128,18 +1273,18 @@ return function(E)
 		every(token, closeT + 1.0, function(_, dt, t)
 			-- abertura da fenda ao longo do tempo
 			if t < pullT then
-				R.w = 0.95 + 0.3 * clamp(t / handsT, 0, 1) + 0.08 * sin(t * 11)
-				R.h = 3.1 + 1.4 * clamp(t / handsT, 0, 1)
+				R.w = 1.3 + 0.1 * clamp(t / handsT, 0, 1) + 0.08 * sin(t * 11)
+				R.h = 5.4 * (0.95 + 0.05 * clamp(t / handsT, 0, 1))
 			elseif t < closeT then
 				local k = clamp((t - pullT) / (grabT - pullT), 0, 1)
 				local e = 1 - (1 - k) ^ 3
-				R.w = 1.25 + 4.8 * e + 0.12 * sin(t * 13) * (1 - k)
-				R.h = 4.5 + 7.5 * e
+				R.w = 1.3 + 6.2 * e + 0.12 * sin(t * 13) * (1 - k)
+				R.h = 5.4 + 9.6 * e
 			else
 				local k = clamp((t - closeT) / 0.7, 0, 1)
 				local e = k * k
-				R.w = 6.05 * (1 - e)
-				R.h = 12 * (1 - e * 0.85)
+				R.w = 7.5 * (1 - e)
+				R.h = 15 * (1 - e * 0.85)
 			end
 			R.a = 1
 			R.update(t + 1, dt)
@@ -1151,8 +1296,8 @@ return function(E)
 			end
 			-- maos
 			if t < handsT then
-				L.set(gripCF(-1, 0, -2), 0.2, 0, onPlane(cf.Position), t)
-				Rh.set(gripCF(1, 0, -2), 0.2, 0, onPlane(cf.Position), t)
+				L.set(gripCF(-1, 0, -2), 0.2, 0, onPlane(cf.Position), t, dt)
+				Rh.set(gripCF(1, 0, -2), 0.2, 0, onPlane(cf.Position), t, dt)
 			elseif t < closeT then
 				-- surgem de dentro (profundidade -3 -> +1.4) e agarram as bordas
 				local ek = clamp((t - handsT) / (pullT - handsT), 0, 1)
@@ -1161,7 +1306,7 @@ return function(E)
 				local curl = if ek < 0.6 then 0.15 else 0.15 + 0.6 * ((ek - 0.6) / 0.4)
 				local pullJ = if t > pullT and t < grabT then sin(t * 18) * 0.35 else 0
 				local lcf = gripCF(-1, -0.15, depth) * CF(pullJ, 0, 0)
-				L.set(lcf, curl, clamp(ek * 2, 0, 1), onPlane(lcf.Position), t)
+				L.set(lcf, curl, clamp(ek * 2, 0, 1), onPlane(lcf.Position), t, dt)
 				-- mao direita: segura a borda ate a captura; depois alcanca o alvo e o arrasta
 				local rcf = gripCF(1, 0.1, depth) * CF(-pullJ, 0, 0)
 				local rCurl = curl
@@ -1198,14 +1343,14 @@ return function(E)
 						end
 					end
 				end
-				Rh.set(rcf, rCurl, clamp(ek * 2, 0, 1), onPlane(rcf.Position), t)
+				Rh.set(rcf, rCurl, clamp(ek * 2, 0, 1), onPlane(rcf.Position), t, dt)
 			else
 				-- fechamento: as maos soltam e recolhem para dentro da dimensao
 				local k = clamp((t - closeT) / 0.5, 0, 1)
 				local lcf = gripCF(-1, 0, 1.4 - 5 * k)
 				local rcf = gripCF(1, 0, 1.4 - 5 * k)
-				L.set(lcf, 0.2, 1 - k, onPlane(lcf.Position), t)
-				Rh.set(rcf, 0.9, 1 - k, onPlane(rcf.Position), t)
+				L.set(lcf, 0.2, 1 - k, onPlane(lcf.Position), t, dt)
+				Rh.set(rcf, 0.9, 1 - k, onPlane(rcf.Position), t, dt)
 				if k >= 1 and not closedFx then
 					closedFx = true
 					VFXKit.impact(cf.Position, RIFT_EDGE, 1.4)

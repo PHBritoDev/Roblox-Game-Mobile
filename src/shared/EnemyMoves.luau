@@ -1768,9 +1768,13 @@ do
 		upper = false, dur = 5.0, weapon = "B", trail = { 0.3, 0.7 },
 		keys = {
 			K(0, {}),
-			K(0.3, TEAR_UP, { 0, 0.02, 0, 0 }, "out"),
-			K(0.55, TEAR_X, { 0, -0.1, -0.04, 0 }, "in"),
-			K(0.85, TEAR_OPEN, { 0, -0.06, 0, 0 }, "out"),
+			-- preparo de costas (gira o tronco para tras, laminas recolhidas, agachado) como na referencia
+			K(0.4, { S = { -10, -40, 0 }, C = { -8, -55, 0 }, N = { 6, 50, 0 }, Hd = { 0, 25, 0 }, rUA = { -20, -40, 70 }, rLA = { 70, 0, 0 }, lUA = { 30, 40, -80 },
+				lLA = { 60, 0, 0 }, rUL = { 50, 0, 14 }, rLL = { -60, 0, 0 }, lUL = { -10, 0, -14 }, lLL = { -30, 0, 0 } }, { 0, -0.14, 0.02, -40 }, "out"),
+			-- corte horizontal explosivo: o corpo desenrola e as laminas varrem a frente
+			K(0.52, { S = { -6, 40, 0 }, C = { -4, 55, 0 }, N = { 4, -30, 0 }, rUA = { 90, 70, 10 }, rLA = { 6, 0, 0 }, lUA = { 70, -50, 20 }, lLA = { 20, 0, 0 },
+				rUL = { 40, 0, 10 }, rLL = { -46, 0, 0 }, lUL = { -24, 0, -10 }, lLL = { -18, 0, 0 } }, { 0, -0.1, -0.06, 40 }, "in"),
+			K(0.85, mix(TEAR_OPEN, { C = { 4, 20, 0 } }), { 0, -0.06, 0, 10 }, "out"),
 			K(1.7, mix(TEAR_OPEN, { rUA = { 100, -10, 76 }, lUA = { 100, 10, -76 }, C = { 10, 0, 0 } }), { 0, -0.07, 0, 0 }),
 			K(2.7, mix(TEAR_OPEN, { rUA = { 80, -10, 90 }, lUA = { 80, 10, -90 }, rLA = { 10, 0, 0 }, lLA = { 10, 0, 0 }, C = { 14, 0, 0 } }), { 0, -0.09, 0, 0 }, "out"),
 			K(3.6, mix(TEAR_OPEN, { rUA = { 84, -10, 92 }, lUA = { 84, 10, -92 } }), { 0, -0.09, 0, 0 }),
