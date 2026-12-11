@@ -1141,7 +1141,8 @@ RUN.CelestialMirrors = function(ctx)
 			end
 			local travel = math.clamp(ab.ringR / ab.swordSpeed + 0.12, 0.15, 0.6)
 			api.vfx:FireAllClients("EvoAb", goal, ab.color, ab.id .. ":volley",
-				{ caster = player, center = center, goal = goal, k = k, count = ab.mirrors, r = ab.ringR, seed = seed, travel = travel, token = ctx.token })
+				{ caster = player, center = center, goal = goal, k = k, count = ab.mirrors, r = ab.ringR, seed = seed, travel = travel, token = ctx.token,
+					target = if ctx.target and ctx.target.alive then ctx.target.model else nil })
 			task.delay(travel + 0.25, function()
 				if not player.Parent then
 					return

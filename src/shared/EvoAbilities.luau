@@ -164,7 +164,8 @@ A.LIST = {
 		color = Color3.fromRGB(255, 246, 220), color2 = Color3.fromRGB(150, 210, 255),
 	},
 	{
-		id = "CelestialMirrors", name = "Espelhos Celestiais", short = "ESPELHOS\nCELESTIAIS", evo = 8, slot = 3,
+		-- 12 portais cosmicos ao redor do alvo; a cada 2 s cada portal dispara uma espada cosmica teleguiada (3 rajadas)
+		id = "CelestialMirrors", name = "Portais Cosmicos", short = "PORTAIS\nCOSMICOS", evo = 8, slot = 3,
 		cd = 24, energy = 60, range = 70, lock = 1.3,
 		mirrors = 12, ringR = 24, appearGap = 0.07, volleyT = { 1.6, 3.6, 5.6 }, endT = 7.0, swordSpeed = 120,
 		dmgSword = 0.32, maxVolleyHits = 12,

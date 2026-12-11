@@ -27,6 +27,10 @@ VFXKit.TEX = {
 	-- flipbooks 4x4 autorais (Blender, chama fluida em loop): auras de furia/aurora
 	AuraFlame = "rbxassetid://76209386335632",
 	AuraWisp = "rbxassetid://122886822363630",
+	-- portal cosmico autoral (assets/vfx/cosmic_portal, gerado por vortex.py): bracos espirais, estrias+estrelas, vazio
+	CosmicVortexA = "rbxassetid://82279049365770",
+	CosmicVortexB = "rbxassetid://127165189065609",
+	CosmicVoid = "rbxassetid://101342566041938",
 }
 local TEX = VFXKit.TEX
 

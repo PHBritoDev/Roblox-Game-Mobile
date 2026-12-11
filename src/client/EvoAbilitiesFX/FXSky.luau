@@ -2460,4 +2460,392 @@ return function(E)
 			end
 		end
 	end
+
+	-- ========== 15) FORMA SUPREMA — Portais Cosmicos ==========
+	-- Referencia do criador: vortice cosmico roxo/rosa com centro negro e estrelas. Textura autoral (vortex.py):
+	-- bracos espirais + estrias/estrelas (camadas girando em sentidos opostos) + disco de vazio. Das profundezas de cada
+	-- portal nasce uma ESPADA COSMICA (cristal escuro com nebulosa estrelada correndo pela lamina, gumes rosa-luz, guarda
+	-- dourada do Tung Tung) que voa deixando rastros (fita violeta, fio dourado de contraste e poeira de estrelas).
+	-- Impacto: as espadas rasgam o espaco no alvo (mini vortice que colapsa e explode em estrelas).
+	local COS_V = Color3.fromRGB(150, 80, 255)
+	local COS_P = Color3.fromRGB(255, 110, 220)
+	local COS_D = Color3.fromRGB(26, 10, 56)
+	local function portalLayout(center, n, r, seed)
+		local rng = Random.new(seed)
+		local list = {}
+		for i = 1, n do
+			local a = (i - 1) / n * math.pi * 2 + rng:NextNumber(-0.12, 0.12)
+			local h = 8 + rng:NextNumber(0, 15)
+			local rr = r * rng:NextNumber(0.85, 1.12)
+			local p = center + V3(cos(a) * rr, h, sin(a) * rr)
+			list[i] = { pos = p, look = center + V3(0, 4, 0), d = rng:NextNumber(7, 9.5), delay = (i - 1) * 0.07 + rng:NextNumber(0, 0.05), spin = rng:NextNumber(0.8, 1.3) }
+		end
+		return list
+	end
+	local function planeCF(pos, look, off)
+		return CFrame.lookAt(pos, look) * CF(0, 0, -(off or 0)) * CFrame.Angles(math.pi / 2, 0, 0)
+	end
+
+	FX["CelestialMirrors:mirrors"] = function(d, token)
+		local center = d.center
+		if typeof(center) ~= "Vector3" then
+			return
+		end
+		local n = tonumber(d.count) or 12
+		local life = tonumber(d.life) or 7
+		local low = lowQ()
+		local L = portalLayout(center, n, tonumber(d.r) or 24, tonumber(d.seed) or 1)
+		local c = castOf(token)
+		c.keep = true
+		task.delay(life + 1.2, function()
+			cleanup(token)
+		end)
+		c.data.portals = {}
+		for i, M in ipairs(L) do
+			local void, lv = VFXKit.plane("CosmicVoid", planeCF(M.pos, M.look, -0.15), Vector2.new(0.1, 0.1), TEX.CosmicVoid or TEX.Glow, Color3.new(1, 1, 1), 1)
+			local armsA, la = VFXKit.plane("CosmicVortexA", planeCF(M.pos, M.look, 0), Vector2.new(0.1, 0.1), TEX.CosmicVortexA or TEX.Ring, Color3.new(1, 1, 1), 2.2)
+			local armsB, lb = VFXKit.plane("CosmicVortexB", planeCF(M.pos, M.look, 0.12), Vector2.new(0.1, 0.1), TEX.CosmicVortexB or TEX.Ring, Color3.new(1, 1, 1), 2.6)
+			for _, x in ipairs({ void, armsA, armsB }) do
+				own(token, x)
+			end
+			local gP, gBB, gImg = VFXKit.billboard("PortalGlow", M.pos, 2, TEX.Glow, COS_P, 1.6)
+			own(token, gP)
+			gImg.ImageTransparency = 1
+			local dust = own(token, part({ Transparency = 1, Size = V3(M.d * 1.6, M.d * 1.6, 1), CFrame = CFrame.lookAt(M.pos, M.look) }))
+			local suck = emitter(dust, {
+				Texture = TEX.Glow, Color = ColorSequence.new(COS_P, COS_V), Size = ns(0.5, 0.1), LightEmission = 1, Brightness = 3, Rate = 0,
+				Lifetime = NumberRange.new(0.5, 0.7), Speed = NumberRange.new(-M.d * 1.6, -M.d * 1.2), Shape = Enum.ParticleEmitterShape.Sphere,
+				ShapeInOut = Enum.ParticleEmitterShapeInOut.InAndOut,
+			})
+			local pm = { M = M, void = void, lv = lv, a = armsA, la = la, b = armsB, lb = lb, gP = gP, gBB = gBB, gImg = gImg, suck = suck, k = 0, pulse = 0 }
+			c.data.portals[i] = pm
+			task.delay(M.delay, function()
+				if not void.Parent then
+					return
+				end
+				-- abertura: ponto de luz rasga o ar -> espiral se abre girando -> o vazio aparece
+				VFXKit.impact(M.pos, COS_P, 0.6)
+				local t0 = os.clock()
+				pm.open = t0
+			end)
+		end
+		local t0 = os.clock()
+		every(token, life + 1, function(_, _, t)
+			for i, pm in ipairs(c.data.portals) do
+				local M = pm.M
+				local k = 0
+				if pm.open then
+					k = clamp((os.clock() - pm.open) / 0.55, 0, 1)
+				end
+				local closing = clamp((t - life + 0.1) / 0.45, 0, 1)
+				local e = (1 - (1 - k) ^ 3) * (1 - closing ^ 2)
+				pm.pulse = math.max(0, pm.pulse - 1 / 60 * 3)
+				local dd = M.d * e * (1 + 0.04 * sin(t * 3 + i) + 0.18 * pm.pulse) + 0.05
+				local bob = V3(0, sin(t * 1.4 + i) * 0.3, 0)
+				pm.void.Size = V3(dd * 0.62, 0.05, dd * 0.62)
+				pm.void.CFrame = planeCF(M.pos + bob, M.look + bob, -0.15)
+				pm.a.Size = V3(dd, 0.05, dd)
+				pm.a.CFrame = planeCF(M.pos + bob, M.look + bob, 0)
+				pm.b.Size = V3(dd * 1.08, 0.05, dd * 1.08)
+				pm.b.CFrame = planeCF(M.pos + bob, M.look + bob, 0.12)
+				local spinBoost = 1 + (1 - k) * 6 + closing * 8
+				for _, im in ipairs(pm.la) do
+					im.Rotation = -t * 55 * M.spin * spinBoost
+				end
+				for _, im in ipairs(pm.lb) do
+					im.Rotation = t * 110 * M.spin * spinBoost
+					im.ImageTransparency = 0.15
+				end
+				for _, im in ipairs(pm.lv) do
+					im.ImageTransparency = 0
+				end
+				pm.gP.CFrame = CF(M.pos + bob - (M.look - M.pos).Unit * 0.4)
+				local gs = dd * (1.7 + 0.5 * pm.pulse)
+				pm.gBB.Size = UDim2.fromScale(gs, gs)
+				pm.gImg.ImageTransparency = if e > 0.05 then 0.45 - 0.3 * pm.pulse else 1
+				pm.suck.Rate = if e > 0.5 then (if low then 6 else 16) else 0
+				if closing >= 1 and not pm.closed then
+					pm.closed = true
+					VFXKit.impact(M.pos, COS_P, 0.8)
+				end
+			end
+		end)
+		sfx(WHOOSH, center, 0.7, 0.6)
+		sfx(WHOOSH, center, 0.5, 1.3)
+	end
+
+	-- espada cosmica: cristal escuro, nebulosa estrelada correndo pela lamina (Beam com a textura do portal),
+	-- gumes de luz rosa, guarda dourada; rastros: fita violeta, fio dourado e poeira de estrelas
+	local function cosmicSword(token, len)
+		local W = len * 0.13
+		local Lt = len * 0.22
+		local Lbody = len - Lt
+		local S = { len = len }
+		local model = Instance.new("Model")
+		model.Name = "CosmicSword"
+		model.Parent = VFXKit.folder()
+		own(token, model)
+		S.model = model
+		local items = {}
+		local function add(p, rel)
+			p.Anchored = true
+			p.CanCollide = false
+			p.CanQuery = false
+			p.CanTouch = false
+			p.CastShadow = false
+			p.Parent = model
+			items[#items + 1] = { p = p, rel = rel }
+			return p
+		end
+		local body = Instance.new("Part")
+		body.Size = V3(W, Lbody, W * 0.22)
+		body.Material = Enum.Material.Neon
+		body.Color = Color3.fromRGB(96, 40, 190)
+		body.Transparency = 0.1
+		add(body, CF(0, -Lbody / 2, 0))
+		for _, s in ipairs({ 1, -1 }) do
+			local w = Instance.new("WedgePart")
+			w.Size = V3(W * 0.22, Lt, W / 2)
+			w.Material = Enum.Material.Neon
+			w.Color = Color3.fromRGB(96, 40, 190)
+			w.Transparency = 0.1
+			local Yt = V3(0, -1, 0)
+			local Zt = V3(-s, 0, 0)
+			add(w, CFrame.fromMatrix(V3(s * W / 4, -Lbody - Lt / 2, 0), Yt:Cross(Zt), Yt, Zt))
+			local edge = Instance.new("Part")
+			edge.Size = V3(0.12, Lbody, 0.12)
+			edge.Material = Enum.Material.Neon
+			edge.Color = Color3.fromRGB(255, 120, 230)
+			edge.Size = V3(0.16, Lbody, 0.16)
+			add(edge, CF(s * W / 2, -Lbody / 2, 0))
+			local e0 = V3(s * W / 2, -Lbody, 0)
+			local e1 = V3(0, -len, 0)
+			local te = Instance.new("Part")
+			te.Size = V3(0.12, (e1 - e0).Magnitude, 0.12)
+			te.Material = Enum.Material.Neon
+			te.Color = Color3.fromRGB(255, 120, 230)
+			add(te, CFrame.lookAt((e0 + e1) / 2, e1) * CFrame.Angles(math.pi / 2, 0, 0))
+		end
+		local guard = Instance.new("Part")
+		guard.Size = V3(W * 1.7, W * 0.24, W * 0.36)
+		guard.Material = Enum.Material.Metal
+		guard.Color = Color3.fromRGB(200, 150, 70)
+		add(guard, CF(0, W * 0.16, 0))
+		local gem = Instance.new("Part")
+		gem.Shape = Enum.PartType.Ball
+		gem.Size = V3(W * 0.42, W * 0.42, W * 0.42)
+		gem.Material = Enum.Material.Neon
+		gem.Color = COS_P
+		add(gem, CF(0, W * 0.16, 0))
+		local grip = Instance.new("Part")
+		grip.Size = V3(W * 0.3, len * 0.2, W * 0.3)
+		grip.Material = Enum.Material.Glass
+		grip.Color = COS_D
+		add(grip, CF(0, W * 0.32 + len * 0.1, 0))
+		-- nebulosa estrelada correndo ao longo da lamina
+		local a0 = Instance.new("Attachment")
+		a0.Parent = body
+		a0.Position = V3(0, Lbody / 2, 0)
+		local a1 = Instance.new("Attachment")
+		a1.Parent = body
+		a1.Position = V3(0, -Lbody / 2 - Lt * 0.8, 0)
+		local neb = Instance.new("Beam")
+		neb.Attachment0, neb.Attachment1 = a0, a1
+		neb.Texture = TEX.CosmicVortexB or TEX.Trail
+		neb.TextureMode = Enum.TextureMode.Wrap
+		neb.TextureLength = W * 2
+		neb.TextureSpeed = 1.6
+		neb.LightEmission = 1
+		neb.Brightness = 1.6
+		neb.FaceCamera = true
+		neb.Width0, neb.Width1 = W * 0.7, W * 0.25
+		neb.Transparency = ns(0.25)
+		neb.Color = ColorSequence.new(Color3.fromRGB(200, 120, 255), COS_V)
+		neb.Parent = body
+		-- rastros
+		local tA0 = Instance.new("Attachment")
+		tA0.Parent = body
+		tA0.Position = V3(W * 1.6, -Lbody * 0.1, 0)
+		local tA1 = Instance.new("Attachment")
+		tA1.Parent = body
+		tA1.Position = V3(-W * 1.6, -Lbody * 0.1, 0)
+		local trV = Instance.new("Trail")
+		trV.Attachment0, trV.Attachment1 = tA0, tA1
+		trV.Texture = TEX.Trail
+		trV.LightEmission = 1
+		trV.Brightness = 2
+		trV.Lifetime = 0.42
+		trV.Color = ColorSequence.new(COS_P, COS_V)
+		trV.Transparency = ns(0.25, 1)
+		trV.WidthScale = ns(1, 0.3)
+		trV.FaceCamera = true
+		trV.Parent = body
+		local gA = Instance.new("Attachment")
+		gA.Parent = body
+		gA.Position = V3(W * 0.25, -Lbody / 2 - Lt * 0.6, 0)
+		local gB = Instance.new("Attachment")
+		gB.Parent = body
+		gB.Position = V3(-W * 0.25, -Lbody / 2 - Lt * 0.6, 0)
+		local trG = Instance.new("Trail")
+		trG.Attachment0, trG.Attachment1 = gA, gB
+		trG.LightEmission = 1
+		trG.Brightness = 3
+		trG.Lifetime = 0.22
+		trG.MinLength = 0
+		trG.Color = ColorSequence.new(HOLY_W, HOLY_G)
+		trG.Transparency = ns(0, 1)
+		trG.WidthScale = ns(1, 0)
+		trG.FaceCamera = true
+		trG.Parent = body
+		local stars = emitter(body, {
+			Texture = TEX.Glow, Color = ColorSequence.new(HOLY_W, COS_P), Size = ns(0.35, 0.05), LightEmission = 1, Brightness = 4, Rate = 0,
+			Lifetime = NumberRange.new(0.4, 0.7), Speed = NumberRange.new(0.5, 2), SpreadAngle = Vector2.new(180, 180),
+			Shape = Enum.ParticleEmitterShape.Box, ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume,
+		})
+		S.trails = { trV, trG }
+		S.stars = stars
+		S.body = body
+		for _, tr in ipairs(S.trails) do
+			tr.Enabled = false
+		end
+		function S.place(cf)
+			for _, it in ipairs(items) do
+				it.p.CFrame = cf * it.rel
+			end
+		end
+		function S.hide()
+			for _, it in ipairs(items) do
+				it.p.Transparency = 1
+			end
+			neb.Enabled = false
+		end
+		function S.fly(on)
+			for _, tr in ipairs(S.trails) do
+				tr.Enabled = on
+			end
+			stars.Rate = if on then 45 else 0
+		end
+		return S
+	end
+	-- orientacao: eixo Y da espada = -direcao (a ponta, em -Y, aponta para dir)
+	local function swordCF(tip, dir, len)
+		local up = -dir.Unit
+		local x = up:Cross(V3(0, 1, 0))
+		x = if x.Magnitude > 0.05 then x.Unit else V3(1, 0, 0)
+		return CFrame.fromMatrix(tip + up * len, x, up)
+	end
+
+	-- rasgo cosmico no alvo: mini vortice (mesma textura do portal, de frente para a camera) que gira, colapsa e explode
+	local function cosmicRupture(token, pos, scale, final)
+		local rP, rBB, rImg = VFXKit.billboard("CosmicRupture", pos, 2, TEX.CosmicVortexA or TEX.Ring, Color3.new(1, 1, 1), 2.4)
+		local vP, vBB, vImg = VFXKit.billboard("CosmicRuptureVoid", pos, 2, TEX.CosmicVoid or TEX.Glow, Color3.new(1, 1, 1), 1)
+		local dur = if final then 0.75 else 0.45
+		VFXKit.animate(rP, dur, function(k)
+			local grow = if k < 0.55 then 1 - (1 - k / 0.55) ^ 3 else 1 - ((k - 0.55) / 0.45) ^ 2
+			local s = scale * 2.4 * grow + 0.05
+			rBB.Size = UDim2.fromScale(s, s)
+			rImg.Rotation = -k * 720
+			vBB.Size = UDim2.fromScale(s * 0.6, s * 0.6)
+		end)
+		task.delay(dur, function()
+			vP:Destroy()
+			VFXKit.impact(pos, COS_P, if final then 2.4 else 1.2)
+			local sP, sBB, sImg = VFXKit.billboard("CosmicFlash", pos, 2, TEX.Flare or TEX.Glow, HOLY_W, 4)
+			VFXKit.animate(sP, 0.5, function(k)
+				local s = scale * (if final then 4 else 2.4) * (1 - (1 - k) ^ 3)
+				sBB.Size = UDim2.fromScale(s, s)
+				sImg.ImageTransparency = k
+				sImg.Rotation = k * 90
+			end)
+			VFXKit.shockRing(pos, scale * (if final then 3 else 1.8), COS_P, 0.45)
+			task.delay(0.05, function()
+				VFXKit.shockRing(pos, scale * (if final then 4.2 else 2.4), COS_V, 0.6)
+			end)
+			if final then
+				VFXKit.shockRing(pos, scale * 2.6, HOLY_G, 0.5, CFrame.Angles(rad(70), 0, 0))
+			end
+			local h = own(token, part({ Transparency = 1, Size = V3(1, 1, 1), CFrame = CF(pos) }))
+			local st = emitter(h, {
+				Texture = TEX.Glow, Color = ColorSequence.new(HOLY_W, COS_P), Size = ns(0.6, 0.05), LightEmission = 1, Brightness = 5,
+				Lifetime = NumberRange.new(0.5, 1.1), Speed = NumberRange.new(scale * 3, scale * 7), Drag = 2.5, SpreadAngle = Vector2.new(180, 180),
+			})
+			st:Emit(if final then 70 else 30)
+			local cl = emitter(h, {
+				Texture = TEX.Smoke, Color = ColorSequence.new(COS_P, COS_V, COS_D), Size = ns(scale * 0.6, scale * 1.6), Transparency = ns(0.3, 1),
+				Lifetime = NumberRange.new(0.8, 1.2), Speed = NumberRange.new(scale * 1.2, scale * 2.4), Drag = 2.5, SpreadAngle = Vector2.new(180, 180),
+				LightEmission = 0.6, Rotation = NumberRange.new(0, 360),
+			})
+			cl:Emit(if final then 14 else 6)
+			shake(pos, if final then 1.6 else 0.7)
+			sfx(BOOM, pos, if final then 0.9 else 0.5, if final then 0.8 else 1.3)
+		end)
+	end
+
+	FX["CelestialMirrors:volley"] = function(d, token)
+		local c = casts[token]
+		local goal, travel = d.goal, tonumber(d.travel) or 0.3
+		if not c or not c.data.portals or typeof(goal) ~= "Vector3" then
+			return
+		end
+		local final = tonumber(d.k) == 3
+		local low = lowQ()
+		local tModel = d.target
+		local function aimPos()
+			local hrp = typeof(tModel) == "Instance" and tModel:FindFirstChild("HumanoidRootPart")
+			return if hrp then hrp.Position else goal
+		end
+		local hitN = 0
+		for i, pm in ipairs(c.data.portals) do
+			local M = pm.M
+			task.delay((i - 1) * 0.025, function()
+				if not pm.a.Parent or (low and i % 2 == 0) then
+					return
+				end
+				pm.pulse = 1
+				local len = 10
+				local S = cosmicSword(token, len)
+				local nrm = (M.look - M.pos).Unit
+				local inside = M.pos - nrm * (len + 0.5)
+				-- nasce de dentro do vazio: desliza para fora pela abertura, de ponta
+				every(token, 0.28, function(a)
+					local e = 1 - (1 - a) ^ 2
+					local tip = inside:Lerp(M.pos + nrm * 1.2, e)
+					local dir = (aimPos() - tip)
+					S.place(swordCF(tip, nrm:Lerp(dir.Unit, e * 0.5), len))
+				end, function()
+					S.fly(true)
+					local start = M.pos + nrm * 1.2
+					local side = nrm:Cross(V3(0, 1, 0))
+					side = if side.Magnitude > 0.05 then side.Unit else V3(1, 0, 0)
+					local curve = side * (rand() - 0.5) * 10 + V3(0, rand() * 6, 0)
+					local prev = start
+					every(token, travel, function(a2)
+						local g2 = aimPos()
+						local e2 = a2 * a2 * (3 - 2 * a2)
+						local p = start:Lerp(g2, e2) + curve * sin(a2 * math.pi)
+						local dir = p - prev
+						if dir.Magnitude > 0.05 then
+							S.place(swordCF(p, dir, len))
+						end
+						prev = p
+					end, function()
+						S.fly(false)
+						hitN += 1
+						VFXKit.impact(prev, COS_P, 0.5)
+						S.hide()
+						task.delay(0.45, function()
+							if S.model.Parent then
+								S.model:Destroy()
+							end
+						end)
+					end)
+				end)
+			end)
+		end
+		task.delay(0.28 + travel + 0.05, function()
+			cosmicRupture(token, aimPos(), if final then 11 else 7, final)
+		end)
+		sfx(LUNGE, goal, 0.6, 1.4)
+		sfx(WHOOSH, goal, 0.7, 1.1)
+	end
 end
