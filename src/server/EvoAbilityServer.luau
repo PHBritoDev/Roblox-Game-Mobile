@@ -1081,28 +1081,40 @@ RUN.ColossalCelestialSword = function(ctx)
 	if not ctx:at(ab.dropT) then
 		return
 	end
-	local goal = groundAt(ctx:targetPos())
-	ctx:fx("drop", { goal = goal, travel = ab.impactT - ab.dropT })
+	-- alvo no ar: a espada e teleguiada ate ele (o cliente segue o modelo durante a queda); no chao: crava no chao
+	local tgt = ctx.target
+	local homing = tgt ~= nil and isAirborne(tgt)
+	local goal = if homing then tgt.root.Position else groundAt(ctx:targetPos())
+	ctx:fx("drop", { goal = goal, travel = ab.impactT - ab.dropT, homing = homing, target = if homing then tgt.model else nil })
 	if not ctx:at(ab.impactT) then
 		return
 	end
-	if ctx:targetAlive() and flat(ctx:targetPos() - goal).Magnitude < 12 then
+	if homing and tgt.alive then
+		goal = tgt.root.Position
+	end
+	local direct = ctx:targetAlive() and (if homing then (ctx:targetPos() - goal).Magnitude < 14 else flat(ctx:targetPos() - goal).Magnitude < 12)
+	if direct then
 		ctx:hit(ctx.target, ab.dmgDirect, "direct", true, nil)
 	end
+	-- 1a explosao (normal) -> tudo e sugado de volta -> explosao colossal
 	ctx:hitRadius(goal, ab.blastR, ab.dmgBlast1, "blast1", { heavy = true, push = true })
-	ctx:fx("impact1", { pos = goal, r = ab.blastR })
+	ctx:fx("impact1", { pos = goal, r = ab.blastR, air = homing })
+	if not ctx:at(ab.absorbT) then
+		return
+	end
+	ctx:fx("absorb", { pos = goal, r = ab.blastR, dur = ab.blast2T - ab.absorbT })
 	if not ctx:at(ab.blast2T) then
 		return
 	end
-	ctx:hitRadius(goal, ab.blastR, ab.dmgBlast2, "blast2", { heavy = true })
-	ctx:fx("impact2", { pos = goal, r = ab.blastR })
+	ctx:hitRadius(goal, ab.blast2R, ab.dmgBlast2, "blast2", { heavy = true, push = true })
+	ctx:fx("impact2", { pos = goal, r = ab.blast2R, air = homing })
 	if not ctx:at(ab.descendT) then
 		return
 	end
 	local down = groundAt(top) + Vector3.new(0, rootLift(ctx), 0)
 	ctx:act("AB_Land", 0.8)
-	ctx:move({ kind = "path", from = top, to = down, dur = 0.55, ease = "in", face = ctx.aim })
-	if not ctx:at(ab.descendT + 0.6) then
+	ctx:move({ kind = "path", from = top, to = down, dur = 0.7, ease = "in", face = ctx.aim })
+	if not ctx:at(ab.descendT + 0.75) then
 		return
 	end
 	ctx.char:SetAttribute("AbilityFlying", nil)

@@ -158,9 +158,9 @@ A.LIST = {
 		-- voa ~8 m, abre um selo-portal no ceu, a espada (>12 m) nasce de ponta e solidifica, cai, crava e explode (8 m);
 		-- depois se estilhaca em luz (segunda explosao). Acerto direto e explosoes sao eventos separados.
 		id = "ColossalCelestialSword", name = "Espada Celestial", short = "ESPADA\nCELESTIAL", evo = 8, slot = 2,
-		cd = 18, energy = 55, range = 80, lock = 5.1,
-		riseT = 0.0, riseDur = 0.8, height = 8 * M, summonT = 0.9, formDur = 1.5, portalUp = 18, swordH = 12 * M + 10, dropT = 3.0, impactT = 3.32,
-		blast2T = 3.9, descendT = 4.3, dmgDirect = 2.8, dmgBlast1 = 1.2, dmgBlast2 = 1.2, blastR = 8 * M,
+		cd = 20, energy = 60, range = 90, lock = 6.4,
+		riseT = 0.0, riseDur = 1.0, height = 20 * M, summonT = 1.1, formDur = 1.5, portalUp = 30, swordH = 12 * M + 10, dropT = 3.2, impactT = 3.55,
+		absorbT = 4.05, blast2T = 5.0, descendT = 5.45, dmgDirect = 2.8, dmgBlast1 = 1.0, dmgBlast2 = 1.8, blastR = 8 * M, blast2R = 13 * M,
 		color = Color3.fromRGB(255, 246, 220), color2 = Color3.fromRGB(150, 210, 255),
 	},
 	{
