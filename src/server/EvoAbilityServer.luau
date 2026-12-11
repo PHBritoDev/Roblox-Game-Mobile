@@ -264,6 +264,7 @@ function Ctx:finish(reason: string?)
 		self.char:SetAttribute("AbilityFlying", nil)
 		if self.ab and self.ab.id == "CelestialSpear" then
 			self.char:SetAttribute("WeaponScale", nil)
+			self.char:SetAttribute("WeaponHidden", nil) -- a lanca sempre volta (morte/cancelamento)
 		end
 		self.char:SetAttribute("AbHidden", nil)
 		if self.char:GetAttribute("Act") and tostring(self.char:GetAttribute("Act")):sub(1, 3) == "AB_" then
@@ -870,52 +871,62 @@ RUN.CelestialSpear = function(ctx)
 	local from = ctx.root.Position
 	local tp0 = ctx:targetPos()
 	local dir = unitFlat(tp0 - from, ctx.aim)
+	-- 1) salto de ~15 m para tras e para cima com as asas
 	local perch = from - dir * ab.back + Vector3.new(0, ab.up, 0)
-	ctx.char:SetAttribute("AbilityFlying", true) -- as asas batem enquanto ele recua e paira
-	ctx:act("AB_SpearBackLeap", 1)
-	ctx:move({ kind = "arc", from = from, to = perch, dur = ab.leapDur, apex = 5, face = dir, hold = true })
+	ctx.char:SetAttribute("AbilityFlying", true)
+	ctx:act("AB_SpearBackLeap", 0.7)
+	ctx:move({ kind = "arc", from = from, to = perch, dur = ab.leapDur, apex = 8, face = dir, ease = "out", hold = true })
 	ctx:fx("leap", { from = from, to = perch, dur = ab.leapDur })
 	if not ctx:at(ab.growT) then
 		return
 	end
-	-- transformacao: a lanca real cresce (WeaponScale) enquanto a luz celestial se manifesta
+	-- 2) transformacao no alto: a lanca real cresce em luz
 	ctx:act("AB_SpearCharge", 1)
 	ctx.char:SetAttribute("WeaponScale", ab.grow)
 	ctx:fx("grow", { scale = ab.grow, dur = ab.throwT - ab.growT })
 	if not ctx:at(ab.throwT) then
 		return
 	end
+	-- 3) arremesso: a propria lanca sai da mao (o personagem fica desarmado ate ela voltar)
 	ctx.char:SetAttribute("WeaponScale", nil)
+	ctx.char:SetAttribute("WeaponHidden", true)
 	ctx:act("AB_SpearThrow", 1)
 	local goal = ctx:targetPos()
 	local start = perch + Vector3.new(0, 3, 0)
-	local travel = math.clamp((goal - start).Magnitude / ab.speed, 0.12, 0.8)
+	local travel = math.clamp((goal - start).Magnitude / ab.speed, 0.2, 0.9)
 	ctx:fx("throw", { from = start, goal = goal, travel = travel })
 	local tgt = ctx.target
-	local player = ctx.player
-	ctx:spawnLinger(function()
-		task.wait(travel)
-		if not player.Parent then
-			return
-		end
-		local hitPos = goal
-		if tgt and tgt.alive and (tgt.root.Position - goal).Magnitude < 14 then
-			hitPos = tgt.root.Position
-			ctx:hit(tgt, ab.dmgDirect, "direct", true, nil)
-		end
-		ctx:hitRadius(hitPos, ab.blastR, ab.dmgBlast, "blast", { heavy = true })
-		api.vfx:FireAllClients("EvoAb", hitPos, ab.color, ab.id .. ":impact", { caster = player, pos = hitPos, r = ab.blastR, token = ctx.token })
-	end)
-	if not ctx:at(ab.throwT + 0.3) then
+	if not ctx:at(ab.throwT + travel) then
 		return
 	end
+	-- 4) impacto: acerto direto + explosao celestial (eventos separados)
+	local hitPos = groundAt(goal)
+	if tgt and tgt.alive and (tgt.root.Position - goal).Magnitude < 16 then
+		hitPos = tgt.root.Position
+		ctx:hit(tgt, ab.dmgDirect, "direct", true, nil)
+	end
+	ctx:fx("impact", { pos = hitPos, r = ab.blastR })
+	if not ctx:at(ab.throwT + travel + ab.blastDelay) then
+		return
+	end
+	ctx:hitRadius(hitPos, ab.blastR, ab.dmgBlast, "blast", { heavy = true, push = true })
+	-- 5) a lanca volta girando para a mao
+	if not ctx:at(ab.throwT + travel + ab.returnT) then
+		return
+	end
+	ctx:fx("return", { from = hitPos + Vector3.new(0, 4, 0), dur = ab.returnDur })
+	if not ctx:at(ab.throwT + travel + ab.returnT + ab.returnDur) then
+		return
+	end
+	ctx.char:SetAttribute("WeaponHidden", nil)
+	-- 6) desce
 	local down = groundAt(perch) + Vector3.new(0, rootLift(ctx), 0)
-	ctx:move({ kind = "path", from = perch, to = down, dur = 0.35, ease = "in", face = dir })
-	if not ctx:at(ab.throwT + 0.65) then
+	ctx:act("AB_Land", 0.8)
+	ctx:move({ kind = "path", from = perch, to = down, dur = 0.6, ease = "in", face = dir })
+	if not ctx:at(ab.throwT + travel + ab.returnT + ab.returnDur + 0.6) then
 		return
 	end
 	ctx.char:SetAttribute("AbilityFlying", nil)
-	ctx:at(ab.lock)
 end
 
 -- 12) CEU — Libertacao Divina: lanca erguida com as duas maos, coluna de luz de 30 m e energia dirigida ao alvo

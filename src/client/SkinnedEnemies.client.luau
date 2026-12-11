@@ -2359,6 +2359,26 @@ local function updateEnemy(st, dt, camPos)
 	local wsT = if st.pv then (tonumber(m:GetAttribute("WeaponScale")) or 1) else 1
 	st.wsK = (st.wsK or 1) + (wsT - (st.wsK or 1)) * clamp(dt * 5, 0, 1)
 	local wk = st.wsK
+	-- 10/12: arma arremessada por habilidade (Lanca Celestial): some da mao ate voltar (LocalTransparencyModifier)
+	local wHidden = st.pv and m:GetAttribute("WeaponHidden") == true
+	if wHidden ~= (st.wHidden == true) then
+		st.wHidden = wHidden
+		for _, w in ipairs(st.weapons) do
+			for _, dsc in ipairs(w.part:GetDescendants()) do
+				if dsc:IsA("BasePart") then
+					dsc.LocalTransparencyModifier = if wHidden then 1 else 0
+				elseif dsc:IsA("ParticleEmitter") or dsc:IsA("Trail") or dsc:IsA("Beam") or dsc:IsA("PointLight") then
+					if wHidden then
+						dsc:SetAttribute("PreHideEnabled", dsc.Enabled)
+						dsc.Enabled = false
+					else
+						dsc.Enabled = dsc:GetAttribute("PreHideEnabled") ~= false
+					end
+				end
+			end
+			w.part.LocalTransparencyModifier = if wHidden then 1 else 0
+		end
+	end
 	for _, w in ipairs(st.weapons) do
 		if math.abs(wk - 1) > 0.004 then
 			w.part.Size = w.size0 * wk
