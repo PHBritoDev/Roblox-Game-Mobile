@@ -29,75 +29,239 @@ return function(E)
 		return if hit then hit.Position.Y else pos.Y - 2.8
 	end
 
-	-- ========== 7) INFERNO — Espinhos Negros ==========
-	-- Referencias: espinhos procedurais com tamanho/orientacao variados que "emergem" por dissolve, e um tremor de camera
-	-- por espinho com uma marca secundaria no impacto (breakdown de spikes do 80.lv); projeteis sombrios envoltos em
-	-- vapor com rastro (packs de dark magic). Aqui: a cauda se ergue sobre as costas como a de um escorpiao enquanto uma
-	-- aura negra envolve o corpo; 5 espinhos de obsidiana se CRISTALIZAM da fumaca em leque acima da ponta da cauda
-	-- (sempre atras/acima do corpo, nunca atravessando), e a chicotada da cauda os dispara em sequencia. No impacto, o
-	-- chao irrompe em espinhos negros menores.
-
-	-- espinho de obsidiana: secao em cruz (4 cunhas = 2 laminas cruzadas afinando ate a ponta), nervura carmesim por
-	-- dentro, farpas na base; 'k' cristaliza (cresce da base para a ponta)
-	local function thorn(token, L, W)
+	-- ========== 7) INFERNO — Espinhos Negros (v2) ==========
+	-- Referencias: vinhas/espinhos que CRESCEM da raiz ate a ponta atras de uma ponta incandescente e murcham de volta
+	-- (packs de nature magic), raizes/veias sombrias se espalhando pelo chao (sketch "Root" inspirado em Berserk),
+	-- projetil que gira em voo deixando fumaca e IMAGENS RESIDUAIS de sombra que se dissolvem (packs de afterimage).
+	-- Aqui: da ponta da cauda brotam gavinhas negras que se enroscam no ar e endurecem em 5 espinhos CURVOS (como
+	-- espinhos de roseira), com nervura e ponta carmesim; a chicotada os dispara girando, deixando tinta e silhuetas de
+	-- sombra; no impacto uma moita de espinhos curvos irrompe do chao e raizes negras rastejam a partir do ponto.
+	local function wedgeMesh(p)
+		local wm = Instance.new("SpecialMesh")
+		wm.MeshType = Enum.MeshType.Wedge
+		wm.Parent = p
+		return p
+	end
+	-- espinho curvo: segmentos que afinam e dobram progressivamente (gancho), cada um com lamina dupla (2 cunhas) e
+	-- miolo; ponta incandescente que lidera o crescimento; 'k' cresce da raiz para a ponta
+	-- malha procedural de espinho (EditableMesh): espinha curva em gancho, secao redonda afinando continuamente ate a
+	-- ponta; cores por vertice (obsidiana com nervura carmesim no dorso e ponta incandescente). Gerada uma vez.
+	local AssetService = game:GetService("AssetService")
+	local thornTpl = nil
+	task.spawn(function()
+		local ok, res = pcall(function()
+			local em = AssetService:CreateEditableMesh()
+			local RINGS, SIDES, BEND = 12, 10, 0.28
+			local X = V3(1, 0, 0)
+			local OBS = Color3.fromRGB(20, 8, 18)
+			local VEIN = Color3.fromRGB(205, 26, 58)
+			local HOT = Color3.fromRGB(255, 70, 95)
+			local cache = {}
+			local function col(c)
+				local k = c:ToHex()
+				if not cache[k] then
+					cache[k] = em:AddColor(c, 1)
+				end
+				return cache[k]
+			end
+			local rings = {}
+			local minY, maxY = 0, 0
+			for ri = 0, RINGS do
+				local t = ri / RINGS
+				local P = V3(0, BEND * t * t, -t)
+				local T = V3(0, 2 * BEND * t, -1).Unit
+				local B = T:Cross(X).Unit
+				local r = 0.11 * (1 - t) ^ 1.25 + 0.002
+				local ring = {}
+				for si = 0, SIDES - 1 do
+					local th = si / SIDES * math.pi * 2
+					local radial = X * math.cos(th) + B * math.sin(th)
+					local pos = P + radial * r
+					minY = math.min(minY, pos.Y)
+					maxY = math.max(maxY, pos.Y)
+					local vein = math.max(0, math.sin(th)) ^ 6 -- faixa no dorso (lado de fora da curva)
+					local c = OBS:Lerp(VEIN, vein * 0.9):Lerp(HOT, clamp((t - 0.82) / 0.18, 0, 1) * 0.85)
+					ring[si] = { v = em:AddVertex(pos), n = em:AddNormal(radial), c = col(c) }
+				end
+				rings[ri] = ring
+			end
+			for ri = 0, RINGS - 1 do
+				local A, Bn = rings[ri], rings[ri + 1]
+				for si = 0, SIDES - 1 do
+					local sj = (si + 1) % SIDES
+					local f1 = em:AddTriangle(A[si].v, Bn[si].v, Bn[sj].v)
+					em:SetFaceNormals(f1, { A[si].n, Bn[si].n, Bn[sj].n })
+					em:SetFaceColors(f1, { A[si].c, Bn[si].c, Bn[sj].c })
+					local f2 = em:AddTriangle(A[si].v, Bn[sj].v, A[sj].v)
+					em:SetFaceNormals(f2, { A[si].n, Bn[sj].n, A[sj].n })
+					em:SetFaceColors(f2, { A[si].c, Bn[sj].c, A[sj].c })
+				end
+			end
+			-- tampa da base
+			local cv = em:AddVertex(V3(0, 0, 0))
+			local cn = em:AddNormal(V3(0, 0, 1))
+			local cc = col(OBS)
+			for si = 0, SIDES - 1 do
+				local sj = (si + 1) % SIDES
+				local f = em:AddTriangle(cv, rings[0][sj].v, rings[0][si].v)
+				em:SetFaceNormals(f, { cn, cn, cn })
+				em:SetFaceColors(f, { cc, cc, cc })
+			end
+			local meshObj = em
+			local okF, fixed = pcall(function()
+				return AssetService:CreateEditableMeshAsync(Content.fromObject(em), { FixedSize = true })
+			end)
+			if okF and fixed then
+				em:Destroy()
+				meshObj = fixed
+			end
+			local mp = AssetService:CreateMeshPartAsync(Content.fromObject(meshObj))
+			mp.Anchored = true
+			mp.CanCollide = false
+			mp.CanQuery = false
+			mp.CanTouch = false
+			mp.CastShadow = false
+			mp.Color = Color3.new(1, 1, 1)
+			mp.Material = Enum.Material.SmoothPlastic
+			mp.Reflectance = 0.15
+			mp.DoubleSided = false
+			-- caixa da malha: x [-0.5,0.5], y [minY,maxY], z [-1,0]; centro relativo a raiz
+			return { part = mp, size = V3(0.22, maxY - minY, 1), center = V3(0, (minY + maxY) / 2, -0.5), bend = BEND, meshObj = meshObj }
+		end)
+		if ok and res then
+			thornTpl = res
+		else
+			warn("[FXInferno] malha de espinho indisponivel:", res)
+		end
+	end)
+	-- espinho de malha: mesma API do espinho por segmentos (set(base, dir, k, a, roll), fade, parts, tip)
+	local function meshThorn(token, L, W, curl, low)
+		local tpl = thornTpl
 		local T = { L = L, W = W, parts = {} }
+		local mp = own(token, tpl.part:Clone())
+		mp.Transparency = 1
+		mp.Parent = folder
+		table.insert(T.parts, mp)
+		local gP, gBB, gImg = VFXKit.billboard("ThornTipGlow", Vector3.zero, W * 1.2, TEX.Glow, CRIMSON, 3)
+		own(token, gP)
+		table.insert(T.parts, gP)
+		local bendK = 0.7 + (curl or 0.5) * 0.6 -- curvatura extra escala o eixo Y da malha
+		function T.set(base, dir, k, a, roll)
+			local u = dir.Unit
+			local s0 = u:Cross(V3(0, 1, 0))
+			s0 = if s0.Magnitude > 0.05 then s0.Unit else u:Cross(V3(1, 0, 0)).Unit
+			local up0 = s0:Cross(u)
+			local len = math.max(0.05, L * k)
+			local w = W * (0.4 + 0.6 * k)
+			-- escala: X pela largura, Y e Z pelo comprimento (a curva acompanha o tamanho do espinho)
+			local sx, sy, sz = w / 0.22, len * bendK, len
+			local cf = CFrame.fromMatrix(base, s0, up0, -u) * CFrame.Angles(0, 0, roll or 0)
+			mp.Size = V3(0.22 * sx, tpl.size.Y * sy, sz)
+			mp.CFrame = cf * CF(0, tpl.center.Y * sy, tpl.center.Z * sz)
+			mp.Transparency = 1 - a
+			T.tip = (cf * CF(0, tpl.bend * sy, -sz)).Position
+			gP.CFrame = CF(T.tip)
+			local gl = 1 - clamp((k - 0.8) / 0.2, 0, 1) * 0.75
+			gBB.Size = UDim2.fromScale(W * 1.3 * gl, W * 1.3 * gl)
+			gImg.ImageTransparency = 1 - a * 0.85 * gl
+		end
+		function T.fade(dur)
+			for _, p in ipairs(T.parts) do
+				if p.Parent and p:IsA("BasePart") then
+					TweenService:Create(p, TweenInfo.new(dur), { Transparency = 1 }):Play()
+				end
+				Debris:AddItem(p, dur + 0.05)
+			end
+			gImg.ImageTransparency = 1
+		end
+		return T
+	end
+
+	local function segThorn(token, L, W, curl, low)
+		local T = { L = L, W = W, parts = {}, segs = {} }
+		local nS = if low then 4 else 6
 		local function mk(props)
 			local p = own(token, part(props))
 			table.insert(T.parts, p)
 			return p
 		end
-		T.w = {}
-		for i = 1, 4 do
-			local p = mk({ Size = V3(1, 1, 1), Color = OBSIDIAN, Material = Enum.Material.SmoothPlastic, Reflectance = 0.3, Transparency = 1 })
-			p.Material = Enum.Material.SmoothPlastic
-			local wm = Instance.new("SpecialMesh")
-			wm.MeshType = Enum.MeshType.Wedge
-			wm.Parent = p
-			T.w[i] = p
+		for i = 1, nS do
+			local S = {}
+			-- segmentos redondos (cilindros que afinam) e ponta afiada de cunhas: silhueta organica de espinho de roseira
+			S.a = mk({ Size = V3(1, 1, 1), Color = OBSIDIAN, Material = Enum.Material.SmoothPlastic, Reflectance = 0.3, Transparency = 1,
+				Shape = if i == nS then Enum.PartType.Block else Enum.PartType.Cylinder })
+			S.b = mk({ Size = V3(1, 1, 1), Color = OBSIDIAN, Material = Enum.Material.SmoothPlastic, Reflectance = 0.3, Transparency = 1 })
+			if i == nS then
+				wedgeMesh(S.a)
+				wedgeMesh(S.b)
+			end
+			S.a.Material = Enum.Material.SmoothPlastic
+			S.b.Material = Enum.Material.SmoothPlastic
+			S.core = mk({ Size = V3(1, 1, 1), Color = Color3.fromRGB(26, 8, 20), Material = Enum.Material.SmoothPlastic, Transparency = 1 })
+			S.core.Material = Enum.Material.SmoothPlastic
+			S.vein = mk({ Size = V3(1, 1, 1), Color = CRIMSON, Transparency = 1 })
+			T.segs[i] = S
 		end
-		T.vein = mk({ Size = V3(1, 1, 1), Color = CRIMSON, Transparency = 1 })
-		T.barbs = {}
-		for i = 1, 2 do
-			local p = mk({ Size = V3(1, 1, 1), Color = OBSIDIAN, Material = Enum.Material.SmoothPlastic, Transparency = 1 })
-			p.Material = Enum.Material.SmoothPlastic
-			local wm = Instance.new("SpecialMesh")
-			wm.MeshType = Enum.MeshType.Wedge
-			wm.Parent = p
-			T.barbs[i] = p
-		end
-		-- base = ponto de tras; dir = para onde aponta; k = cristalizacao; a = opacidade
-		function T.set(base, dir, k, a)
+		T.glow = mk({ Shape = Enum.PartType.Ball, Size = V3(1, 1, 1), Color = Color3.fromRGB(255, 60, 90), Transparency = 1 })
+		T.curl = curl or 0.5
+		-- base = raiz; dir = direcao inicial; side = eixo da curvatura; k = crescimento; a = opacidade; roll = giro em voo
+		function T.set(base, dir, k, a, roll)
 			local u = dir.Unit
-			local s = u:Cross(V3(0, 1, 0))
-			s = if s.Magnitude > 0.05 then s.Unit else u:Cross(V3(1, 0, 0)).Unit
-			local n = s:Cross(u)
-			local len = math.max(0.1, L * k)
-			local w = W * (0.35 + 0.65 * k)
-			local mid = base + u * (len * 0.5)
-			T.tip = base + u * len
-			-- duas laminas cruzadas: plano (s,u) e plano (n,u); cada lamina = 2 cunhas lado a lado com a ponta em +u
-			local planes = { { s, n }, { n, -s } }
-			for pi, pl in ipairs(planes) do
-				local ax, nr = pl[1], pl[2]
-				local wa, wb = T.w[pi * 2 - 1], T.w[pi * 2]
-				wa.Size = V3(w * 0.2, w * 0.5, len)
-				wb.Size = V3(w * 0.2, w * 0.5, len)
-				wa.CFrame = CFrame.fromMatrix(mid + ax * (w * 0.25), -nr, ax, -u)
-				wb.CFrame = CFrame.fromMatrix(mid - ax * (w * 0.25), nr, -ax, -u)
-				wa.Transparency = 1 - a
-				wb.Transparency = 1 - a
+			local s0 = u:Cross(V3(0, 1, 0))
+			s0 = if s0.Magnitude > 0.05 then s0.Unit else u:Cross(V3(1, 0, 0)).Unit
+			local n0 = s0:Cross(u)
+			-- giro em torno do proprio eixo
+			local rr = roll or 0
+			local bend = s0 * math.cos(rr) + n0 * math.sin(rr) -- direcao para onde o gancho dobra
+			local p = base
+			local cur = u
+			local segL = L / nS
+			local grow = k * nS
+			T.tip = base
+			for i, S in ipairs(T.segs) do
+				local gk = clamp(grow - (i - 1), 0, 1)
+				local w = W * (1 - (i - 1) / nS * 0.85)
+				local len = segL * gk
+				if gk <= 0 then
+					S.a.Transparency, S.b.Transparency, S.core.Transparency, S.vein.Transparency = 1, 1, 1, 1
+				else
+					local mid = p + cur * (len * 0.5)
+					local side = cur:Cross(bend)
+					side = if side.Magnitude > 0.05 then side.Unit else s0
+					local nr = side:Cross(cur)
+					if i == nS then
+						-- ultimo segmento: ponta afiada (cunhas com bico)
+						S.a.Size = V3(w * 0.2, w * 0.5, len)
+						S.b.Size = V3(w * 0.2, w * 0.5, len)
+						S.a.CFrame = CFrame.fromMatrix(mid + side * (w * 0.25), -nr, side, -cur)
+						S.b.CFrame = CFrame.fromMatrix(mid - side * (w * 0.25), nr, -side, -cur)
+					else
+						-- cilindro: eixo X ao longo do segmento (um pouco mais longo para emendar sem frestas)
+						S.a.Size = V3(len + w * 0.3, w, w)
+						S.a.CFrame = CFrame.fromMatrix(mid, cur, nr)
+						-- espinho lateral pequeno (farpa) em alguns segmentos
+						S.b.Size = if i % 2 == 0 then V3(w * 0.35, w * 0.35, w * 0.9) else V3(0.05, 0.05, 0.05)
+						S.b.CFrame = CFrame.lookAt(mid + nr * w * 0.45, mid + nr * w * 1.3 - cur * w * 0.4)
+					end
+					S.core.Size = V3(w * 0.3, w * 0.3, len * 0.9)
+					S.core.CFrame = CFrame.fromMatrix(mid, side, nr, -cur)
+					S.vein.Size = V3(w * 0.1, w * 0.1, len * 0.85)
+					S.vein.CFrame = CFrame.fromMatrix(mid + nr * (w * 0.48), side, nr, -cur)
+					S.a.Transparency = 1 - a
+					S.b.Transparency = 1 - a
+					S.core.Transparency = 1 - a
+					S.vein.Transparency = 1 - a * 0.85
+					p = p + cur * len
+					T.tip = p
+					-- dobra o proximo segmento em direcao ao gancho
+					cur = (cur + bend * T.curl * 0.45).Unit
+				end
 			end
-			T.vein.Size = V3(w * 0.12, w * 0.12, len * 0.8)
-			T.vein.CFrame = CFrame.fromMatrix(base + u * (len * 0.45), s, n, -u)
-			T.vein.Transparency = 1 - a * 0.85
-			for i, b in ipairs(T.barbs) do
-				local sd = if i == 1 then 1 else -1
-				local bp = base + u * (len * 0.22) + s * sd * w * 0.45
-				local bd = (-u * 0.7 + s * sd * 0.7).Unit
-				b.Size = V3(w * 0.12, w * 0.3, w * 0.9) * k
-				b.CFrame = CFrame.lookAt(bp, bp + bd) * CFrame.Angles(0, math.pi, 0)
-				b.Transparency = 1 - a
-			end
+			-- ponta incandescente lidera o crescimento e apaga quando o espinho termina de crescer
+			local gl = 1 - clamp((k - 0.85) / 0.15, 0, 1) * 0.7
+			T.glow.Size = V3(W, W, W) * 0.45
+			T.glow.CFrame = CF(T.tip)
+			T.glow.Transparency = 1 - a * gl
 		end
 		function T.fade(dur)
 			for _, p in ipairs(T.parts) do
@@ -110,6 +274,13 @@ return function(E)
 		return T
 	end
 
+	local function thorn(token, L, W, curl, low)
+		if thornTpl then
+			return meshThorn(token, L, W, curl, low)
+		end
+		return segThorn(token, L, W, curl, low)
+	end
+
 	local function tailTip(char)
 		local b = boneCF(char, "Tail5") or boneCF(char, "Tail4") or boneCF(char, "Tail3")
 		local root = rootOf(char)
@@ -117,7 +288,6 @@ return function(E)
 			return Vector3.zero
 		end
 		local p = if b then b.Position else (root.CFrame * CF(0, 3, 3.5)).Position
-		-- nunca dentro do corpo: empurra a origem para fora, atras/acima do tronco
 		local back = -root.CFrame.LookVector
 		local rel = p - root.Position
 		if rel:Dot(back) < 2.2 then
@@ -126,27 +296,79 @@ return function(E)
 		return p
 	end
 
-	-- espinho de chao: irrompe e afunda (marca do impacto)
-	local function groundThorns(token, g, n, r, low)
+	-- gavinha/raiz: Beam escuro e curvo com textura correndo; usado na formacao e nas raizes do impacto
+	local function tendril(token, a0, a1, w)
+		local bm = Instance.new("Beam")
+		bm.Attachment0, bm.Attachment1 = a0, a1
+		bm.Texture = TEX.Trail
+		bm.TextureMode = Enum.TextureMode.Wrap
+		bm.TextureLength = 2
+		bm.TextureSpeed = -1.6
+		bm.LightEmission = 0.25
+		bm.LightInfluence = 0.2
+		bm.Brightness = 1.2
+		bm.FaceCamera = true
+		bm.Segments = 14
+		bm.Width0, bm.Width1 = w, w * 0.25
+		bm.Color = ColorSequence.new(Color3.fromRGB(10, 2, 10), CRIMSON)
+		bm.Transparency = NumberSequence.new(1)
+		bm.Parent = a0.Parent
+		return own(token, bm)
+	end
+	local function attAt(token, pos)
+		local h = own(token, part({ Transparency = 1, Size = V3(0.2, 0.2, 0.2), CFrame = CF(pos or Vector3.zero) }))
+		local a = Instance.new("Attachment")
+		a.Parent = h
+		return h, a
+	end
+
+	-- impacto: moita de espinhos curvos irrompendo + raizes negras rastejando pelo chao + marca carmesim
+	local function bramble(token, g, n, r, low)
 		for i = 1, n do
 			local ang = i / n * math.pi * 2 + rand() * 0.5
-			local dir = (V3(cos(ang), 0, sin(ang)) * (0.5 + rand() * 0.4) + V3(0, 1, 0)).Unit
-			local base = g + V3(cos(ang), 0, sin(ang)) * (r * (0.2 + rand() * 0.5)) - V3(0, 0.3, 0)
-			local T = thorn(token, 2.2 + rand() * 2.2, 0.7 + rand() * 0.4)
-			every(token, 1.3, function(a, _, t)
-				local k = 1 - (1 - clamp(t / 0.08, 0, 1)) ^ 3
-				local sink = clamp((a - 0.7) / 0.3, 0, 1)
-				T.set(base - dir * (sink * T.L), dir, k, 1 - sink * 0.6)
+			local out = V3(cos(ang), 0, sin(ang))
+			local dir = (out * (0.55 + rand() * 0.35) + V3(0, 1, 0)).Unit
+			local base = g + out * (r * (0.15 + rand() * 0.35)) - V3(0, 0.2, 0)
+			local T = thorn(token, 2.6 + rand() * 2.4, 0.8 + rand() * 0.35, 0.5 + rand() * 0.5, low)
+			local roll = rand() * 6
+			every(token, 1.5, function(a, _, t)
+				local k = 1 - (1 - clamp((t - i * 0.03) / 0.16, 0, 1)) ^ 3
+				local wither = clamp((a - 0.65) / 0.35, 0, 1) -- murcha da ponta para a raiz
+				T.set(base, dir, math.max(0.02, k * (1 - wither)), if k <= 0 then 0 else 1, roll)
 			end, function()
 				for _, p in ipairs(T.parts) do
 					p:Destroy()
 				end
 			end)
 		end
-		local mk, ml = VFXKit.plane("ThornScar", CF(g + V3(0, 0.08, 0)) * CFrame.Angles(0, rand() * 6, 0), Vector2.new(r * 1.6, r * 1.6), TEX.Crack, CRIMSON, 1.2)
-		VFXKit.animate(mk, 1.4, function(a)
+		-- raizes negras rastejando a partir do impacto
+		local nR = if low then 3 else 6
+		for i = 1, nR do
+			local ang = i / nR * math.pi * 2 + rand() * 0.4
+			local h0, a0 = attAt(token, g + V3(0, 0.15, 0))
+			local h1, a1 = attAt(token, g + V3(0, 0.15, 0))
+			a0.WorldCFrame = CFrame.fromMatrix(g + V3(0, 0.15, 0), V3(cos(ang + 0.6), 0, sin(ang + 0.6)), V3(0, 1, 0))
+			local bm = tendril(token, a0, a1, 0.7)
+			bm.FaceCamera = false
+			local reach = r * (1.6 + rand() * 0.8)
+			every(token, 1.6, function(a, _, t)
+				local k = 1 - (1 - clamp(t / 0.35, 0, 1)) ^ 2
+				local endP = g + V3(cos(ang), 0, sin(ang)) * reach * k
+				local gy2 = gY(endP)
+				a1.WorldCFrame = CFrame.fromMatrix(V3(endP.X, gy2 + 0.12, endP.Z), V3(cos(ang - 0.6), 0, sin(ang - 0.6)), V3(0, 1, 0))
+				bm.CurveSize0 = reach * 0.35
+				bm.CurveSize1 = reach * 0.3
+				local fade = clamp((a - 0.6) / 0.4, 0, 1)
+				bm.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.1 + 0.9 * fade), NumberSequenceKeypoint.new(1, 0.4 + 0.6 * fade) })
+			end, function()
+				h0:Destroy()
+				h1:Destroy()
+			end)
+		end
+		local mk, ml = VFXKit.plane("ThornScar", CF(g + V3(0, 0.08, 0)) * CFrame.Angles(0, rand() * 6, 0), Vector2.new(r * 1.8, r * 1.8), TEX.Crack, CRIMSON, 1.1)
+		VFXKit.animate(mk, 1.6, function(a)
 			for _, img in ipairs(ml) do
-				img.ImageTransparency = 0.35 + 0.65 * a
+				img.ImageTransparency = 0.45 + 0.55 * a
 			end
 		end)
 	end
@@ -156,12 +378,13 @@ return function(E)
 		local c = castOf(token)
 		local low = lowQ()
 		local n = tonumber(d.n) or 5
-		local coil = tonumber(d.coil) or 0.7
+		local coil = tonumber(d.coil) or 0.78
 		local root = rootOf(char)
 		if not root then
 			return
 		end
-		-- aura negra: contorno escuro com borda carmesim, fumaca subindo do corpo e circulo sombrio no chao
+		-- aura negra: contorno escuro com borda carmesim, fumaca subindo, gotas de tinta "caindo para cima" e um poco de
+		-- sombra no chao com gavinhas rastejando em direcao ao personagem
 		local hl = Instance.new("Highlight")
 		hl.Adornee = char
 		hl.DepthMode = Enum.HighlightDepthMode.Occluded
@@ -176,17 +399,22 @@ return function(E)
 			Lifetime = NumberRange.new(0.6, 1.0), Rate = 0, Speed = NumberRange.new(1, 3), Acceleration = V3(0, 6, 0), LightEmission = 0,
 			Rotation = NumberRange.new(0, 360), RotSpeed = NumberRange.new(-60, 60), Shape = Enum.ParticleEmitterShape.Box,
 		}))
-		local wisps = own(token, emitter(root, {
-			Texture = TEX.AuraWisp or TEX.Glow, Color = ColorSequence.new(CRIMSON, Color3.fromRGB(60, 0, 30)), Size = ns(0.6, 0), Lifetime = NumberRange.new(0.5, 0.8),
-			Rate = 0, Speed = NumberRange.new(2, 5), Acceleration = V3(0, 8, 0), LightEmission = 0.8, Brightness = 2, Shape = Enum.ParticleEmitterShape.Box,
+		local ink = own(token, emitter(root, {
+			Texture = TEX.Glow, Color = ColorSequence.new(Color3.fromRGB(30, 4, 18)), Size = ns(0.45, 0.1), Transparency = ns(0.1, 1), LightEmission = 0,
+			Lifetime = NumberRange.new(0.7, 1.1), Rate = 0, Speed = NumberRange.new(0.5, 1.5), Acceleration = V3(0, 7, 0), Shape = Enum.ParticleEmitterShape.Box,
 		}))
 		local g = V3(root.Position.X, gY(root.Position, char), root.Position.Z)
-		local circ, cl = VFXKit.plane("ShadowCircle", CF(g + V3(0, 0.1, 0)), Vector2.new(4, 4), TEX.Ring, CRIMSON, 1.4)
+		local pool, pl = VFXKit.plane("ShadowPool", CF(g + V3(0, 0.1, 0)), Vector2.new(4, 4), TEX.Glow, Color3.fromRGB(10, 0, 8), 0.6)
+		own(token, pool)
+		local circ, cl = VFXKit.plane("ShadowCircle", CF(g + V3(0, 0.12, 0)), Vector2.new(4, 4), TEX.Ring, CRIMSON, 1.4)
 		own(token, circ)
-		-- espinhos se cristalizam em leque acima da ponta da cauda
+		-- gavinhas que brotam da ponta da cauda e viram os espinhos
 		local spikes = {}
+		local tipH, tipA = attAt(token, tailTip(char))
 		for i = 1, n do
-			spikes[i] = { T = thorn(token, 6.5, 1.5), off = (i - (n + 1) / 2) }
+			local sh, sa = attAt(token, tailTip(char))
+			local bm = tendril(token, tipA, sa, 0.55)
+			spikes[i] = { T = thorn(token, 5.2, 1.1, 0.9, low), off = (i - (n + 1) / 2), h = sh, att = sa, bm = bm, roll = rand() * 6 }
 		end
 		c.data.spikes = spikes
 		local function slotOf(i, t)
@@ -196,47 +424,53 @@ return function(E)
 			local side = look:Cross(V3(0, 1, 0)).Unit
 			local S = spikes[i]
 			local up = V3(0, 1, 0)
-			-- coroa em arco acima da ponta da cauda (atras da cabeca): nunca toca o corpo
 			local ang = S.off * 0.42
 			local center = tip + up * 3.2
 			local pos = center + (side * math.sin(ang) + up * math.cos(ang)) * 3.6 + V3(0, sin(t * 3 + i) * 0.15, 0)
-			return pos, look
+			return pos, look, tip
 		end
-		c.data.slotOf = slotOf
-		sfx(WHOOSH, root.Position, 0.5, 0.45)
-		local crystAcc = 0
-		every(token, coil + 0.6, function(_, dt, t)
+		sfx(WHOOSH, root.Position, 0.5, 0.4)
+		task.delay(coil * 0.45, function()
+			if casts[token] then
+				sfx(WHOOSH, root.Position, 0.45, 0.55)
+			end
+		end)
+		every(token, coil + 0.6, function(_, _, t)
 			local a = clamp(t / coil, 0, 1)
 			hl.FillTransparency = 1 - 0.45 * a
 			hl.OutlineTransparency = 1 - 0.9 * a
 			aura.Rate = (if low then 8 else 20) * a
-			wisps.Rate = (if low then 4 else 12) * a
+			ink.Rate = (if low then 6 else 16) * a
 			local rp = rootOf(char)
 			local gg = if rp then V3(rp.Position.X, g.Y, rp.Position.Z) else g
-			local s = 6 + 10 * a
+			local s = 5 + 13 * a
+			pool.Size = V3(s * 1.3, 0.05, s * 1.3)
+			pool.CFrame = CF(gg + V3(0, 0.1, 0))
+			for _, img in ipairs(pl) do
+				img.ImageTransparency = 0.6 - 0.3 * a
+			end
 			circ.Size = V3(s, 0.05, s)
-			circ.CFrame = CF(gg + V3(0, 0.1, 0)) * CFrame.Angles(0, -t * 1.5, 0)
+			circ.CFrame = CF(gg + V3(0, 0.12, 0)) * CFrame.Angles(0, -t * 1.5, 0)
 			for _, img in ipairs(cl) do
 				img.ImageTransparency = 0.9 - 0.45 * a
 			end
+			local tip0 = tailTip(char)
+			tipA.WorldPosition = tip0
 			for i, S in ipairs(spikes) do
 				if not S.fired then
 					local pos, look = slotOf(i, t)
-					local k = clamp((t - 0.1 - (i - 1) * 0.07) / 0.35, 0, 1)
+					-- a gavinha chega primeiro; o espinho cresce da raiz para a ponta atras dela
+					local reach = clamp((t - (i - 1) * 0.06) / 0.25, 0, 1)
+					local k = clamp((t - 0.22 - (i - 1) * 0.07) / 0.35, 0, 1)
 					local e = 1 - (1 - k) ^ 2
-					-- aponta para frente/para baixo, na direcao do alvo
+					S.att.WorldPosition = tip0:Lerp(pos, reach)
+					S.bm.CurveSize0 = 3 * sin(t * 5 + i)
+					S.bm.CurveSize1 = -2.5 * cos(t * 4 + i)
+					local tv = if reach <= 0 then 1 else clamp(0.15 + 0.85 * (k - 0.6) / 0.4, 0.15, 1)
+					S.bm.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, tv), NumberSequenceKeypoint.new(1, math.min(1, tv + 0.2)) })
 					local dir = (look + V3(0, -0.15, 0)).Unit
-					S.T.set(pos - dir * (S.T.L * 0.5), dir, math.max(0.02, e), e)
+					S.T.set(pos - dir * (S.T.L * 0.5), dir, math.max(0.02, e), if k <= 0 then 0 else 1, S.roll)
 					S.pos, S.dir = pos, dir
-				end
-			end
-			-- fumaca sendo sugada para dentro de cada espinho enquanto ele se forma
-			crystAcc += dt
-			if t < coil and crystAcc > (if low then 0.12 else 0.05) then
-				crystAcc = 0
-				local S = spikes[rand(1, #spikes)]
-				if S.pos then
-					VFXKit.emit("Smoke", S.pos + V3(rand() * 2 - 1, rand() * 2 - 1, rand() * 2 - 1) * 1.5, 1, SHADOW)
 				end
 			end
 		end)
@@ -251,15 +485,15 @@ return function(E)
 		local travel = tonumber(d.travel) or 0.35
 		local low = lowQ()
 		local spikes = c.data.spikes or {}
-		c.keep = true -- os espinhos cravados e as marcas duram alem da trava
-		task.delay(travel + 2.4, function()
+		c.keep = true -- espinhos cravados, moitas e raizes duram alem da trava
+		task.delay(travel + 2.6, function()
 			cleanup(token)
 		end)
 		sfx(SWING, (rootOf(char) or { Position = Vector3.zero }).Position, 0.7, 0.55)
 		for i, g in ipairs(d.goals or {}) do
 			local S = spikes[i]
 			if not S then
-				S = { T = thorn(token, 6.5, 1.5) }
+				S = { T = thorn(token, 6.5, 1.45, 0.45, low), roll = 0 }
 				local tip = tailTip(char)
 				S.pos, S.dir = tip + V3(0, 2, 0), (g - tip).Unit
 			end
@@ -268,6 +502,9 @@ return function(E)
 					return
 				end
 				S.fired = true
+				if S.bm then
+					S.bm.Transparency = NumberSequence.new(1)
+				end
 				local from = S.pos
 				local side = V3(rand() * 2 - 1, rand() * 0.8, rand() * 2 - 1) * 4
 				local host = own(token, part({ Transparency = 1, Size = V3(0.2, 0.2, 0.2), CFrame = CF(from) }))
@@ -293,19 +530,34 @@ return function(E)
 					Rotation = NumberRange.new(0, 360),
 				})
 				local prev = from
-				every(token, travel, function(a)
+				local ghostAcc = 0
+				every(token, travel, function(a, dt, t)
 					local e = a * a * (3 - 2 * a)
 					local p = from:Lerp(g, e) + side * sin(a * math.pi) * (1 - a)
 					local dv = p - prev
 					prev = p
 					local dir = if dv.Magnitude > 1e-3 then dv.Unit else S.dir
-					S.T.set(p - dir * S.T.L, dir, 1, 1)
+					local roll = S.roll + t * 22 -- gira em torno do proprio eixo
+					S.T.set(p - dir * S.T.L, dir, 1, 1, roll)
 					host.CFrame = CF(p)
+					-- silhuetas de sombra deixadas para tras (imagens residuais que se dissolvem)
+					ghostAcc += dt
+					if not low and ghostAcc > 0.045 then
+						ghostAcc = 0
+						local gp = VFXKit.part("ThornGhost", V3(S.T.W * 0.5, S.T.W * 0.18, S.T.L * 0.9), CFrame.lookAt(p - dir * (S.T.L * 0.5), p) * CFrame.Angles(0, 0, roll))
+						gp.Material = Enum.Material.Neon
+						gp.Color = Color3.fromRGB(70, 6, 30)
+						gp.Transparency = 0.45
+						gp.Parent = VFXKit.folder()
+						VFXKit.animate(gp, 0.22, function(k)
+							gp.Transparency = 0.45 + 0.55 * k
+							gp.Size = V3(S.T.W * 0.5 * (1 - k * 0.6), S.T.W * 0.18, S.T.L * 0.9)
+						end)
+					end
 				end, function()
 					vapor.Enabled = false
-					-- crava: fica preso um instante, o chao irrompe em espinhos menores e tudo vira fumaca
 					local gg = V3(g.X, gY(g), g.Z)
-					groundThorns(token, gg, if low then 3 else 5, 4, low)
+					bramble(token, gg, if low then 3 else 6, 4, low)
 					VFXKit.impact(g, CRIMSON, 0.9)
 					VFXKit.emit("Smoke", g, if low then 2 else 5, SHADOW)
 					VFXKit.shockRing(gg + V3(0, 0.3, 0), 6, CRIMSON, 0.3)
