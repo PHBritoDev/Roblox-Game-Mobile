@@ -721,63 +721,75 @@ end
 -- 9) INFERNO — Abismo Dimensional: fenda rasgada, maos abrem o portal cosmico, puxam o inimigo e o soltam 8 m acima
 RUN.DimensionalAbyss = function(ctx)
 	local ab = ctx.ab
-	ctx:act("AB_RiftSlash", 1)
-	ctx:fx("slash", {})
-	if not ctx:at(ab.riftT) then
-		return
-	end
+	ctx:act("AB_RiftTear", 1)
 	local o = ctx.root.Position
 	local tgt = ctx.target
 	local tp = ctx:targetPos()
 	local dir = unitFlat(tp - o, ctx.aim)
-	local riftPos = groundAt(tp - dir * math.min(7, flat(tp - o).Magnitude * 0.4)) + Vector3.new(0, 6, 0)
-	ctx:fx("rift", { pos = riftPos, dir = dir })
+	-- a fenda nasce entre o personagem e o alvo, no ar, de frente para o personagem
+	local dist = flat(tp - o).Magnitude
+	local riftPos = groundAt(o + dir * math.clamp(dist * 0.45, 8, 22)) + Vector3.new(0, ab.riftH, 0)
+	-- 1) rasgo inicial: o personagem forca a realidade (rachaduras crescem no ar)
+	ctx:fx("tear", { pos = riftPos, dir = dir, dur = ab.openT })
 	if not ctx:at(ab.openT) then
 		return
 	end
-	ctx:fx("open", { pos = riftPos, dir = dir })
+	-- 2) pequena abertura com o cosmos visivel
+	ctx:fx("open", { pos = riftPos, dir = dir, t0 = Workspace:GetServerTimeNow(), handsT = ab.handsT - ab.openT, pullT = ab.pullT - ab.openT,
+		grabT = ab.grabT - ab.openT, closeT = ab.closeT - ab.openT, target = if tgt then tgt.model else nil })
 	if not ctx:at(ab.grabT) then
 		return
 	end
+	-- 3) uma das maos alcanca o alvo, fecha o punho e o arrasta para dentro da fenda
 	local origin = if tgt and tgt.alive then tgt.root.Position else nil
 	if origin then
 		ctx.restore = { [tgt] = groundAt(origin) }
-		ctx:fx("grab", { pos = riftPos, from = origin })
+		local reach = ab.reachDur
+		local pull = ab.pullInDur
 		ctx:control(tgt, function(t)
-			local a = math.clamp(t / ab.pullDur, 0, 1)
+			if t < reach then
+				-- preso pela mao que se fecha: ergue um pouco
+				local a = math.clamp(t / reach, 0, 1)
+				return CFrame.new(origin + Vector3.new(0, 2.5 * a * a, 0)) * CFrame.Angles(0, tgt.yaw or 0, 0)
+			end
+			local a = math.clamp((t - reach) / pull, 0, 1)
 			a = a * a * (3 - 2 * a)
-			return CFrame.new(origin:Lerp(riftPos, a)) * CFrame.Angles(0, (tgt.yaw or 0) + a * 4, 0)
+			local from = origin + Vector3.new(0, 2.5, 0)
+			return CFrame.new(from:Lerp(riftPos, a)) * CFrame.Angles(a * 1.2, (tgt.yaw or 0) + a * 3, 0)
 		end, false)
 	end
-	if not ctx:at(ab.grabT + ab.pullDur) then
+	if not ctx:at(ab.grabT + ab.reachDur + ab.pullInDur) then
 		return
 	end
 	if origin then
 		ctx:hide(tgt, true)
 	end
-	if not ctx:at(ab.closeT) then
+	-- 4) a fenda se fecha (as maos recolhem)
+	if not ctx:at(ab.closeT + ab.closeDur) then
 		return
 	end
-	ctx:fx("close", { pos = riftPos })
-	if not ctx:at(ab.reopenT) then
-		return
-	end
+	-- 5) abertura no ceu ~8 m acima do chao, sobre o ponto de origem do alvo
 	local landing = groundAt(origin or riftPos)
 	local top = landing + Vector3.new(0, ab.dropH, 0)
-	ctx:fx("reopen", { pos = top })
+	ctx:fx("sky", { pos = top, dur = ab.skyOpen, holdT = ab.fallT - ab.reopenT })
+	if not ctx:at(ab.reopenT + ab.skyOpen * 0.6) then
+		return
+	end
 	if origin and tgt.alive then
 		ctx:control(tgt, function()
-			return CFrame.new(top)
+			return CFrame.new(top + Vector3.new(0, 1.5, 0)) * CFrame.Angles(math.pi, tgt.yaw or 0, 0)
 		end, true)
 	end
 	if not ctx:at(ab.fallT) then
 		return
 	end
+	-- 6) queda e impacto
 	if origin and tgt.alive then
 		local endP = landing + Vector3.new(0, tgt.hipOffset or 3, 0)
+		local startP = top + Vector3.new(0, 1.5, 0)
 		ctx:control(tgt, function(t)
 			local a = math.clamp(t / ab.fallDur, 0, 1)
-			return CFrame.new(top:Lerp(endP, a * a))
+			return CFrame.new(startP:Lerp(endP, a * a)) * CFrame.Angles(math.pi * (1 - a), tgt.yaw or 0, 0)
 		end, false)
 		ctx:hide(tgt, false)
 	end
@@ -791,7 +803,7 @@ RUN.DimensionalAbyss = function(ctx)
 	end
 	ctx:hitRadius(landing, ab.impactR, ab.dmgSplash, "splash", { exclude = tgt, heavy = true, push = true })
 	ctx:fx("impact", { pos = landing })
-	ctx:at(ab.lock)
+	ctx:at(ab.fallT + ab.fallDur + 0.6)
 end
 
 -- 10) INFERNO — Cem Cortes Fantasmas: postura iaido, desaparece, surge 5 m atras e desfere centenas de cortes

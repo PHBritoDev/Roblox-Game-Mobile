@@ -110,10 +110,13 @@ A.LIST = {
 	},
 	-- ===================== INFERNO (Evo6: Olho do Abismo) =====================
 	{
-		id = "DimensionalAbyss", name = "Abismo Dimensional", short = "ABISMO\nDIMENSIONAL", evo = 6, slot = 1,
-		cd = 20, energy = 55, range = 56, lock = 4.3,
-		slashT = 0.35, riftT = 0.55, openT = 0.75, grabT = 1.55, pullDur = 0.6, closeT = 2.25, reopenT = 2.85,
-		dropH = 8 * M, fallT = 3.25, fallDur = 0.42, dmgImpact = 3.2, impactR = 13, dmgSplash = 1.2,
+		-- 10/12: Fenda do Abismo — sequencia cinematografica (~8 s): rasgo no ar, pequena abertura para o cosmos, duas maos
+		-- colossais de outra dimensao surgem, agarram as bordas e alargam a fenda, uma delas captura o alvo e o arrasta para
+		-- dentro, a fenda fecha, outra abre no ceu (8 m) e o alvo cai. O personagem fica livre apos a captura.
+		id = "DimensionalAbyss", name = "Fenda do Abismo", short = "FENDA DO\nABISMO", evo = 6, slot = 1,
+		cd = 22, energy = 55, range = 56, lock = 5.0, riftH = 13,
+		openT = 1.0, handsT = 1.7, pullT = 2.7, grabT = 3.8, reachDur = 0.6, pullInDur = 0.7, closeT = 5.2, closeDur = 0.7,
+		reopenT = 6.1, skyOpen = 0.6, dropH = 8 * M, fallT = 6.85, fallDur = 0.45, dmgImpact = 3.4, impactR = 14, dmgSplash = 1.3,
 		color = Color3.fromRGB(120, 60, 255), color2 = Color3.fromRGB(10, 4, 20),
 	},
 	{

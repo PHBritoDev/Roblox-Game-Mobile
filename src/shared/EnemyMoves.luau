@@ -1751,6 +1751,35 @@ do
 			K(1.35, {}, nil, "io"),
 		},
 	}
+	-- 10/12: Fenda do Abismo — as duas laminas cortam em X no ar, as maos afastam como quem rasga um tecido, o corpo
+	-- sustenta a fenda (bracos abertos), empurra quando as maos colossais puxam, estende o braco quando a mao captura
+	-- o alvo e fecha o punho trazendo-o para dentro
+	local TEAR_UP = { S = { 8, 0, 0 }, C = { 12, 0, 0 }, N = { -8, 0, 0 }, rUA = { 160, -20, 20 }, rLA = { 30, 0, 0 }, lUA = { 160, 20, -20 }, lLA = { 30, 0, 0 },
+		rUL = { 16, 0, 10 }, lUL = { -8, 0, -10 }, rLL = { -18, 0, 0 }, lLL = { -12, 0, 0 } }
+	local TEAR_X = { S = { -14, 0, 0 }, C = { -16, 0, 0 }, N = { 8, 0, 0 }, rUA = { 60, 30, -30 }, rLA = { 10, 0, 0 }, lUA = { 60, -30, 30 }, lLA = { 10, 0, 0 },
+		rUL = { 40, 0, 10 }, rLL = { -50, 0, 0 }, lUL = { -20, 0, -10 }, lLL = { -16, 0, 0 } }
+	local TEAR_OPEN = { S = { 4, 0, 0 }, C = { 6, 0, 0 }, N = { -6, 0, 0 }, rUA = { 90, -10, 70 }, rLA = { 20, 0, 0 }, lUA = { 90, 10, -70 }, lLA = { 20, 0, 0 },
+		rUL = { 24, 0, 14 }, lUL = { -10, 0, -14 }, rLL = { -26, 0, 0 }, lLL = { -18, 0, 0 } }
+	local REACH = { S = { -10, 0, 0 }, C = { -8, 20, 0 }, N = { 4, -10, 0 }, rUA = { 95, -10, 10 }, rLA = { 4, 0, 0 }, lUA = { 60, 10, -60 }, lLA = { 30, 0, 0 },
+		rUL = { 36, 0, 10 }, rLL = { -40, 0, 0 }, lUL = { -18, 0, -10 } }
+	local CLENCH = { S = { 6, 0, 0 }, C = { 8, -10, 0 }, rUA = { 50, -20, 30 }, rLA = { 100, 0, 0 }, lUA = { 70, 10, -60 }, lLA = { 30, 0, 0 },
+		rUL = { 20, 0, 10 }, lUL = { -8, 0, -10 }, rLL = { -22, 0, 0 } }
+	Mv.AB_RiftTear = {
+		upper = false, dur = 5.0, weapon = "B", trail = { 0.3, 0.7 },
+		keys = {
+			K(0, {}),
+			K(0.3, TEAR_UP, { 0, 0.02, 0, 0 }, "out"),
+			K(0.55, TEAR_X, { 0, -0.1, -0.04, 0 }, "in"),
+			K(0.85, TEAR_OPEN, { 0, -0.06, 0, 0 }, "out"),
+			K(1.7, mix(TEAR_OPEN, { rUA = { 100, -10, 76 }, lUA = { 100, 10, -76 }, C = { 10, 0, 0 } }), { 0, -0.07, 0, 0 }),
+			K(2.7, mix(TEAR_OPEN, { rUA = { 80, -10, 90 }, lUA = { 80, 10, -90 }, rLA = { 10, 0, 0 }, lLA = { 10, 0, 0 }, C = { 14, 0, 0 } }), { 0, -0.09, 0, 0 }, "out"),
+			K(3.6, mix(TEAR_OPEN, { rUA = { 84, -10, 92 }, lUA = { 84, 10, -92 } }), { 0, -0.09, 0, 0 }),
+			K(3.9, REACH, { 0, -0.1, -0.06, 20 }, "out"),
+			K(4.4, REACH, { 0, -0.1, -0.06, 20 }),
+			K(4.6, CLENCH, { 0, -0.06, 0.03, 8 }, "out"),
+			K(5.0, {}, nil, "io"),
+		},
+	}
 	Mv.AB_Empower = {
 		dur = 1.15, weapon = "R", trail = { 0.2, 0.5 },
 		keys = {
