@@ -350,6 +350,10 @@ local regenBtn = button(column, "Regen ∞: OFF", UDim2.fromOffset(104, 34))
 regenBtn.LayoutOrder = 4
 regenBtn.Visible = false
 regenBtn.TextSize = 11
+local nocdBtn = button(column, "Skill s/ intervalo: OFF", UDim2.fromOffset(104, 34))
+nocdBtn.LayoutOrder = 5
+nocdBtn.Visible = false
+nocdBtn.TextSize = 9
 
 local function panel(title, w, h)
 	local p = Instance.new("Frame")
@@ -583,6 +587,10 @@ end
 local function refreshAdmin()
 	adminBtn.Visible = player:GetAttribute("IsAdmin") == true and adminFn ~= nil
 	regenBtn.Visible = adminBtn.Visible
+	nocdBtn.Visible = adminBtn.Visible
+	local nc = player:GetAttribute("AdminNoCooldown") == true
+	nocdBtn.Text = if nc then "Skill s/ intervalo: ON" else "Skill s/ intervalo: OFF"
+	nocdBtn.TextColor3 = if nc then THEME.on else THEME.text
 	local rg = player:GetAttribute("AdminInfiniteRegen") == true
 	regenBtn.Text = if rg then "Regen ∞: ON" else "Regen ∞: OFF"
 	regenBtn.TextColor3 = if rg then THEME.on else THEME.text
@@ -593,6 +601,7 @@ local function refreshAdmin()
 end
 player:GetAttributeChangedSignal("IsAdmin"):Connect(refreshAdmin)
 player:GetAttributeChangedSignal("AdminInfiniteRegen"):Connect(refreshAdmin)
+player:GetAttributeChangedSignal("AdminNoCooldown"):Connect(refreshAdmin)
 ReplicatedStorage:GetAttributeChangedSignal("AuroraEventState"):Connect(refreshAdmin)
 refreshAdmin()
 local adminBusy = false
@@ -633,6 +642,26 @@ regenBtn.Activated:Connect(function()
 	refreshAdmin()
 	task.wait(0.6)
 	regenBusy = false
+end)
+
+-- Admin: habilidades sem tempo de recarga (liga/desliga; validado no servidor)
+local nocdBusy = false
+nocdBtn.Activated:Connect(function()
+	if nocdBusy or not adminFn then
+		return
+	end
+	nocdBusy = true
+	local ok, res = pcall(function()
+		return adminFn:InvokeServer("ToggleNoCooldown")
+	end)
+	if not ok or type(res) ~= "table" or not res.ok then
+		showToast("Skills: " .. tostring(ok and type(res) == "table" and res.err or "falhou"))
+	else
+		showToast(if res.nocd then "Skills sem intervalo: ATIVADO" else "Skills sem intervalo: desativado")
+	end
+	refreshAdmin()
+	task.wait(0.6)
+	nocdBusy = false
 end)
 
 tpBtn.Activated:Connect(function()

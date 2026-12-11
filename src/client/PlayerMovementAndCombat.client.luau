@@ -500,7 +500,7 @@ local function triggerWaves()
 	if not root or not hum or hum.Health <= 0 then
 		return
 	end
-	wavesReadyAt = now + ABILITY.Cooldown
+	wavesReadyAt = now + (if localPlayer:GetAttribute("AdminNoCooldown") == true then (ABILITY.Duration or 1.55) else ABILITY.Cooldown)
 	wavesUntil = now + (ABILITY.Duration or 1.55)
 	local aimDir = getCombatAimDir(root)
 	root.CFrame = CFrame.lookAt(root.Position, root.Position + aimDir)

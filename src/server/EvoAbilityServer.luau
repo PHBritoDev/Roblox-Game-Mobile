@@ -10,6 +10,7 @@ local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local EvoAbilities = require(ReplicatedStorage:WaitForChild("EvoAbilities"))
+local AdminAllowlist = require(script.Parent:WaitForChild("AdminAllowlist"))
 
 local S = {}
 local api = nil
@@ -1136,8 +1137,11 @@ function S.request(player: Player, slot: number, hint)
 	if ab.energy > 0 and not api.Progression.spendEnergy(player, ab.energy) then
 		return
 	end
-	cds[player][ab.id] = now + ab.cd
-	player:SetAttribute("AbReady" .. ab.slot, Workspace:GetServerTimeNow() + ab.cd)
+	-- admin: "skills sem intervalo" zera a recarga (permissao conferida aqui, nao so no atributo)
+	local noCd = player:GetAttribute("AdminNoCooldown") == true and AdminAllowlist.isAdmin(player)
+	local cdNow = if noCd then 0 else ab.cd
+	cds[player][ab.id] = now + cdNow
+	player:SetAttribute("AbReady" .. ab.slot, Workspace:GetServerTimeNow() + cdNow)
 	tokenSeq += 1
 	local ctx = setmetatable({
 		player = player, char = char, root = root, hum = hum, ab = ab, token = tokenSeq,

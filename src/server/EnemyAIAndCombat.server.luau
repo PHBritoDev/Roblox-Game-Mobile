@@ -8,6 +8,7 @@ local Workspace = game:GetService("Workspace")
 local CollectionService = game:GetService("CollectionService")
 
 local CombatConfig = require(ReplicatedStorage:WaitForChild("CombatConfig"))
+local AdminAllowlistW = require(script.Parent:WaitForChild("AdminAllowlist"))
 local CharacterRigBuilder = require(ReplicatedStorage:WaitForChild("CharacterRigBuilder"))
 local EnemyStyles = require(ReplicatedStorage:WaitForChild("EnemyStyles"))
 local SkinnedAI = require(script.Parent:WaitForChild("SkinnedEnemyAI"))
@@ -794,8 +795,12 @@ CombatAction.OnServerEvent:Connect(function(player, actionType, payload, variant
 		if now < pc.wavesReadyAt - 0.1 then
 			return
 		end
-		pc.wavesReadyAt = now + ab.Cooldown
-		player:SetAttribute("TungWavesReadyAt", workspace:GetServerTimeNow() + ab.Cooldown)
+		local cdW = ab.Cooldown
+		if player:GetAttribute("AdminNoCooldown") == true and AdminAllowlistW.isAdmin(player) then
+			cdW = ab.Duration or 1.55 -- admin sem intervalo: so espera a propria animacao terminar
+		end
+		pc.wavesReadyAt = now + cdW
+		player:SetAttribute("TungWavesReadyAt", workspace:GetServerTimeNow() + cdW)
 		local origin = root.Position
 		-- alvo: o inimigo focado (se valido) ou o mais proximo no cone da mira; as ondas curvam ate ele
 		local target = nil

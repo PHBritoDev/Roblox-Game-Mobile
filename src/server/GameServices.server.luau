@@ -98,6 +98,12 @@ adminAurora.OnServerInvoke = function(player, action)
 		s.ok = true
 		return s
 	end
+	if action == "ToggleNoCooldown" then
+		-- 10/12: habilidades sem tempo de recarga (so admin; o servidor de habilidades confere de novo a permissao)
+		local on = not (player:GetAttribute("AdminNoCooldown") == true)
+		player:SetAttribute("AdminNoCooldown", on)
+		return { ok = true, nocd = on }
+	end
 	if action == "ToggleRegen" then
 		local on = not (player:GetAttribute("AdminInfiniteRegen") == true)
 		player:SetAttribute("AdminInfiniteRegen", on)
