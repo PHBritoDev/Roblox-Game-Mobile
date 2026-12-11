@@ -915,10 +915,242 @@ return function(E)
 		{ x = -1.3, len = { 1.9, 1.35, 1.05 }, spread = -0.16 },
 	}
 	local HAND_VOID = Color3.fromRGB(6, 8, 26)
+	-- MAO V3: malha UNICA deformada a cada quadro (EditableMesh). Dedos longos e afilados (silhueta das maos do Anti-Spiral:
+	-- esguias, lisas, elegantes), que dobram de forma CONTINUA ao longo do comprimento (sem falanges rigidas) e ondulam
+	-- como algo vivo. Palma em "loft" de elipses. Criadas sob demanda (uma por lado) e reaproveitadas entre usos.
+	local HM_RINGS, HM_SIDES = 12, 8
+	local handMeshes = {} -- [sd] = { part, em, tubes, ... , busy }
+	local function buildHandMesh(sd, s)
+		local em
+		local okE = pcall(function()
+			em = AssetService:CreateEditableMesh({ FixedSize = true })
+		end)
+		if not okE or not em then
+			em = AssetService:CreateEditableMesh()
+		end
+		local M = { em = em, tubes = {}, s = s, sd = sd, off = V3(0, 0, 5.4 * s) }
+		-- tubos: 4 dedos + polegar; base e direcao no espaco da mao (punho na origem, dedos para -Z, dorso +Y)
+		local Lp = 4.0 * s
+		local defs = {
+			{ x = 1.25, len = 6.0, r = 0.36, yaw = 0.10 },
+			{ x = 0.42, len = 6.8, r = 0.38, yaw = 0.03 },
+			{ x = -0.42, len = 6.4, r = 0.37, yaw = -0.04 },
+			{ x = -1.22, len = 5.1, r = 0.32, yaw = -0.12 },
+		}
+		for i, D in ipairs(defs) do
+			M.tubes[i] = { base = V3(D.x * s * sd, 0, -Lp), yaw = D.yaw * sd, len = D.len * s, r = D.r * s, thumb = false, rings = {}, tip = nil }
+		end
+		M.tubes[5] = { base = V3(1.55 * s * sd, -0.15 * s, -1.2 * s), yaw = 0.75 * sd, len = 4.2 * s, r = 0.42 * s, thumb = true, rings = {}, tip = nil }
+		for _, T in ipairs(M.tubes) do
+			for ri = 0, HM_RINGS do
+				local ring = {}
+				for si = 0, HM_SIDES - 1 do
+					ring[si] = em:AddVertex(Vector3.zero)
+				end
+				T.rings[ri] = ring
+			end
+			T.tip = em:AddVertex(Vector3.zero)
+			for ri = 0, HM_RINGS - 1 do
+				for si = 0, HM_SIDES - 1 do
+					local sj = (si + 1) % HM_SIDES
+					em:AddTriangle(T.rings[ri][si], T.rings[ri + 1][si], T.rings[ri + 1][sj])
+					em:AddTriangle(T.rings[ri][si], T.rings[ri + 1][sj], T.rings[ri][sj])
+				end
+			end
+			for si = 0, HM_SIDES - 1 do
+				local sj = (si + 1) % HM_SIDES
+				em:AddTriangle(T.rings[HM_RINGS][si], T.tip, T.rings[HM_RINGS][sj])
+			end
+		end
+		-- palma: loft de elipses do punho ate os nos dos dedos (estatica)
+		local PS, PSides = 6, 12
+		local palm = {}
+		for zi = 0, PS do
+			local k = zi / PS
+			local z = -Lp * k
+			local w = (1.15 + 0.85 * math.sin(k * math.pi * 0.6)) * s
+			local th = (0.55 - 0.12 * k) * s
+			local ring = {}
+			for si = 0, PSides - 1 do
+				local a = si / PSides * math.pi * 2
+				ring[si] = em:AddVertex(V3(math.cos(a) * w, math.sin(a) * th, z) + M.off)
+			end
+			palm[zi] = ring
+		end
+		for zi = 0, PS - 1 do
+			for si = 0, PSides - 1 do
+				local sj = (si + 1) % PSides
+				em:AddTriangle(palm[zi][si], palm[zi + 1][si], palm[zi + 1][sj])
+				em:AddTriangle(palm[zi][si], palm[zi + 1][sj], palm[zi][sj])
+			end
+		end
+		M.palm = palm
+		M.palmSides = PSides
+		return M
+	end
+	-- recalcula os dedos: curl (0 aberto .. 1 fechado), tempo t (ondulacao), spread
+	local function poseHandMesh(M, curl, t, spread)
+		local em, s = M.em, M.s
+		for ti, T in ipairs(M.tubes) do
+			local cfm = CFrame.new(T.base) * CFrame.Angles(0, -(T.yaw * (1 + (spread or 0))), 0)
+			if T.thumb then
+				cfm = cfm * CFrame.Angles(0, 0, -0.5 * M.sd)
+			end
+			local segL = T.len / HM_RINGS
+			local prevA = 0
+			for ri = 0, HM_RINGS do
+				local u = ri / HM_RINGS
+				-- dobra continua: concentrada perto da base e no meio, com onda viva percorrendo o dedo
+				local c = clamp(curl + 0.12 * math.sin(t * 2.6 + ti * 1.3 - u * 3.2), 0, 1)
+				local total = c * (if T.thumb then 1.6 else 2.7)
+				local a = total * (u * 0.65 + 0.35 * u * u) + 0.08 * math.sin(t * 3.1 + ti - u * 5)
+				if ri > 0 then
+					cfm = cfm * CFrame.new(0, 0, -segL) * CFrame.Angles(-(a - prevA), 0, 0)
+				end
+				prevA = a
+				local r = T.r * (1 - 0.72 * u) * (1 + 0.07 * math.exp(-((u - 0.33) / 0.06) ^ 2) + 0.06 * math.exp(-((u - 0.62) / 0.06) ^ 2))
+				local ring = T.rings[ri]
+				for si = 0, HM_SIDES - 1 do
+					local ang = si / HM_SIDES * math.pi * 2
+					em:SetPosition(ring[si], (cfm * CFrame.new(math.cos(ang) * r, math.sin(ang) * r * 0.85, 0)).Position + M.off)
+				end
+			end
+			em:SetPosition(T.tip, (cfm * CFrame.new(0, -0.05 * s, -T.r * 1.6)).Position + M.off)
+		end
+	end
+	-- obtem (ou cria) a malha de um lado; nil se ainda nao estiver pronta (usa a mao por segmentos)
+	local function acquireHandMesh(sd, s)
+		local M = handMeshes[sd]
+		if M == "building" then
+			return nil
+		end
+		if M and not M.busy and M.s == s then
+			M.busy = true
+			return M
+		end
+		if M then
+			return nil
+		end
+		handMeshes[sd] = "building"
+		task.spawn(function()
+			local ok, res = pcall(function()
+				local mm = buildHandMesh(sd, s)
+				poseHandMesh(mm, 0, 0, 0)
+				local mp = AssetService:CreateMeshPartAsync(Content.fromObject(mm.em))
+				mp.Anchored = true
+				mp.CanCollide = false
+				mp.CanQuery = false
+				mp.CanTouch = false
+				mp.CastShadow = false
+				mp.Material = Enum.Material.SmoothPlastic
+				mp.Color = HAND_VOID
+				mp.DoubleSided = true
+				mm.part = mp
+				mm.size0 = mp.Size
+				return mm
+			end)
+			handMeshes[sd] = if ok then res else nil
+			if not ok then
+				warn("[FXInferno] malha da mao indisponivel:", res)
+			end
+		end)
+		return nil
+	end
+	-- pre-aquece as duas malhas ao carregar (para a primeira fenda ja usar a mao nova)
+	task.delay(6, function()
+		acquireHandMesh(1, 1.9)
+		acquireHandMesh(-1, 1.9)
+	end)
+
+	local makeHandSeg -- definida abaixo (mao por segmentos, plano B)
+	local function makeHand(token, sd, s, low)
+		local M = acquireHandMesh(sd, s)
+		if not M then
+			return makeHandSeg(token, sd, s, low)
+		end
+		local H = { sd = sd, s = s, wcur = nil }
+		local model = Instance.new("Model")
+		model.Name = "AbyssHandMesh"
+		model.Parent = VFXKit.folder()
+		own(token, model)
+		M.part.Parent = model
+		M.part.Transparency = 1
+		local arm = part({ Shape = Enum.PartType.Cylinder, Size = V3(1, 2.2 * s, 2.2 * s), Color = HAND_VOID, Material = Enum.Material.SmoothPlastic, Transparency = 1 })
+		arm.Material = Enum.Material.SmoothPlastic
+		arm.Parent = model
+		local wristBall = part({ Shape = Enum.PartType.Ball, Size = V3(2.3 * s, 2.3 * s, 2.3 * s), Color = HAND_VOID, Material = Enum.Material.SmoothPlastic, Transparency = 1 })
+		wristBall.Material = Enum.Material.SmoothPlastic
+		wristBall.Parent = model
+		local hl = Instance.new("Highlight")
+		hl.Adornee = model
+		hl.FillColor = Color3.fromRGB(12, 16, 48)
+		hl.OutlineColor = Color3.fromRGB(205, 235, 255)
+		hl.DepthMode = Enum.HighlightDepthMode.Occluded
+		hl.FillTransparency = 1
+		hl.OutlineTransparency = 1
+		hl.Parent = model
+		local starTex = {
+			Texture = TEX.Glow, Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(150, 210, 255)), Size = ns(0.24, 0.04), LightEmission = 1,
+			Brightness = 3, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.3, 0), NumberSequenceKeypoint.new(1, 1) }),
+			Lifetime = NumberRange.new(0.8, 1.4), Rate = 0, Speed = NumberRange.new(0, 0.3), Shape = Enum.ParticleEmitterShape.Box,
+		}
+		local stars = emitter(M.part, starTex)
+		local armStars = emitter(arm, starTex)
+		local smoke = emitter(arm, {
+			Texture = TEX.Smoke, Color = ColorSequence.new(Color3.fromRGB(20, 16, 50), Color3.fromRGB(4, 2, 12)), Size = ns(1.5 * s, 3.5 * s), Transparency = ns(0.5, 1),
+			Lifetime = NumberRange.new(0.6, 1.0), Rate = 0, Speed = NumberRange.new(0.5, 1.5), LightEmission = 0, Rotation = NumberRange.new(0, 360),
+			RotSpeed = NumberRange.new(-40, 40), Shape = Enum.ParticleEmitterShape.Box,
+		})
+		-- devolve a malha ao fim da conjuracao
+		local c = castOf(token)
+		local prevEnd = c.onEnd
+		c.onEnd = function()
+			if prevEnd then
+				pcall(prevEnd)
+			end
+			stars:Destroy()
+			M.part.Transparency = 1
+			M.part.Parent = nil
+			M.busy = false
+		end
+		local center0 = nil
+		function H.set(wrist, curl, alpha, armEnd, t, dt)
+			t = t or 0
+			dt = dt or 1 / 60
+			local sway = CFrame.Angles(0.07 * sin(t * 1.7 + sd), 0.06 * sin(t * 1.3), 0.09 * sin(t * 2.1 + sd))
+			local target = wrist * sway
+			H.wcur = if H.wcur then H.wcur:Lerp(target, clamp(dt * 9, 0, 1)) else target
+			local wcf = H.wcur
+			poseHandMesh(M, curl, t, 0.6 * (1 - curl))
+			-- a MeshPart fica centrada no centro da caixa de repouso; o punho e a origem da malha
+			if not center0 then
+				center0 = V3(0, 0, -(M.size0.Z * 0.5))
+			end
+			M.part.Size = M.size0
+			M.part.CFrame = wcf * CF(-M.off.X, -M.off.Y, -M.off.Z)
+			M.part.Transparency = 1 - alpha
+			local wp = wcf.Position
+			local ae = armEnd or (wcf * CF(0, 0, 6 * s)).Position
+			local len = math.max(0.05, (ae - wp).Magnitude)
+			arm.Size = V3(len + 1, 2.2 * s, 2.2 * s)
+			arm.CFrame = CFrame.lookAt((wp + ae) / 2, ae) * CFrame.Angles(0, math.pi / 2, 0)
+			arm.Transparency = 1 - alpha
+			wristBall.CFrame = wcf
+			wristBall.Transparency = 1 - alpha
+			hl.FillTransparency = 1 - alpha * 0.3
+			hl.OutlineTransparency = 1 - alpha * 0.95
+			stars.Rate = (if low then 10 else 26) * alpha
+			armStars.Rate = (if low then 10 else 30) * alpha
+			smoke.Rate = (if low then 3 else 8) * alpha
+			H.palmPos = (wcf * CF(0, 0, -2 * s)).Position
+		end
+		return H
+	end
+
 	-- mao colossal v2 (organica, viva): palma elipsoide, falanges que afinam com juntas arredondadas, GARRAS curvas na
 	-- ponta (mesma malha do espinho), dedos ondulando com fases proprias, punho que balanca e segue o alvo com inercia
 	-- (nada de pose travada), corpo de vazio com estrelas, contorno claro e fumaca de vazio escorrendo.
-	local function makeHand(token, sd, s, low)
+	makeHandSeg = function(token, sd, s, low)
 		local H = { sd = sd, s = s, segs = {}, wcur = nil }
 		local model = Instance.new("Model")
 		model.Name = "AbyssHand"
@@ -1149,8 +1381,8 @@ return function(E)
 			else
 				local k = clamp((t - splitAt) / (dur - splitAt), 0, 1)
 				local e = 1 - (1 - k) ^ 3
-				R.h = 1.8 + 3.6 * e
-				R.w = 0.05 + 1.25 * e
+				R.h = 2.5 + 4.5 * e
+				R.w = 0.05 + 1.55 * e
 				R.a = 1
 			end
 			R.update(t, dt)
@@ -1167,7 +1399,7 @@ return function(E)
 				glow.Transparency = 0.55
 				glow.Parent = VFXKit.folder()
 				VFXKit.animate(col, 0.7, function(k2)
-					local hh = 34 * (1 - (1 - math.min(1, k2 / 0.25)) ^ 3)
+					local hh = 60 * (1 - (1 - math.min(1, k2 / 0.25)) ^ 3)
 					col.Size = V3(0.8 * (1 - k2 * 0.6), hh, 0.8)
 					col.Transparency = k2 ^ 1.5
 					glow.Size = V3(3.4 * (1 - k2 * 0.5), hh * 1.05, 0.5)
@@ -1242,7 +1474,7 @@ return function(E)
 		local handsT, pullT, grabT, closeT = tonumber(d.handsT) or 0.7, tonumber(d.pullT) or 1.7, tonumber(d.grabT) or 2.8, tonumber(d.closeT) or 4.2
 		local reach, pullIn = 0.6, 0.7
 		local tModel = if typeof(d.target) == "Instance" then d.target else nil
-		local S = 1.5
+		local S = 1.9
 		local L = makeHand(token, -1, S, low)
 		local Rh = makeHand(token, 1, S, low)
 		local cf = R.cf
@@ -1255,7 +1487,7 @@ return function(E)
 		local function gripCF(sd, y, depth)
 			local ep = R.edgePoint(sd, y)
 			local fingersDir = r * sd
-			local wristPos = ep - fingersDir * (4.6 * S) + n * (depth or 1.4)
+			local wristPos = ep - fingersDir * (7.2 * S) + n * (depth or 1.4)
 			return CFrame.fromMatrix(wristPos, n:Cross(-fingersDir), n, -fingersDir)
 		end
 		local function onPlane(p)
@@ -1273,18 +1505,18 @@ return function(E)
 		every(token, closeT + 1.0, function(_, dt, t)
 			-- abertura da fenda ao longo do tempo
 			if t < pullT then
-				R.w = 1.3 + 0.1 * clamp(t / handsT, 0, 1) + 0.08 * sin(t * 11)
-				R.h = 5.4 * (0.95 + 0.05 * clamp(t / handsT, 0, 1))
+				R.w = 1.6 + 0.1 * clamp(t / handsT, 0, 1) + 0.08 * sin(t * 11)
+				R.h = 7 * (0.95 + 0.05 * clamp(t / handsT, 0, 1))
 			elseif t < closeT then
 				local k = clamp((t - pullT) / (grabT - pullT), 0, 1)
 				local e = 1 - (1 - k) ^ 3
-				R.w = 1.3 + 6.2 * e + 0.12 * sin(t * 13) * (1 - k)
-				R.h = 5.4 + 9.6 * e
+				R.w = 1.6 + 8.4 * e + 0.12 * sin(t * 13) * (1 - k)
+				R.h = 7 + 17 * e
 			else
 				local k = clamp((t - closeT) / 0.7, 0, 1)
 				local e = k * k
-				R.w = 7.5 * (1 - e)
-				R.h = 15 * (1 - e * 0.85)
+				R.w = 10 * (1 - e)
+				R.h = 24 * (1 - e * 0.85)
 			end
 			R.a = 1
 			R.update(t + 1, dt)
@@ -1320,14 +1552,14 @@ return function(E)
 						-- alcanca: punho vai ate o alvo com dedos abertos e fecha no fim
 						local toT = (tp - grabFrom.Position)
 						local dirT = if toT.Magnitude > 0.1 then toT.Unit else -n
-						local aim = CFrame.lookAt(tp - dirT * (4.2 * S), tp, V3(0, 1, 0))
+						local aim = CFrame.lookAt(tp - dirT * (6.6 * S), tp, V3(0, 1, 0))
 						if kk < 1 then
 							local ee = kk * kk * (3 - 2 * kk)
 							rcf = grabFrom:Lerp(aim, ee)
 							rCurl = if kk < 0.75 then 0.05 else 0.05 + 0.9 * ((kk - 0.75) / 0.25)
 						else
 							-- arrasta para dentro: o servidor leva o alvo ao centro da fenda no mesmo tempo
-							rcf = CFrame.lookAt(tp - dirT * (4.2 * S), tp, V3(0, 1, 0))
+							rcf = CFrame.lookAt(tp - dirT * (6.6 * S), tp, V3(0, 1, 0))
 							rCurl = 0.95
 							if not pulled and t > grabT + reach + pullIn * 0.95 then
 								pulled = true
@@ -1580,6 +1812,77 @@ return function(E)
 		return gui
 	end
 
+	-- estilhaco da tela (no embainhar): um corte final branco atravessa a tela e ela se parte em cacos que caem girando
+	local function screenShatter(token, low)
+		local pg = lp:FindFirstChildOfClass("PlayerGui")
+		if not pg then
+			return
+		end
+		local gui = Instance.new("ScreenGui")
+		gui.Name = "DimensionalShatter"
+		gui.IgnoreGuiInset = true
+		gui.ResetOnSpawn = false
+		gui.DisplayOrder = 51
+		gui.Parent = pg
+		local cam = Workspace.CurrentCamera
+		local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
+		-- corte final
+		local cut = Instance.new("Frame")
+		cut.AnchorPoint = Vector2.new(0.5, 0.5)
+		cut.Position = UDim2.fromScale(0.5, 0.5)
+		cut.Size = UDim2.new(0, 0, 0, 6)
+		cut.Rotation = -12
+		cut.BorderSizePixel = 0
+		cut.BackgroundColor3 = Color3.new(1, 1, 1)
+		cut.Parent = gui
+		TweenService:Create(cut, TweenInfo.new(0.08), { Size = UDim2.new(1.6, 0, 0, 3) }):Play()
+		task.delay(0.16, function()
+			TweenService:Create(cut, TweenInfo.new(0.25), { BackgroundTransparency = 1, Size = UDim2.new(1.6, 0, 0, 1) }):Play()
+		end)
+		-- cacos: quadrilateros escuros translucidos com borda clara, partindo do centro
+		local n = if low then 10 else 22
+		for i = 1, n do
+			local f = Instance.new("Frame")
+			f.AnchorPoint = Vector2.new(0.5, 0.5)
+			local sz = 40 + rand() * 140
+			f.Size = UDim2.fromOffset(sz, sz * (0.4 + rand() * 0.8))
+			local p0 = Vector2.new(vp.X * (0.15 + rand() * 0.7), vp.Y * (0.15 + rand() * 0.7))
+			f.Position = UDim2.fromOffset(p0.X, p0.Y)
+			f.Rotation = rand() * 360
+			f.BackgroundColor3 = Color3.fromRGB(20, 12, 36)
+			f.BackgroundTransparency = 0.55
+			f.BorderSizePixel = 0
+			local st = Instance.new("UIStroke")
+			st.Color = Color3.fromRGB(235, 225, 255)
+			st.Thickness = 1.5
+			st.Transparency = 0.1
+			st.Parent = f
+			f.Parent = gui
+			local dirv = (p0 - vp / 2)
+			dirv = if dirv.Magnitude > 1 then dirv.Unit else Vector2.new(1, 0)
+			local vel = dirv * (300 + rand() * 500) + Vector2.new(0, -150 - rand() * 200)
+			local spin = (rand() - 0.5) * 540
+			local t0 = os.clock()
+			local conn
+			conn = RunService.RenderStepped:Connect(function()
+				local t = os.clock() - t0
+				if t > 0.9 or not f.Parent then
+					conn:Disconnect()
+					f:Destroy()
+					return
+				end
+				local p = p0 + vel * t + Vector2.new(0, 900 * t * t)
+				f.Position = UDim2.fromOffset(p.X, p.Y)
+				f.Rotation += spin * (1 / 60)
+				f.BackgroundTransparency = 0.55 + 0.45 * (t / 0.9)
+				st.Transparency = 0.1 + 0.9 * (t / 0.9)
+			end)
+		end
+		task.delay(1, function()
+			gui:Destroy()
+		end)
+	end
+
 	local function setCam(token, c, on)
 		local cam = Workspace.CurrentCamera
 		if not cam then
@@ -1753,6 +2056,26 @@ return function(E)
 			TweenService:Create(cc, TweenInfo.new(0.6), { Saturation = 0, Brightness = 0, Contrast = 0, TintColor = Color3.new(1, 1, 1) }):Play()
 		end
 		VFXKit.screenFlash(Color3.new(1, 1, 1), if me then 0.4 else 0.15, 0.18)
+		if near(pos, 160) then
+			screenShatter(token, low)
+		end
+		-- cacos 3D do espaco cortado em volta do alvo
+		for _ = 1, (if low then 6 else 14) do
+			local sp = VFXKit.part("SpaceShard", V3(0.12, 0.8 + rand() * 1.6, 0.6 + rand() * 1.2), CF(pos + V3(rand() - 0.5, rand() - 0.5, rand() - 0.5) * 6))
+			sp.Material = Enum.Material.Glass
+			sp.Color = Color3.fromRGB(60, 40, 110)
+			sp.Transparency = 0.25
+			sp.Parent = VFXKit.folder()
+			local v = (sp.Position - pos).Unit * (10 + rand() * 14) + V3(0, 6, 0)
+			local p0 = sp.Position
+			local sv = V3(rand() * 9, rand() * 9, rand() * 9)
+			local t0 = os.clock()
+			VFXKit.animate(sp, 1.0, function(k)
+				local tt = os.clock() - t0
+				sp.CFrame = CF(p0 + v * tt + V3(0, -30 * tt * tt, 0)) * CFrame.Angles(sv.X * tt, sv.Y * tt, sv.Z * tt)
+				sp.Transparency = 0.25 + 0.75 * k
+			end)
+		end
 		VFXKit.impact(pos, CUT_EDGE, 2.8)
 		VFXKit.shockRing(pos - V3(0, 2, 0), 18, CUT_EDGE, 0.5)
 		VFXKit.shockRing(pos, 12, CUT_BLACK, 0.45, CFrame.Angles(math.pi / 2, 0, 0))
