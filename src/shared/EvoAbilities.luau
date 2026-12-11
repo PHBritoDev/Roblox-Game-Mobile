@@ -120,7 +120,7 @@ A.LIST = {
 		color = Color3.fromRGB(120, 60, 255), color2 = Color3.fromRGB(10, 4, 20),
 	},
 	{
-		id = "PhantomHundredCuts", name = "Cem Cortes Fantasmas", short = "CEM\nCORTES", evo = 6, slot = 2,
+		id = "PhantomHundredCuts", name = "Corte Dimensional", short = "CORTE\nDIMENSIONAL", evo = 6, slot = 2,
 		cd = 24, energy = 60, range = 46, lock = 3.95,
 		stanceT = 0.0, vanishT = 0.75, appearT = 0.95, behind = 5 * M + 2, cutsT = 1.1, cutsEnd = 3.1, cutTick = 0.1,
 		dmgCut = 0.16, finalT = 3.35, dmgFinal = 1.6,

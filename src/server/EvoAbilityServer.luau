@@ -836,7 +836,7 @@ RUN.PhantomHundredCuts = function(ctx)
 		return
 	end
 	ctx:act("AB_PhantomCuts", 1)
-	ctx:fx("cuts", { pos = tPos, dur = ab.cutsEnd - ab.cutsT, seed = math.random(1, 1e6) })
+	ctx:fx("cuts", { pos = tPos, dur = ab.cutsEnd - ab.cutsT, seed = math.random(1, 1e6), target = tgt.model })
 	local i = 0
 	local t = ab.cutsT
 	while t < ab.cutsEnd do

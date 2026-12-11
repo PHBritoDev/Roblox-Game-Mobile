@@ -1477,4 +1477,298 @@ return function(E)
 			cleanup(token)
 		end)
 	end
+
+	-- ========== 10) INFERNO — Corte Dimensional ==========
+	-- Referencia: "corte do julgamento" de iaido — postura de saque, o mundo perde a cor (tempo parado), o espadachim
+	-- some e reaparece atras do alvo, a TELA se enche de cortes negros em camadas (2D na frente da camera + meias-luas 3D
+	-- em profundidade em volta do alvo + linhas que atravessam o espaco), e no clique de embainhar tudo se estilhaca.
+	-- Camera cinematografica para quem conjura durante a sequencia (orbita lenta em volta do alvo) e restaurada no fim.
+	local Players = game:GetService("Players")
+	local lp = Players.LocalPlayer
+	local CUT_BLACK = Color3.fromRGB(6, 2, 10)
+	local CUT_EDGE = Color3.fromRGB(190, 150, 255)
+
+	local function worldGrade(token, sat, bright, dur)
+		local cc = Instance.new("ColorCorrectionEffect")
+		cc.Name = "DimCutCC"
+		cc.Parent = game:GetService("Lighting")
+		own(token, cc)
+		TweenService:Create(cc, TweenInfo.new(dur), { Saturation = sat, Brightness = bright, Contrast = 0.2, TintColor = Color3.fromRGB(225, 215, 255) }):Play()
+		return cc
+	end
+
+	-- camada 2D: cortes negros riscando a tela (com fio claro), acumulando e se desfazendo
+	local function screenCuts(token, dur, focus, low)
+		local pg = lp:FindFirstChildOfClass("PlayerGui")
+		if not pg then
+			return nil
+		end
+		local gui = Instance.new("ScreenGui")
+		gui.Name = "DimensionalCuts"
+		gui.IgnoreGuiInset = true
+		gui.ResetOnSpawn = false
+		gui.DisplayOrder = 50
+		gui.Parent = pg
+		own(token, gui)
+		local lines = {}
+		local t0 = os.clock()
+		local acc = 0
+		local conn
+		conn = RunService.RenderStepped:Connect(function(dt)
+			local t = os.clock() - t0
+			if not gui.Parent then
+				conn:Disconnect()
+				return
+			end
+			acc += dt
+			local rate = if low then 0.05 else 0.022
+			while t < dur and acc > rate do
+				acc -= rate
+				local cam = Workspace.CurrentCamera
+				local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
+				local center = vp / 2
+				local fp = focus and focus() or nil
+				if fp and cam then
+					local sp, on = cam:WorldToViewportPoint(fp)
+					if on then
+						center = Vector2.new(sp.X, sp.Y)
+					end
+				end
+				local fr = Instance.new("Frame")
+				fr.AnchorPoint = Vector2.new(0.5, 0.5)
+				fr.BorderSizePixel = 0
+				fr.BackgroundColor3 = CUT_BLACK
+				local len = vp.X * (0.35 + rand() * 0.7)
+				local th = 2 + rand() * 6
+				fr.Size = UDim2.fromOffset(0, th)
+				fr.Position = UDim2.fromOffset(center.X + (rand() - 0.5) * vp.X * 0.45, center.Y + (rand() - 0.5) * vp.Y * 0.45)
+				fr.Rotation = rand() * 180
+				local grad = Instance.new("UIGradient")
+				grad.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.15, 0), NumberSequenceKeypoint.new(0.85, 0), NumberSequenceKeypoint.new(1, 1) })
+				grad.Parent = fr
+				local edge = Instance.new("Frame")
+				edge.AnchorPoint = Vector2.new(0.5, 0.5)
+				edge.BorderSizePixel = 0
+				edge.BackgroundColor3 = if rand() < 0.3 then Color3.new(1, 1, 1) else CUT_EDGE
+				edge.Size = UDim2.new(1, 0, 0, 1)
+				edge.Position = UDim2.fromScale(0.5, 0.5)
+				local g2 = grad:Clone()
+				g2.Parent = edge
+				edge.Parent = fr
+				fr.Parent = gui
+				table.insert(lines, { f = fr, len = len, th = th, born = t })
+			end
+			for i = #lines, 1, -1 do
+				local L = lines[i]
+				local age = t - L.born
+				local grow = clamp(age / 0.06, 0, 1)
+				L.f.Size = UDim2.fromOffset(L.len * grow, L.th)
+				-- os riscos ficam congelados (tempo parado) ate o fim; os mais antigos vao esmaecendo
+				local fade = if t < dur then clamp((age - 0.5) / 0.6, 0, 0.75) else clamp((t - dur) / 0.25, 0, 1)
+				L.f.BackgroundTransparency = fade
+				if fade >= 1 then
+					L.f:Destroy()
+					table.remove(lines, i)
+				end
+			end
+			if t > dur + 0.3 then
+				conn:Disconnect()
+				gui:Destroy()
+			end
+		end)
+		ownConn(token, conn)
+		return gui
+	end
+
+	local function setCam(token, c, on)
+		local cam = Workspace.CurrentCamera
+		if not cam then
+			return
+		end
+		if on then
+			c.data.camPrev = cam.CameraType
+			cam.CameraType = Enum.CameraType.Scriptable
+			c.onEnd = function()
+				local cm = Workspace.CurrentCamera
+				if cm then
+					cm.CameraType = Enum.CameraType.Custom
+				end
+			end
+		else
+			cam.CameraType = Enum.CameraType.Custom
+		end
+	end
+
+	FX["PhantomHundredCuts:stance"] = function(d, token)
+		local char = d.char
+		local root = rootOf(char)
+		if not root then
+			return
+		end
+		local c = castOf(token)
+		c.keep = true
+		local low = lowQ()
+		local me = isMe(d)
+		-- o mundo comeca a perder a cor (tempo parando) para quem esta perto
+		if near(root.Position, 140) then
+			c.data.cc = worldGrade(token, -0.55, -0.05, 0.7)
+		end
+		-- energia escura concentrada no ponto de saque (bainha / lamina recolhida)
+		local _, _, w = bladeEnds(char)
+		local host = w or root
+		local glow = own(token, emitter(host, {
+			Texture = TEX.Smoke, Color = ColorSequence.new(Color3.fromRGB(30, 10, 50), CUT_BLACK), Size = ns(1, 2.6), Transparency = ns(0.3, 1),
+			Lifetime = NumberRange.new(0.4, 0.7), Rate = if low then 10 else 26, Speed = NumberRange.new(0.5, 2), LightEmission = 0, Rotation = NumberRange.new(0, 360),
+		}))
+		local sparks = own(token, emitter(host, {
+			Texture = TEX.Glow, Color = ColorSequence.new(CUT_EDGE), Size = ns(0.3, 0), Lifetime = NumberRange.new(0.2, 0.4), Rate = if low then 6 else 14,
+			Speed = NumberRange.new(4, 8), SpreadAngle = Vector2.new(180, 180), LightEmission = 1, Brightness = 3,
+		}))
+		task.delay(0.8, function()
+			glow.Enabled = false
+			sparks.Enabled = false
+		end)
+		VFXKit.shockRing(root.Position - V3(0, 2.6, 0), 10, CUT_EDGE, 0.5)
+		sfx(SWING, root.Position, 0.4, 0.4)
+		if me then
+			fovKick(-8, 0.7, 0.1, 0.3)
+		end
+	end
+
+	FX["PhantomHundredCuts:vanish"] = function(d, token)
+		local pos = d.pos
+		if typeof(pos) ~= "Vector3" then
+			return
+		end
+		-- some num estalo: fumaca negra, anel e um risco de luz do "passo instantaneo"
+		VFXKit.emit("Smoke", pos, 10, CUT_BLACK)
+		VFXKit.shockRing(pos - V3(0, 2.5, 0), 8, CUT_EDGE, 0.3)
+		VFXKit.impact(pos, CUT_EDGE, 1)
+		sfx(WHOOSH, pos, 0.8, 1.4)
+	end
+
+	FX["PhantomHundredCuts:appear"] = function(d, token)
+		local pos, dir = d.pos, d.dir
+		if typeof(pos) ~= "Vector3" then
+			return
+		end
+		local c = castOf(token)
+		c.data.behind = pos
+		VFXKit.emit("Smoke", pos, 8, CUT_BLACK)
+		VFXKit.shockRing(pos - V3(0, 2.5, 0), 9, CUT_EDGE, 0.35)
+		-- risco do teleporte (de onde sumiu ate as costas do alvo)
+		if typeof(dir) == "Vector3" then
+			VFXKit.streakLine(pos - V3(dir.X, 0, dir.Z).Unit * 12, V3(dir.X, 0, dir.Z).Unit, 24, CUT_EDGE, 0.25)
+		end
+		sfx(SWING, pos, 0.6, 1.6)
+	end
+
+	FX["PhantomHundredCuts:cuts"] = function(d, token)
+		local pos = d.pos
+		local dur = tonumber(d.dur) or 2
+		if typeof(pos) ~= "Vector3" then
+			return
+		end
+		local c = castOf(token)
+		local low = lowQ()
+		local me = isMe(d)
+		local tModel = if typeof(d.target) == "Instance" then d.target else nil
+		local function focus()
+			local r = tModel and tModel.Parent and tModel:FindFirstChild("HumanoidRootPart")
+			return if r and r:IsA("BasePart") then r.Position else pos
+		end
+		if c.data.cc then
+			TweenService:Create(c.data.cc, TweenInfo.new(0.3), { Saturation = -0.85, Brightness = -0.08, Contrast = 0.35 }):Play()
+		elseif near(pos, 140) then
+			c.data.cc = worldGrade(token, -0.85, -0.08, 0.3)
+		end
+		-- camera cinematografica para quem conjura: orbita lenta e baixa em volta do alvo
+		if me then
+			setCam(token, c, true)
+			local behind = c.data.behind or (pos + V3(10, 0, 0))
+			local a0 = math.atan2((behind - pos).Z, (behind - pos).X) + 0.9
+			every(token, dur, function(a, _, t)
+				local cam = Workspace.CurrentCamera
+				if not cam or cam.CameraType ~= Enum.CameraType.Scriptable then
+					return
+				end
+				local fp = focus()
+				local ang = a0 + t * 0.55
+				local rr = 22 - 6 * a
+				local cp = fp + V3(cos(ang) * rr, 5 + 3 * sin(t * 1.3), sin(ang) * rr)
+				local shakeV = V3(rand() - 0.5, rand() - 0.5, rand() - 0.5) * 0.25
+				cam.CFrame = CFrame.lookAt(cp + shakeV, fp + V3(0, 1.5, 0))
+			end)
+		end
+		-- camada 2D (tela) para quem ve a cena
+		if near(pos, 160) then
+			screenCuts(token, dur, focus, low)
+		end
+		-- camadas 3D: meias-luas negras de raios variados em volta do alvo (profundidade) + linhas que cortam o espaco
+		local acc, n = 0, 0
+		every(token, dur, function(a, dt, t)
+			acc += dt
+			local rate = if low then 0.08 else 0.035
+			while acc > rate do
+				acc -= rate
+				n += 1
+				local fp = focus()
+				local rcf = CF(fp + V3(rand() - 0.5, rand() - 0.5, rand() - 0.5) * 3) * CFrame.Angles(rand() * 6.28, rand() * 6.28, rand() * 6.28)
+				local radius = 4 + rand() * 9
+				VFXKit.crescent(rcf, radius, if n % 3 == 0 then CUT_EDGE else Color3.fromRGB(20, 6, 30), { duration = 0.16 + rand() * 0.1, line = n % 2 == 0 })
+				if n % 3 == 0 then
+					local dv = V3(rand() - 0.5, (rand() - 0.5) * 0.6, rand() - 0.5).Unit
+					VFXKit.streakLine(fp - dv * 14, dv, 28, if n % 2 == 0 then CUT_BLACK else CUT_EDGE, 0.18)
+				end
+				if n % 6 == 0 then
+					VFXKit.emit("Sparks", fp, 3, CUT_EDGE)
+					sfx(SWING, fp, 0.35, 1.2 + rand() * 0.8)
+				end
+				if me and n % 9 == 0 then
+					VFXKit.hitStop(0.02)
+				end
+			end
+			if rand() < dt * 8 then
+				shake(focus(), 0.2)
+			end
+		end)
+	end
+
+	FX["PhantomHundredCuts:final"] = function(d, token)
+		local pos = d.pos
+		if typeof(pos) ~= "Vector3" then
+			return
+		end
+		local c = castOf(token)
+		local low = lowQ()
+		local me = isMe(d)
+		-- clique de embainhar: o tempo volta, os cortes estilhacam a tela e explodem no alvo
+		if me then
+			setCam(token, c, false)
+		end
+		if c.data.cc then
+			local cc = c.data.cc
+			cc.Saturation = 0.3
+			cc.Brightness = 0.25
+			TweenService:Create(cc, TweenInfo.new(0.6), { Saturation = 0, Brightness = 0, Contrast = 0, TintColor = Color3.new(1, 1, 1) }):Play()
+		end
+		VFXKit.screenFlash(Color3.new(1, 1, 1), if me then 0.4 else 0.15, 0.18)
+		VFXKit.impact(pos, CUT_EDGE, 2.8)
+		VFXKit.shockRing(pos - V3(0, 2, 0), 18, CUT_EDGE, 0.5)
+		VFXKit.shockRing(pos, 12, CUT_BLACK, 0.45, CFrame.Angles(math.pi / 2, 0, 0))
+		for i = 1, (if low then 6 else 12) do
+			local dv = V3(rand() - 0.5, (rand() - 0.5) * 0.8, rand() - 0.5).Unit
+			VFXKit.streakLine(pos, dv, 10 + rand() * 12, if i % 2 == 0 then CUT_EDGE else CUT_BLACK, 0.3)
+		end
+		VFXKit.emit("Smoke", pos, if low then 6 else 14, CUT_BLACK)
+		shake(pos, 1.6)
+		if me then
+			VFXKit.hitStop(0.1)
+		end
+		sfx(BOOM, pos, 0.9, 0.7)
+		sfx(HIT, pos, 0.8, 0.6)
+		task.delay(1.2, function()
+			cleanup(token)
+		end)
+	end
 end
