@@ -131,9 +131,9 @@ A.LIST = {
 		id = "CelestialSpear", name = "Lanca Celestial", short = "LANCA\nCELESTIAL", evo = 7, slot = 1,
 		-- 10/12: transformacao propria (halos sobem pela haste, penas de luz espiralam, selo dourado, a lanca real cresce 3x)
 		-- salto de ~15 m, arremesso da PROPRIA lanca (fica desarmado), explosao celestial e a lanca volta para a mao
-		cd = 14, energy = 40, range = 95, lock = 5.2,
+		cd = 14, energy = 40, range = 95, lock = 5.9,
 		leapDur = 0.85, back = 18, up = 15 * M, growT = 0.85, throwT = 2.05, speed = 130, grow = 4,
-		blastDelay = 0.18, returnT = 1.0, returnDur = 0.55,
+		blastDelay = 0.18, returnT = 1.7, returnDur = 0.6,
 		dmgDirect = 2.6, dmgBlast = 1.2, blastR = 10 * M,
 		color = Color3.fromRGB(255, 244, 210), color2 = Color3.fromRGB(160, 220, 255),
 	},

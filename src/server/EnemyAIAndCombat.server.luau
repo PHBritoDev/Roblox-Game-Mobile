@@ -1347,8 +1347,8 @@ local function stepEnemy(e, dt, now, clock)
 	if e.dormant then
 		return
 	end
-	if e.ctrl then
-		return -- posicao guiada por uma habilidade (EvoAbilityServer)
+	if e.ctrl or e.qaFrozen then
+		return -- posicao guiada por uma habilidade (EvoAbilityServer) ou congelada pelo QA do Studio
 	end
 	if e.skin then
 		SkinnedAI.step(e, dt, now)
@@ -1826,6 +1826,19 @@ if RunService:IsStudio() then
 		return 0
 	end
 	qa.Parent = game:GetService("ServerStorage")
+	-- QA (so Studio): congela a IA de um inimigo para testes de habilidades com alvo parado
+	local qf = Instance.new("BindableFunction")
+	qf.Name = "SakuraQA_Freeze"
+	qf.OnInvoke = function(model, on)
+		for _, e in ipairs(activeEnemies) do
+			if e.model == model then
+				e.qaFrozen = on == true
+				return true
+			end
+		end
+		return false
+	end
+	qf.Parent = game:GetService("ServerStorage")
 end
 
 -- Atualiza estado musical dinamico por proximidade de combate / Mini Boss / Boss Final

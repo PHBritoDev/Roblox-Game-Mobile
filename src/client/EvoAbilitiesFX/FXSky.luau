@@ -250,107 +250,183 @@ return function(E)
 	end
 
 	-- lanca de luz em voo: haste branca com nucleo, ponta em folha, guarda de asas de penas, halos girando, fita de luz
+	-- a PROPRIA lanca gigante e arremessada: clone do modelo real da arma no tamanho ampliado (o servidor esconde a
+	-- original com WeaponHidden), voa de ponta, com asas de penas, halos e rastro; crava no chao e fica la ate voltar
+	local function cloneSpear(char)
+		local w = weaponOf(char)
+		if not w then
+			return nil
+		end
+		local arch = w.Archivable
+		w.Archivable = true
+		local ok, cl = pcall(function()
+			return w:Clone()
+		end)
+		w.Archivable = arch
+		if not ok or not cl then
+			return nil
+		end
+		for _, dsc in ipairs(cl:GetDescendants()) do
+			if dsc:IsA("Script") or dsc:IsA("LocalScript") or dsc:IsA("ModuleScript") or dsc:IsA("JointInstance") or dsc:IsA("Constraint") then
+				dsc:Destroy()
+			elseif dsc:IsA("ParticleEmitter") or dsc:IsA("Trail") or dsc:IsA("Beam") then
+				dsc.Enabled = true
+			elseif dsc:IsA("BasePart") then
+				dsc.LocalTransparencyModifier = 0
+				dsc.Anchored = true
+				dsc.CanCollide = false
+				dsc.CanQuery = false
+				dsc.CanTouch = false
+			end
+		end
+		cl.Name = "ThrownCelestialSpear"
+		cl.Anchored = true
+		cl.CanCollide = false
+		cl.CanQuery = false
+		cl.CanTouch = false
+		cl.LocalTransparencyModifier = 0
+		cl.Transparency = w.Transparency
+		local tipA = w:FindFirstChild("BladeTip")
+		local baseA = w:FindFirstChild("BladeBase")
+		local tipL = if tipA then tipA.Position else V3(0, w.Size.Y * 0.5, 0)
+		-- os Attachments nao escalam com a arma ampliada: corrige pela razao entre meia-altura atual e a ponta autoral
+		local extent = math.max(math.abs((tipA and tipA.Position.Y) or 0), math.abs((baseA and baseA.Position.Y) or 0))
+		local r = if extent > 0.05 then math.max(1, (w.Size.Y * 0.5) / extent) else 1
+		tipL *= r
+		local baseL = (if baseA then baseA.Position else V3(0, -w.Size.Y * 0.5, 0)) * r
+		local axis = tipL - baseL
+		axis = if axis.Magnitude > 0.01 then axis.Unit else V3(0, 1, 0)
+		-- rotacao que leva o eixo local da lanca para -Z (assim CFrame.lookAt(dir) aponta a ponta para dir)
+		local fix = CFrame.fromRotationBetweenVectors(axis, V3(0, 0, -1))
+		return { part = cl, tipL = tipL, axis = axis, fix = fix, size = cl.Size, src = w }
+	end
+	-- posiciona a lanca com a ponta em tipP apontando para dir (com rolagem opcional em torno do eixo)
+	local function placeSpear(S, tipP, dir, roll, scaleK)
+		local k = scaleK or 1
+		local rot = CFrame.lookAt(Vector3.zero, dir) * S.fix * CFrame.fromAxisAngle(S.axis, roll or 0)
+		local center = tipP - rot:VectorToWorldSpace(S.tipL * k)
+		S.part.Size = S.size * k
+		S.part.CFrame = rot + center
+	end
+
 	FX["CelestialSpear:throw"] = function(d, token)
 		local from, goal, travel = d.from, d.goal, tonumber(d.travel) or 0.4
 		if typeof(goal) ~= "Vector3" then
 			return
 		end
+		-- a ponta crava no chao sob o alvo (atravessa o alvo no caminho)
+		goal = V3(goal.X, gY(goal, d.char) - 1.6, goal.Z)
 		local c = castOf(token)
 		c.data.thrown = true
 		c.keep = true
-		task.delay(travel + 3, function()
-			cleanup(token)
+		task.delay(travel + 7, function()
+			cleanup(token) -- seguranca se o impacto nunca chegar (o impacto agenda a limpeza normal)
 		end)
 		local low = lowQ()
 		local char = d.char
 		local _, tip0 = bladeEnds(char)
 		from = if typeof(tip0) == "Vector3" then tip0 else from
-		local L = 22
-		local shaft = own(token, part({ Shape = Enum.PartType.Cylinder, Size = V3(L, 0.8, 0.8), Color = HOLY_W }))
-		local glow = own(token, part({ Shape = Enum.PartType.Cylinder, Size = V3(L, 1.6, 1.6), Color = HOLY_B, Transparency = 0.6 }))
-		local headA = own(token, part({ Size = V3(0.3, 1.2, 3.6), Color = HOLY_W }))
-		local headB = own(token, part({ Size = V3(0.3, 1.2, 3.6), Color = HOLY_W }))
-		for _, p in ipairs({ headA, headB }) do
-			local wm = Instance.new("SpecialMesh")
-			wm.MeshType = Enum.MeshType.Wedge
-			wm.Parent = p
+		local S = cloneSpear(char)
+		if S then
+			own(token, S.part)
+			S.part.Parent = VFXKit.folder()
+			-- contorno sagrado no modelo real (sem virar "feixe")
+			local hl = Instance.new("Highlight")
+			hl.FillColor = HOLY_G
+			hl.OutlineColor = HOLY_W
+			hl.FillTransparency = 0.82
+			hl.OutlineTransparency = 0.15
+			hl.DepthMode = Enum.HighlightDepthMode.Occluded
+			hl.Parent = S.part
+			c.data.spear = S
 		end
+		local Lsp = if S then S.size.Y else 22
 		local wings = {}
 		for i = 1, (if low then 2 else 4) do
-			local F = feather(2.4 + i * 0.3, if i % 2 == 0 then HOLY_G else HOLY_W)
+			local F = feather(3 + i * 0.4, if i % 2 == 0 then HOLY_G else HOLY_W)
 			own(token, F.holder)
 			wings[i] = F
 		end
 		local rings = {}
 		for i = 1, (if low then 2 else 3) do
-			local p, l = halo(CFrame.identity, 1.6, if i == 2 then HOLY_G else HOLY_W, 0.8)
+			local p, l = halo(CFrame.identity, 2, if i == 2 then HOLY_G else HOLY_W, 0.8)
 			own(token, p)
 			rings[i] = { p = p, l = l, k = i / 4 }
 		end
+		-- rastro preso na lanca (a cauda de luz fica atras; o objeto continua sendo a lanca)
+		local trHost = own(token, part({ Transparency = 1, Size = V3(0.2, 0.2, 0.2) }))
 		local a0 = Instance.new("Attachment")
-		a0.Position = V3(0, 0.9, 0)
-		a0.Parent = shaft
+		a0.Position = V3(0, 1.1, 0)
+		a0.Parent = trHost
 		local a1 = Instance.new("Attachment")
-		a1.Position = V3(0, -0.9, 0)
-		a1.Parent = shaft
+		a1.Position = V3(0, -1.1, 0)
+		a1.Parent = trHost
 		local tr = Instance.new("Trail")
 		tr.Attachment0, tr.Attachment1 = a0, a1
 		tr.Texture = TEX.Trail
 		tr.LightEmission = 1
-		tr.Brightness = 3
-		tr.Lifetime = 0.35
+		tr.Brightness = 2
+		tr.Lifetime = 0.3
 		tr.FaceCamera = true
-		tr.Color = ColorSequence.new(HOLY_W, HOLY_B)
-		tr.Parent = shaft
-		local Lt = light(shaft, HOLY_W, 26, 4)
-		sfx(LUNGE, from, 0.9, 1.3)
-		sfx(WHOOSH, from, 0.8, 1.2)
+		tr.Color = ColorSequence.new(HOLY_W, HOLY_G)
+		tr.Transparency = ns(0.35, 1)
+		tr.Parent = trHost
+		local Lt = light(trHost, HOLY_W, 22, 3)
+		sfx(LUNGE, from, 0.9, 1.1)
+		sfx(WHOOSH, from, 0.8, 0.9)
 		if isMe(d) then
-			VFXKit.speedLines(HOLY_W, travel + 0.15, 0.7)
+			VFXKit.speedLines(HOLY_W, travel + 0.15, 0.6)
 		end
+		local dir = (goal - from)
+		dir = if dir.Magnitude > 0.1 then dir.Unit else V3(0, -1, 0)
 		local shed = 0
 		every(token, travel, function(a, dt, t)
 			local e = a * a * (3 - 2 * a)
 			local tipP = from:Lerp(goal, e)
-			local dir = (goal - from)
-			dir = if dir.Magnitude > 0.1 then dir.Unit else V3(0, -1, 0)
-			local mid = tipP - dir * (L * 0.5 + 1.8)
-			local cf = CFrame.lookAt(mid, mid + dir)
-			shaft.CFrame = cf * CFrame.Angles(0, math.pi / 2, 0)
-			glow.CFrame = shaft.CFrame
-			glow.Size = V3(L, 1.6 + 0.3 * sin(t * 30), 1.6 + 0.3 * sin(t * 30))
+			if S then
+				placeSpear(S, tipP, dir, t * 3)
+			end
 			local s = dir:Cross(V3(0, 1, 0))
 			s = if s.Magnitude > 0.05 then s.Unit else V3(1, 0, 0)
 			local nn = s:Cross(dir)
-			local hp = tipP - dir * 1.8
-			headA.CFrame = CFrame.fromMatrix(hp + s * 0.3, -nn, s, -dir)
-			headB.CFrame = CFrame.fromMatrix(hp - s * 0.3, nn, -s, -dir)
-			local gp = tipP - dir * 4
+			trHost.CFrame = CFrame.lookAt(tipP - dir * Lsp * 0.75, tipP - dir * Lsp * 0.75 + dir, nn)
+			local gp = tipP - dir * (Lsp * 0.62)
 			for i, F in ipairs(wings) do
 				local sd = if i % 2 == 0 then 1 else -1
 				local ang = sd * (0.7 + (i - 1) * 0.08)
 				local out = (s * math.sin(ang) * sd - dir * math.cos(ang) * 0.6 + nn * 0.2 * ((i % 3) - 1)).Unit
 				F.set(CFrame.lookAt(gp + out * F.len * 0.5, gp + out * F.len), 1)
 			end
-			for i, R in ipairs(rings) do
+			for _, R in ipairs(rings) do
 				local kp = (R.k + t * 2) % 1
-				local pos = tipP - dir * (4 + kp * (L - 3))
-				R.p.Size = V3(3.2 * (1 - kp * 0.5), 0.05, 3.2 * (1 - kp * 0.5))
+				local pos = tipP - dir * (Lsp * 0.15 + kp * Lsp * 0.7)
+				local rs = 4.2 * (1 - kp * 0.5)
+				R.p.Size = V3(rs, 0.05, rs)
 				R.p.CFrame = CFrame.lookAt(pos, pos + dir) * CFrame.Angles(math.pi / 2, 0, 0) * CFrame.Angles(0, t * 8, 0)
 				for _, im in ipairs(R.l) do
-					im.ImageTransparency = 0.2 + 0.8 * kp
+					im.ImageTransparency = 0.25 + 0.75 * kp
 				end
 			end
 			shed += dt
 			if shed > (if low then 0.08 else 0.035) then
 				shed = 0
-				featherBurst(tipP - dir * (4 + rand() * 8), 1, 6, 0.9)
+				featherBurst(tipP - dir * (Lsp * (0.3 + rand() * 0.5)), 1, 6, 0.9)
 			end
 		end, function()
-			for _, p in ipairs({ shaft, glow, headA, headB }) do
-				TweenService:Create(p, TweenInfo.new(0.35), { Transparency = 1 }):Play()
-				Debris:AddItem(p, 0.4)
+			-- crava no chao: ponta enterrada, haste inclinada, tremendo com o impacto
+			if S then
+				local stuck = goal
+				c.data.stuck = { tip = stuck, dir = dir }
+				every(token, 1.2, function(_, _, t)
+					if c.data.returning then
+						return
+					end
+					local wob = math.exp(-t * 5) * sin(t * 45) * 0.06
+					local dd = (dir + V3(wob, 0, wob)).Unit
+					placeSpear(S, stuck, dd, 0)
+				end)
 			end
+			tr.Enabled = false
 			for _, F in ipairs(wings) do
 				F.holder:Destroy()
 			end
@@ -428,9 +504,63 @@ return function(E)
 		end
 	end
 
-	-- explosao celestial em escala: implosao de luz -> detonacao (estrela, domo de aneis em varias inclinacoes, onda no
-	-- chao, parede de poeira dourada) -> coluna de luz espiralada com penas -> lancas de luz radiais -> cratera e rochas
-	-- suspensas -> nuvem radiante subindo (cogumelo) -> explosoes secundarias em anel -> selo sagrado e brasas caindo
+	-- poeira radial rente ao chao (base surge): anel de emissores apontando para fora
+	local function radialDust(token, g, n, speed, colorSeq, size, life, perHost, lightE)
+		local hosts = {}
+		for i = 1, n do
+			local ang = (i + rand() * 0.5) / n * math.pi * 2
+			local out = V3(cos(ang), 0.06, sin(ang)).Unit
+			local h = own(token, part({ Transparency = 1, Size = V3(2, 2, 2), CFrame = CFrame.lookAt(g + V3(0, 1.2, 0) + out * 2, g + V3(0, 1.2, 0) + out * 3) }))
+			local pe = emitter(h, {
+				Texture = TEX.Smoke, Color = colorSeq, Size = size, Transparency = ns(0.25, 0.55, 1),
+				Lifetime = life, Speed = speed, Drag = 1.6, SpreadAngle = Vector2.new(14, 6),
+				Rotation = NumberRange.new(0, 360), RotSpeed = NumberRange.new(-50, 50), LightEmission = lightE or 0.15, LightInfluence = 0.6,
+				EmissionDirection = Enum.NormalId.Front, Acceleration = V3(0, 1.5, 0),
+			})
+			pe:Emit(perHost)
+			hosts[i] = h
+		end
+		return hosts
+	end
+	-- vento no espectador: quando a onda de choque passa pela camera, poeira e riscos atravessam a tela
+	local function cameraWind(token, g, dur, strength)
+		local cam = Workspace.CurrentCamera
+		if not cam then
+			return
+		end
+		local h = own(token, part({ Transparency = 1, Size = V3(8, 5, 1) }))
+		local dust = emitter(h, {
+			Texture = TEX.Smoke, Color = cs(Color3.fromRGB(255, 236, 200), Color3.fromRGB(170, 150, 130)), Size = ns(1.5, 5),
+			Transparency = ns(0.45, 1), Lifetime = NumberRange.new(0.25, 0.45), Speed = NumberRange.new(70, 110),
+			SpreadAngle = Vector2.new(12, 12), LightEmission = 0.2, LightInfluence = 0.5, Rate = 0,
+			Shape = Enum.ParticleEmitterShape.Box, EmissionDirection = Enum.NormalId.Front,
+		})
+		local streak = emitter(h, {
+			Texture = TEX.Line or TEX.Spark, Color = cs(HOLY_W, HOLY_G), Size = ns(0.15, 0.05), Transparency = ns(0.2, 1),
+			Lifetime = NumberRange.new(0.12, 0.2), Speed = NumberRange.new(140, 200), LightEmission = 1, Rate = 0,
+			Shape = Enum.ParticleEmitterShape.Box, EmissionDirection = Enum.NormalId.Front, Orientation = Enum.ParticleOrientation.VelocityParallel,
+			Squash = NumberSequence.new(-3),
+		})
+		every(token, dur, function(a)
+			local cp = cam.CFrame.Position
+			local away = (cp - g) * V3(1, 0, 1)
+			away = if away.Magnitude > 0.1 then away.Unit else cam.CFrame.LookVector
+			local k = (1 - a) * strength
+			-- comeca um pouco "contra" o vento, na frente da camera, e sopra passando por ela
+			local src = cp - away * 10 + cam.CFrame.LookVector * 6
+			h.CFrame = CFrame.lookAt(src, src + away + V3(0, 0.05, 0))
+			dust.Rate = 90 * k
+			streak.Rate = 120 * k
+		end, function()
+			dust.Rate = 0
+			streak.Rate = 0
+		end)
+	end
+
+	-- explosao celestial em escala de "bomba": implosao -> clarao (duplo) -> bola de fogo de luz dourada -> onda de choque
+	-- esferica muito rapida (domo de condensacao) -> poeira de base rolando para fora (base surge) e riscos de vento no
+	-- chao -> cratera e rochas arremessadas -> a bola sobe puxando o tronco de poeira e abre o chapeu (cogumelo) que rola
+	-- sobre si -> anel de Wilson no meio do tronco -> a onda chega ao espectador com atraso (vento, tremor, estrondo).
 	FX["CelestialSpear:impact"] = function(d, token)
 		local pos = d.pos
 		if typeof(pos) ~= "Vector3" then
@@ -441,11 +571,16 @@ return function(E)
 		local me = isMe(d)
 		local c = castOf(token)
 		c.keep = true
-		task.delay(5, function()
+		task.delay(7, function()
 			cleanup(token)
 		end)
-		local gy = groundInfo(pos)
+		local gy, gmat, gcol = groundInfo(pos)
 		local g = V3(pos.X, gy, pos.Z)
+		local dustSeq = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 238, 200)),
+			ColorSequenceKeypoint.new(0.35, gcol:Lerp(Color3.fromRGB(230, 190, 140), 0.5)),
+			ColorSequenceKeypoint.new(1, gcol:Lerp(Color3.fromRGB(120, 110, 105), 0.5)),
+		})
 		-- 1) implosao: motes de luz correm para o ponto
 		local im = own(token, part({ Transparency = 1, Size = V3(R * 1.2, 4, R * 1.2), CFrame = CF(g + V3(0, 3, 0)) }))
 		local suck = emitter(im, {
@@ -456,201 +591,302 @@ return function(E)
 		suck:Emit(if low then 20 else 50)
 		sfx(WHOOSH, g, 0.9, 0.5)
 		task.delay(0.16, function()
-			-- 2) detonacao
-			VFXKit.impact(g + V3(0, 3, 0), HOLY_W, 3.2)
-			if near(g, 260) then
-				VFXKit.screenFlash(HOLY_W, if me then 0.65 else 0.35, 0.4)
+			local t0 = os.clock()
+			-- 2) clarao duplo: o mundo estoura de luz, escurece quando a frente de choque cobre a bola e volta a clarear
+			if near(g, 320) then
+				VFXKit.screenFlash(HOLY_W, if me then 0.85 else 0.45, 0.5)
+				local cc = Instance.new("ColorCorrectionEffect")
+				cc.Name = "CelestialNukeCC"
+				cc.Parent = game:GetService("Lighting")
+				own(token, cc)
+				every(token, 2.2, function(a, _, t)
+					local f = math.exp(-t * 2.2)
+					local dip = 1 - 0.55 * math.exp(-((t - 0.28) / 0.08) ^ 2)
+					cc.Brightness = 0.42 * f * dip
+					cc.Contrast = 0.12 * f
+					cc.Saturation = -0.15 * f
+					cc.TintColor = Color3.new(1, 1, 1):Lerp(Color3.fromRGB(255, 232, 196), f)
+				end)
 			end
-			local starP, starBB, starImg = VFXKit.billboard("HolyNova", g + V3(0, 4, 0), 10, TEX.Flare or TEX.Glow, HOLY_W, 6)
-			VFXKit.animate(starP, 0.9, function(k)
-				local s = 8 + R * 1.6 * (1 - (1 - k) ^ 3)
-				starBB.Size = UDim2.fromScale(s, s)
-				starImg.ImageTransparency = k ^ 1.3
-				starImg.Rotation = k * 60
+			if me then
+				VFXKit.hitStop(0.13)
+				fovKick(14, 0.08, 0.25, 1.2)
+			end
+			-- 3) bola de fogo de luz: branca -> dourada -> ambar, cresce rapido e depois sobe como balao
+			local H = R * 1.7
+			local fb = own(token, part({ Shape = Enum.PartType.Ball, Size = V3(2, 2, 2), CFrame = CF(g), Color = HOLY_W }))
+			local fbShell = own(token, part({ Shape = Enum.PartType.Ball, Size = V3(2, 2, 2), CFrame = CF(g), Color = HOLY_G, Transparency = 0.4 }))
+			fbShell.Material = Enum.Material.ForceField
+			local gP, gBB, gImg = VFXKit.billboard("NukeGlow", g, 10, TEX.Glow, HOLY_W, 3)
+			own(token, gP)
+			local fbL = light(fb, HOLY_W, 60, 10)
+			c.data.fb = fb
+			local fbFl = emitter(fb, {
+				Texture = TEX.AuraFlame or TEX.Smoke, Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, HOLY_W),
+					ColorSequenceKeypoint.new(0.4, Color3.fromRGB(255, 214, 140)), ColorSequenceKeypoint.new(1, Color3.fromRGB(230, 140, 80)) }),
+				Size = ns(R * 0.22, R * 0.32, R * 0.1), Transparency = ns(0.2, 0.4, 1), Lifetime = NumberRange.new(0.5, 0.8),
+				Speed = NumberRange.new(4, 10), LightEmission = 0.8, Rate = if low then 18 else 45, Shape = Enum.ParticleEmitterShape.Sphere,
+				ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface, Rotation = NumberRange.new(0, 360), RotSpeed = NumberRange.new(-60, 60),
+			})
+			if TEX.AuraFlame then
+				fbFl.FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4
+				fbFl.FlipbookMode = Enum.ParticleFlipbookMode.Loop
+				fbFl.FlipbookFramerate = NumberRange.new(20, 28)
+				fbFl.FlipbookStartRandom = true
+			end
+			task.delay(2.2, function()
+				fbFl.Rate = 0
 			end)
-			-- domo de energia (meia-esfera ForceField: superficie viva e translucida) crescendo ate o raio da explosao
-			local dome = VFXKit.part("HolyDome", V3(1, 1, 1), CF(g))
+			local function fbColor(k)
+				if k < 0.15 then
+					return HOLY_W:Lerp(Color3.fromRGB(255, 240, 190), k / 0.15)
+				elseif k < 0.45 then
+					return Color3.fromRGB(255, 240, 190):Lerp(Color3.fromRGB(255, 196, 110), (k - 0.15) / 0.3)
+				end
+				return Color3.fromRGB(255, 196, 110):Lerp(Color3.fromRGB(205, 140, 90), (k - 0.45) / 0.55)
+			end
+			local fbC = g
+			every(token, 4.2, function(a, _, t)
+				local grow = 1 - (1 - math.min(1, t / 0.35)) ^ 3
+				local rise = 1 - math.exp(-math.max(0, t - 0.25) * 0.75)
+				local d0 = R * 0.85 * grow * (1 + 0.25 * rise)
+				fbC = g + V3(0, d0 * 0.45 + H * rise, 0)
+				local col = fbColor(a)
+				fb.Size = V3(d0, d0 * 0.92, d0)
+				fb.CFrame = CF(fbC)
+				fb.Color = col
+				fb.Transparency = 0.12 + 0.88 * clamp((a - 0.18) / 0.5, 0, 1) ^ 1.2
+				fbShell.Size = fb.Size * 1.12
+				fbShell.CFrame = fb.CFrame * CFrame.Angles(0, t * 0.6, 0)
+				fbShell.Color = col
+				fbShell.Transparency = 0.4 + 0.6 * clamp(a / 0.8, 0, 1)
+				gP.CFrame = CF(fbC)
+				local gs = R * (1.2 + 2.2 * grow) * (1 - 0.6 * a)
+				gBB.Size = UDim2.fromScale(gs, gs)
+				gImg.ImageColor3 = col
+				gImg.ImageTransparency = 0.2 + 0.8 * clamp(a / 0.45, 0, 1)
+				fbL.Color = col
+				fbL.Brightness = 10 * (1 - a) ^ 1.5
+				fbL.Range = 60
+			end)
+			c.data.fbCenter = function()
+				return fbC
+			end
+			-- 4) onda de choque esferica (domo de condensacao) muito mais rapida que tudo
+			local shockR = R * 3.4
+			local shockT = 0.75
+			local dome = VFXKit.part("NukeShock", V3(1, 1, 1), CF(g))
 			dome.Shape = Enum.PartType.Ball
 			dome.Material = Enum.Material.ForceField
-			dome.Color = Color3.fromRGB(255, 214, 120)
+			dome.Color = Color3.fromRGB(255, 246, 225)
 			dome.Parent = VFXKit.folder()
-			local core = VFXKit.part("HolyDomeCore", V3(1, 1, 1), CF(g))
-			core.Shape = Enum.PartType.Ball
-			core.Material = Enum.Material.Neon
-			core.Color = HOLY_W
-			core.Parent = VFXKit.folder()
-			VFXKit.animate(dome, 1.1, function(k)
-				local e = 1 - (1 - k) ^ 4
-				local d = R * 2.1 * e + 2
-				dome.Size = V3(d, d, d)
-				dome.Transparency = k ^ 1.6
-				local cd = R * 0.9 * (1 - (1 - math.min(1, k / 0.25)) ^ 2) * (1 - k) + 1
-				core.Size = V3(cd, cd, cd)
-				core.Transparency = 0.15 + 0.85 * k
+			VFXKit.animate(dome, shockT, function(k)
+				local e = 1 - (1 - k) ^ 2.2
+				local dd = 4 + shockR * 2 * e
+				dome.Size = V3(dd, dd * 0.8, dd)
+				dome.CFrame = CF(g)
+				dome.Transparency = 0.15 + 0.85 * k
 			end)
-			task.delay(1.15, function()
-				core:Destroy()
+			VFXKit.shockRing(g + V3(0, 0.4, 0), shockR, HOLY_W, shockT)
+			task.delay(0.05, function()
+				VFXKit.shockRing(g + V3(0, 0.6, 0), shockR * 0.75, HOLY_G, shockT * 1.2)
 			end)
-			-- domo de aneis em varias inclinacoes (le como um hemisferio de energia, sem ser uma bola)
-			for i = 1, (if low then 3 else 6) do
-				local tilt = CFrame.Angles(rad(rand() * 70 - 35), rand() * 6, rad(rand() * 70 - 35))
-				task.delay(i * 0.03, function()
-					VFXKit.shockRing(g + V3(0, 2 + i * 0.5, 0), R * (0.9 + i * 0.12), if i % 2 == 0 then HOLY_G else HOLY_W, 0.55, tilt)
+			-- 5) base surge: poeira do chao rolando para fora + riscos de vento rentes ao chao
+			radialDust(token, g, if low then 8 else 16, NumberRange.new(R * 2.0, R * 3.0), dustSeq, ns(6, 16, 24),
+				NumberRange.new(2.2, 3.2), if low then 2 else 4, 0.2)
+			for i = 1, (if low then 12 else 30) do
+				local ang = i / (if low then 12 else 30) * math.pi * 2 + rand() * 0.15
+				local dv = V3(cos(ang), 0.03 + rand() * 0.06, sin(ang)).Unit
+				task.delay(rand() * 0.25, function()
+					VFXKit.streakLine(g + V3(0, 0.8 + rand() * 2.5, 0) + dv * R * (0.3 + rand() * 0.3), dv, R * (0.9 + rand() * 0.8),
+						if i % 3 == 0 then HOLY_G else HOLY_W, 0.35)
 				end)
 			end
-			VFXKit.shockRing(g + V3(0, 0.4, 0), R * 1.4, HOLY_W, 0.55)
-			task.delay(0.12, function()
-				VFXKit.shockRing(g + V3(0, 0.6, 0), R * 2.0, HOLY_G, 0.8)
-			end)
-			-- parede de poeira dourada rolando para fora
-			local dw = own(token, part({ Transparency = 1, Size = V3(4, 1, 4), CFrame = CF(g + V3(0, 1.5, 0)) }))
-			local dust = emitter(dw, {
-				Texture = TEX.Smoke, Color = ColorSequence.new(Color3.fromRGB(255, 236, 190), Color3.fromRGB(150, 130, 110)), Size = ns(6, 14), Transparency = ns(0.3, 1),
-				Lifetime = NumberRange.new(1.2, 1.8), Speed = NumberRange.new(R * 1.1, R * 1.5), SpreadAngle = Vector2.new(8, 180), Drag = 2.5,
-				Rotation = NumberRange.new(0, 360), RotSpeed = NumberRange.new(-40, 40), LightEmission = 0.35, EmissionDirection = Enum.NormalId.Right,
+			local wd = own(token, part({ Transparency = 1, Size = V3(R, 1, R), CFrame = CF(g + V3(0, 1, 0)) }))
+			local windDust = emitter(wd, {
+				Texture = TEX.Spark or TEX.Glow, Color = cs(Color3.fromRGB(255, 230, 190), Color3.fromRGB(200, 170, 140)), Size = ns(0.35, 0.1),
+				Transparency = ns(0.1, 1), Lifetime = NumberRange.new(0.6, 1.0), Speed = NumberRange.new(R * 3, R * 4.5), Drag = 1.2,
+				SpreadAngle = Vector2.new(4, 180), EmissionDirection = Enum.NormalId.Right, Orientation = Enum.ParticleOrientation.VelocityParallel,
+				Squash = NumberSequence.new(-2.5), LightEmission = 0.8,
+			})
+			windDust:Emit(if low then 40 else 110)
+			-- 6) cratera (placas do chao erguidas) + rochas arremessadas longe com rastro de poeira
+			holyCrater(token, g, R * 0.5, low)
+			for _ = 1, (if low then 5 else 12) do
+				local s = 1.2 + rand() * 2.4
+				local rock = own(token, part({ Size = V3(s, s * 0.8, s * 0.9), Color = gcol, Material = gmat }))
+				rock.Material = gmat
+				local ang = rand() * math.pi * 2
+				local v = V3(cos(ang) * (R * 0.9 + rand() * R), 30 + rand() * 35, sin(ang) * (R * 0.9 + rand() * R))
+				local spin = V3(rand() * 8, rand() * 8, rand() * 8)
+				local ra = Instance.new("Attachment")
+				ra.Parent = rock
+				local rpe = emitter(rock, {
+					Texture = TEX.Smoke, Color = dustSeq, Size = ns(1.5, 4), Transparency = ns(0.4, 1), Lifetime = NumberRange.new(0.5, 0.8),
+					Rate = if low then 10 else 22, Speed = NumberRange.new(0, 1), LightEmission = 0.1, LightInfluence = 0.6,
+				})
+				every(token, 2.2, function(a, _, t)
+					local p = g + V3(0, 2, 0) + v * t + V3(0, -55 * t * t, 0)
+					if p.Y < gy - 2 then
+						rpe.Rate = 0
+						return
+					end
+					rock.CFrame = CF(p) * CFrame.Angles(spin.X * t, spin.Y * t, spin.Z * t)
+				end)
+			end
+			-- 7) tronco e chapeu do cogumelo (sobem puxando a poeira; o chapeu rola sobre si mesmo)
+			local stem = own(token, part({ Transparency = 1, Size = V3(R * 0.35, 1, R * 0.35), CFrame = CF(g + V3(0, 1, 0)) }))
+			local stemPe = emitter(stem, {
+				Texture = TEX.Smoke, Color = dustSeq, Size = ns(7, 13, 16), Transparency = ns(0.3, 0.5, 1),
+				Lifetime = NumberRange.new(2.0, 2.8), Speed = NumberRange.new(H * 0.55, H * 0.75), Drag = 0.6,
+				SpreadAngle = Vector2.new(5, 5), Rotation = NumberRange.new(0, 360), RotSpeed = NumberRange.new(-30, 30),
+				LightEmission = 0.12, LightInfluence = 0.7, Rate = if low then 10 else 26, EmissionDirection = Enum.NormalId.Top,
 				Shape = Enum.ParticleEmitterShape.Disc,
 			})
-			dust:Emit(if low then 18 else 40)
-			-- 3) coluna de luz espiralada
-			local col = VFXKit.part("HolyColumn", V3(1, 1, 1), CF(g))
-			col.Shape = Enum.PartType.Cylinder
-			col.Material = Enum.Material.Neon
-			col.Color = HOLY_W
-			col.Parent = VFXKit.folder()
-			VFXKit.animate(col, 1.3, function(k)
-				local hgt = 140 * (1 - (1 - math.min(1, k / 0.18)) ^ 2)
-				local w = 12 * (1 - k) ^ 1.2 + 0.3
-				col.Size = V3(hgt, w, w)
-				col.CFrame = CF(g + V3(0, hgt / 2, 0)) * CFrame.Angles(0, 0, math.pi / 2)
-				col.Transparency = 0.05 + 0.95 * k ^ 1.4
+			task.delay(2.6, function()
+				stemPe.Rate = 0
 			end)
-			local col2 = VFXKit.part("HolyColumnGlow", V3(1, 1, 1), CF(g))
-			col2.Shape = Enum.PartType.Cylinder
-			col2.Material = Enum.Material.Neon
-			col2.Color = HOLY_G
-			col2.Transparency = 0.6
-			col2.Parent = VFXKit.folder()
-			VFXKit.animate(col2, 1.5, function(k)
-				local hgt = 120 * (1 - (1 - math.min(1, k / 0.22)) ^ 2)
-				local w = 26 * (1 - k) ^ 1.5 + 0.5
-				col2.Size = V3(hgt, w, w)
-				col2.CFrame = CF(g + V3(0, hgt / 2, 0)) * CFrame.Angles(0, 0, math.pi / 2)
-				col2.Transparency = 0.6 + 0.4 * k
-			end)
-			-- penas subindo em espiral pela coluna
-			for i = 1, (if low then 6 else 16) do
-				local F = feather(1.6 + rand(), if i % 3 == 0 then HOLY_G else HOLY_W)
-				local a0 = i / 16 * math.pi * 2
-				VFXKit.animate(F.holder, 1.6, function(k)
-					local ang = a0 + k * 8
-					local rr = 4 + 3 * k
-					local p = g + V3(cos(ang) * rr, k * 60, sin(ang) * rr)
-					F.set(CFrame.lookAt(p, p + V3(-sin(ang), 0.8, cos(ang))), 1 - k)
-				end)
-			end
-			-- 4) lancas de luz radiais saindo do centro (para fora e para cima)
-			for i = 1, (if low then 8 else 18) do
-				local ang = i / (if low then 8 else 18) * math.pi * 2 + rand() * 0.2
-				local dv = (V3(cos(ang), 0.35 + rand() * 0.9, sin(ang))).Unit
-				VFXKit.streakLine(g + V3(0, 2, 0) + dv * 4, dv, R * (0.8 + rand() * 0.7), if i % 2 == 0 then HOLY_W else HOLY_G, 0.4)
-			end
-			-- 5) cratera e rochas suspensas
-			holyCrater(token, g, R * 0.55, low)
-			-- 6) nuvem radiante subindo (cogumelo dourado)
-			local cl = own(token, part({ Transparency = 1, Size = V3(R * 0.4, 1, R * 0.4), CFrame = CF(g + V3(0, 2, 0)) }))
-			local cloud = emitter(cl, {
-				Texture = TEX.Smoke, Color = ColorSequence.new(Color3.fromRGB(255, 244, 214), Color3.fromRGB(255, 200, 120), Color3.fromRGB(120, 110, 140)),
-				Size = ns(10, 26), Transparency = ns(0.2, 1), Lifetime = NumberRange.new(2.0, 3.0), Speed = NumberRange.new(16, 26),
-				Acceleration = V3(0, -3, 0), Drag = 0.8, SpreadAngle = Vector2.new(20, 20), Rotation = NumberRange.new(0, 360),
-				RotSpeed = NumberRange.new(-30, 30), LightEmission = 0.5, Shape = Enum.ParticleEmitterShape.Disc, EmissionDirection = Enum.NormalId.Top,
+			local nCap = if low then 6 else 12
+			local caps = {}
+			local capSeq = ColorSequence.new({
+				ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 232, 190)),
+				ColorSequenceKeypoint.new(0.3, Color3.fromRGB(226, 168, 118)),
+				ColorSequenceKeypoint.new(0.7, Color3.fromRGB(150, 118, 104)),
+				ColorSequenceKeypoint.new(1, Color3.fromRGB(110, 96, 94)),
 			})
-			cloud:Emit(if low then 8 else 18)
-			-- 7) explosoes secundarias em anel
-			for i = 1, (if low then 3 else 6) do
-				task.delay(0.25 + i * 0.09, function()
-					local ang = rand() * math.pi * 2
-					local p = g + V3(cos(ang), 0, sin(ang)) * R * (0.5 + rand() * 0.5)
-					VFXKit.impact(p + V3(0, 2, 0), HOLY_G, 1.6)
-					VFXKit.shockRing(V3(p.X, groundInfo(p), p.Z) + V3(0, 0.3, 0), 10, HOLY_W, 0.35)
-					featherBurst(p + V3(0, 2, 0), if low then 2 else 5, 12, 1.2)
-					shake(p, 0.5)
-					sfx(BOOM, p, 0.45, 1.3 + rand() * 0.3)
-				end)
+			for i = 1, nCap do
+				local h = own(token, part({ Transparency = 1, Size = V3(3, 3, 3), CFrame = CF(g) }))
+				local pe = emitter(h, {
+					Texture = TEX.Smoke, Color = capSeq, Size = ns(9, 18, 24), Transparency = ns(0.2, 0.45, 1),
+					Lifetime = NumberRange.new(1.6, 2.4), Speed = NumberRange.new(1, 3), Rotation = NumberRange.new(0, 360),
+					RotSpeed = NumberRange.new(-25, 25), LightEmission = 0.12, LightInfluence = 0.7, Rate = 0,
+					Shape = Enum.ParticleEmitterShape.Sphere,
+				})
+				caps[i] = { h = h, pe = pe, th = i / nCap * math.pi * 2, ph = rand() * 6 }
 			end
-			-- 8) selo sagrado no chao e brasas douradas caindo
-			local s1, l1 = halo(CF(g + V3(0, 0.15, 0)), 1, HOLY_G, 0.9)
-			VFXKit.animate(s1, 2.6, function(k)
-				local e = 1 - (1 - math.min(1, k / 0.15)) ^ 3
-				s1.Size = V3(R * 2.2 * e, 0.05, R * 2.2 * e)
-				s1.CFrame = CF(g + V3(0, 0.15, 0)) * CFrame.Angles(0, k * 1.5, 0)
-				for _, img in ipairs(l1) do
-					img.ImageTransparency = 0.15 + 0.85 * clamp((k - 0.5) / 0.5, 0, 1)
+			every(token, 3.6, function(a, _, t)
+				local cpos = fbC
+				local rc = R * (0.25 + 0.65 * (1 - math.exp(-t * 1.1)))
+				local rr = R * 0.22 * (0.6 + 0.4 * a)
+				local on = t > 0.25 and a < 0.8
+				for _, C in ipairs(caps) do
+					-- toro: anel horizontal + rolamento poloidal (de dentro para fora por cima)
+					local phi = C.ph + t * 2.4
+					local radial = V3(cos(C.th + t * 0.25), 0, sin(C.th + t * 0.25))
+					C.h.CFrame = CF(cpos + radial * (rc + rr * cos(phi)) + V3(0, rr * sin(phi) + R * 0.1, 0))
+					C.pe.Rate = if on then (if low then 4 else 8) else 0
 				end
 			end)
-			local eh = own(token, part({ Transparency = 1, Size = V3(R * 1.5, 1, R * 1.5), CFrame = CF(g + V3(0, 30, 0)) }))
+			-- 8) anel de Wilson (condensacao) no meio do tronco
+			task.delay(0.55, function()
+				local wh = own(token, part({ Transparency = 1, Size = V3(1, 1, 1), CFrame = CF(g) }))
+				local wpe = emitter(wh, {
+					Texture = TEX.Smoke, Color = cs(Color3.fromRGB(255, 255, 255), Color3.fromRGB(235, 235, 245)), Size = ns(6, 12),
+					Transparency = ns(0.45, 0.6, 1), Lifetime = NumberRange.new(1.4, 1.9), Speed = NumberRange.new(6, 9),
+					LightEmission = 0.25, LightInfluence = 0.6, EmissionDirection = Enum.NormalId.Right, SpreadAngle = Vector2.new(2, 180),
+					Shape = Enum.ParticleEmitterShape.Disc, Rotation = NumberRange.new(0, 360),
+				})
+				local ringY = g.Y + H * 0.55
+				local n = if low then 10 else 22
+				for i = 1, n do
+					local ang = i / n * math.pi * 2
+					wh.CFrame = CFrame.lookAt(V3(g.X + cos(ang) * R * 0.9, ringY, g.Z + sin(ang) * R * 0.9),
+						V3(g.X + cos(ang) * R * 2, ringY, g.Z + sin(ang) * R * 2))
+					wpe:Emit(1)
+				end
+			end)
+			-- 9) brasas douradas caindo do chapeu e penas
+			local eh = own(token, part({ Transparency = 1, Size = V3(R * 1.4, 1, R * 1.4), CFrame = CF(g + V3(0, H, 0)) }))
 			local embers = emitter(eh, {
 				Texture = TEX.Glow, Color = ColorSequence.new(HOLY_W, HOLY_G), Size = ns(0.5, 0.1), LightEmission = 1, Brightness = 3,
-				Lifetime = NumberRange.new(2, 3), Speed = NumberRange.new(0, 2), Acceleration = V3(0, -6, 0), Shape = Enum.ParticleEmitterShape.Box,
+				Lifetime = NumberRange.new(2, 3), Speed = NumberRange.new(0, 2), Acceleration = V3(0, -7, 0), Shape = Enum.ParticleEmitterShape.Box,
 			})
-			embers:Emit(if low then 25 else 70)
-			local fl = VFXKit.part("HolyLight", V3(0.2, 0.2, 0.2), CF(g + V3(0, 8, 0)))
-			fl.Parent = VFXKit.folder()
-			local Lg = light(fl, HOLY_W, math.min(R * 2, 60), 8)
-			VFXKit.animate(fl, 1.6, function(k)
-				Lg.Brightness = 8 * (1 - k) ^ 2
+			task.delay(0.6, function()
+				embers:Emit(if low then 25 else 70)
 			end)
-			shake(g, 2.6)
-			if me then
-				VFXKit.hitStop(0.12)
+			featherBurst(g + V3(0, 4, 0), if low then 6 else 14, 26, 1.8)
+			-- 10) selo sagrado no chao queimando sob a explosao
+			local s1, l1 = halo(CF(g + V3(0, 0.15, 0)), 1, HOLY_G, 0.9)
+			VFXKit.animate(s1, 3.2, function(k)
+				local e = 1 - (1 - math.min(1, k / 0.12)) ^ 3
+				s1.Size = V3(R * 2.4 * e, 0.05, R * 2.4 * e)
+				s1.CFrame = CF(g + V3(0, 0.15, 0)) * CFrame.Angles(0, k * 1.2, 0)
+				for _, img in ipairs(l1) do
+					img.ImageTransparency = 0.2 + 0.8 * clamp((k - 0.45) / 0.55, 0, 1)
+				end
+			end)
+			shake(g, 2.2)
+			sfx(BOOM, g, 1, 0.45)
+			sfx(BOOM, g, 0.9, 0.75)
+			sfx(HIT, g, 0.9, 0.7)
+			-- 11) a frente de choque chega ao espectador com atraso: vento, tremor forte e o estrondo
+			local cam = Workspace.CurrentCamera
+			if cam then
+				local dc = (cam.CFrame.Position - g).Magnitude
+				if dc < shockR * 2.2 then
+					local delay = clamp(dc / (shockR / shockT), 0.05, 1.2)
+					task.delay(delay, function()
+						cameraWind(token, g, 1.1, clamp(1.4 - dc / (shockR * 2.2), 0.35, 1))
+						shake(cam.CFrame.Position, 2.4)
+						VFXKit.speedLines(HOLY_W, 0.5, 0.8)
+						sfx(BOOM, cam.CFrame.Position, 0.8, 0.4)
+						if me then
+							fovKick(8, 0.05, 0.15, 0.6)
+						end
+					end)
+				end
 			end
-			sfx(BOOM, g, 1, 0.6)
-			sfx(BOOM, g, 0.8, 1.0)
-			sfx(HIT, g, 0.9, 0.8)
 		end)
 	end
 
-	-- a lanca volta girando para a mao (o servidor reexibe a arma real ao chegar)
+	-- a lanca cravada se solta do chao e volta voando para a mao, encolhendo do tamanho gigante ao normal
 	FX["CelestialSpear:return"] = function(d, token)
-		local from = d.from
 		local dur = tonumber(d.dur) or 0.55
-		if typeof(from) ~= "Vector3" then
+		local char = d.char
+		local c = castOf(token)
+		local S = c.data.spear
+		local st = c.data.stuck
+		if not S or not S.part.Parent or not st then
 			return
 		end
-		local char = d.char
-		local L = 11
-		local shaft = own(token, part({ Shape = Enum.PartType.Cylinder, Size = V3(L, 0.45, 0.45), Color = HOLY_W }))
-		local head = own(token, part({ Size = V3(0.3, 1, 2.8), Color = HOLY_G }))
-		local wm = Instance.new("SpecialMesh")
-		wm.MeshType = Enum.MeshType.Wedge
-		wm.Parent = head
+		c.data.returning = true
+		local from = st.tip
+		local dir0 = st.dir
+		-- arranca do chao: poeira e estalo
+		VFXKit.impact(from + V3(0, 1, 0), HOLY_G, 1.1)
+		featherBurst(from + V3(0, 2, 0), 5, 10, 1)
+		sfx(WHOOSH, from, 0.8, 1.2)
+		local trHost = own(token, part({ Transparency = 1, Size = V3(0.2, 0.2, 0.2) }))
 		local a0 = Instance.new("Attachment")
-		a0.Position = V3(0, 0.6, 0)
-		a0.Parent = shaft
+		a0.Position = V3(0, 0.8, 0)
+		a0.Parent = trHost
 		local a1 = Instance.new("Attachment")
-		a1.Position = V3(0, -0.6, 0)
-		a1.Parent = shaft
+		a1.Position = V3(0, -0.8, 0)
+		a1.Parent = trHost
 		local tr = Instance.new("Trail")
 		tr.Attachment0, tr.Attachment1 = a0, a1
 		tr.Texture = TEX.Trail
 		tr.LightEmission = 1
-		tr.Brightness = 2.5
-		tr.Lifetime = 0.25
+		tr.Brightness = 2
+		tr.Lifetime = 0.22
 		tr.FaceCamera = true
 		tr.Color = ColorSequence.new(HOLY_W, HOLY_G)
-		tr.Parent = shaft
-		light(shaft, HOLY_W, 16, 3)
-		sfx(WHOOSH, from, 0.7, 1.4)
+		tr.Transparency = ns(0.3, 1)
+		tr.Parent = trHost
 		every(token, dur, function(a, _, t)
 			local r = rootOf(char)
-			local hand = if r then r.Position + V3(0, 3, 0) else from
+			local hand = if r then r.Position + V3(0, 2.5, 0) else from
 			local e = a * a * (3 - 2 * a)
-			local p = from:Lerp(hand, e) + V3(0, sin(a * math.pi) * 10, 0)
-			local cf = CF(p) * CFrame.Angles(t * 18, t * 4, 0) -- gira como um bumerangue de luz
-			shaft.CFrame = cf
-			head.CFrame = cf * CF(L * 0.5 + 1.2, 0, 0) * CFrame.Angles(0, math.pi / 2, 0)
+			local p = from:Lerp(hand, e) + V3(0, sin(a * math.pi) * 12, 0)
+			-- vira a ponta para cima enquanto volta (chega na pose de empunhar)
+			local dd = dir0:Lerp(V3(0, 1, 0), e)
+			dd = if dd.Magnitude > 0.05 then dd.Unit else V3(0, 1, 0)
+			local k = 1 - 0.75 * e -- 4x -> 1x
+			placeSpear(S, p, dd, t * 6, k)
+			trHost.CFrame = CF(p)
 		end, function()
-			shaft:Destroy()
-			head:Destroy()
+			S.part:Destroy()
+			c.data.spear = nil
 			local r = rootOf(char)
 			if r then
 				-- agarra: estalo de luz na mao
@@ -889,7 +1125,29 @@ return function(E)
 		end
 	end
 
-	-- lamina/coluna de aurora de 30 m erguida pela ponta da lanca
+	-- lamina de luz de 30 m (sem cilindro/cone): camadas de Beams com textura de brilho macio esticada (bordas e pontas
+	-- se dissolvem), fluxo de energia correndo para a ponta, chamas de aurora (flipbook autoral) subindo pela lamina,
+	-- fitas de aurora espiralando em volta (como a aura) e uma estrela na ponta. Nucleo branco, corpo em gradiente de
+	-- aurora da base (verde-agua) a ponta (rosa).
+	local function softBeam(host, width0, width1, color, transp, bright, tex, mode)
+		local a0, a1 = att(host), att(host)
+		local bm = Instance.new("Beam")
+		bm.Attachment0, bm.Attachment1 = a0, a1
+		bm.Texture = tex or TEX.Glow
+		bm.TextureMode = mode or Enum.TextureMode.Stretch
+		bm.TextureLength = 1
+		bm.LightEmission = 1
+		bm.LightInfluence = 0
+		bm.Brightness = bright or 2
+		bm.FaceCamera = true
+		bm.Segments = 1
+		bm.Width0, bm.Width1 = width0, width1
+		bm.Color = color
+		bm.Transparency = transp
+		bm.Parent = host
+		return { b = bm, a0 = a0, a1 = a1, w0 = width0, w1 = width1 }
+	end
+
 	FX["DivineRelease:pillar"] = function(d, token)
 		local char = d.char
 		local h = tonumber(d.h) or 107
@@ -897,76 +1155,120 @@ return function(E)
 		local c = castOf(token)
 		local host = anchorHost(token)
 		local _, tip0 = bladeEnds(char)
-		local core = own(token, part({ Shape = Enum.PartType.Cylinder, Color = HOLY_W, Size = V3(1, 3, 3) }))
-		local mid = own(token, part({ Shape = Enum.PartType.Cylinder, Color = AUR_C, Transparency = 0.55, Size = V3(1, 6, 6) }))
-		mid.Material = Enum.Material.ForceField
-		-- cortinas de aurora girando em volta da lamina (Beams com textura correndo para cima)
-		local beams = {}
-		for i = 1, (if low then 2 else 4) do
-			local a0, a1 = att(host), att(host)
-			local bm = Instance.new("Beam")
-			bm.Attachment0, bm.Attachment1 = a0, a1
-			bm.Texture = TEX.Trail
-			bm.TextureMode = Enum.TextureMode.Stretch
-			bm.TextureSpeed = 1.6 + i * 0.4
-			bm.LightEmission = 1
-			bm.Brightness = 3
-			bm.FaceCamera = true
-			bm.Width0, bm.Width1 = 7, 2
-			bm.Color = ColorSequence.new(aurAt(i / 4), aurAt(i / 4 + 0.5))
-			bm.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(0.8, 0.4), NumberSequenceKeypoint.new(1, 1) })
-			bm.Segments = 16
-			bm.Parent = host
-			beams[i] = { b = bm, a0 = a0, a1 = a1, ph = i / 4 }
+		local bodySeq = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, HOLY_W),
+			ColorSequenceKeypoint.new(0.12, AUR_T),
+			ColorSequenceKeypoint.new(0.45, AUR_C),
+			ColorSequenceKeypoint.new(0.75, AUR_V),
+			ColorSequenceKeypoint.new(1, AUR_P),
+		})
+		local layers = {
+			-- halo externo largo e fraco (da volume)
+			softBeam(host, 22, 30, ColorSequence.new(AUR_T, AUR_V), ns(0.72), 1.6),
+			-- corpo colorido
+			softBeam(host, 9, 11, bodySeq, ns(0.05), 4),
+			-- nucleo branco quente
+			softBeam(host, 1.7, 1.3, ColorSequence.new(HOLY_W, Color3.fromRGB(235, 250, 255)), ns(0.05), 5),
+		}
+		-- fluxo: riscos de energia correndo da base para a ponta (textura repetida e rolando)
+		local flow = softBeam(host, 5, 6, ColorSequence.new(HOLY_W, AUR_C), ns(0.45), 3, TEX.Trail, Enum.TextureMode.Wrap)
+		flow.b.TextureLength = 14
+		flow.b.TextureSpeed = 2.4
+		layers[#layers + 1] = flow
+		-- chamas de aurora subindo ao longo da lamina
+		local fh = own(token, part({ Transparency = 1, Size = V3(1.6, 4, 1.6) }))
+		local flames = emitter(fh, {
+			Texture = TEX.AuraWisp or TEX.Glow, Color = AUR_SEQ, Size = ns(3.2, 2.2, 0.4), Transparency = ns(0.2, 0.4, 1),
+			Lifetime = NumberRange.new(0.5, 0.8), Speed = NumberRange.new(22, 34), Rate = 0, LightEmission = 1,
+			Shape = Enum.ParticleEmitterShape.Box, ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume, EmissionDirection = Enum.NormalId.Top,
+			Rotation = NumberRange.new(-20, 20), SpreadAngle = Vector2.new(6, 6),
+		})
+		if TEX.AuraWisp then
+			flames.FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4
+			flames.FlipbookMode = Enum.ParticleFlipbookMode.Loop
+			flames.FlipbookFramerate = NumberRange.new(20, 28)
+			flames.FlipbookStartRandom = true
 		end
+		local motes = emitter(fh, {
+			Texture = TEX.Glow, Color = AUR_SEQ, Size = ns(0.45, 0.05), LightEmission = 1, Brightness = 4, Rate = 0,
+			Lifetime = NumberRange.new(0.6, 1), Speed = NumberRange.new(4, 9), SpreadAngle = Vector2.new(180, 180),
+			Shape = Enum.ParticleEmitterShape.Box, ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume,
+		})
+		-- fitas de aurora espiralando pela lamina (a mesma linguagem da aura de carga)
+		local rib = {}
+		for i = 1, (if low then 2 else 4) do
+			local p, tr = ribbon(token, nil, 1.6, ColorSequence.new(aurAt(i / 4), aurAt(i / 4 + 0.35)), 0.35)
+			rib[i] = { p = p, tr = tr, ph = i / 4 }
+		end
+		-- estrela na ponta e brilho nas maos
+		local tipP, tipBB, tipImg = VFXKit.billboard("AuroraTip", tip0, 8, TEX.Flare or TEX.Glow, HOLY_W, 5)
+		own(token, tipP)
+		local baseP, baseBB, baseImg = VFXKit.billboard("AuroraHands", tip0, 6, TEX.Glow, AUR_C, 3)
+		own(token, baseP)
 		local Lp = own(token, part({ Transparency = 1, Size = V3(0.2, 0.2, 0.2), CFrame = CF(tip0) }))
-		local L = light(Lp, HOLY_W, 24, 2.5)
-		c.data.pillar = { core = core, mid = mid, beams = beams, L = L, h = h }
+		local L = light(Lp, AUR_C, 26, 2.5)
+		c.data.pillar = { h = h }
 		local P = c.data.pillar
 		P.dir = V3(0, 1, 0)
 		P.len = 0
-		every(token, 3.0, function(a, dt, t)
+		every(token, 3.2, function(a, dt, t)
 			local _, tip = bladeEnds(char)
-			local grow = 1 - (1 - clamp(t / 0.35, 0, 1)) ^ 3
+			local grow = 1 - (1 - clamp(t / 0.45, 0, 1)) ^ 3
 			if not P.swing then
 				P.len = h * grow
 				P.base = tip
 			end
 			local base, dir, len = P.base, P.dir, P.len
 			local fade = P.fade or 0
-			local w = (3 + sin(t * 30) * 0.25) * (1 - fade)
-			local cf = CFrame.lookAt(base + dir * len / 2, base + dir * len) * CFrame.Angles(0, math.pi / 2, 0)
-			core.Size = V3(len, w, w)
-			core.CFrame = cf
-			core.Transparency = 0.02 + fade
-			mid.Size = V3(len, w * 2.4, w * 2.4)
-			mid.CFrame = cf
-			mid.Transparency = 0.55 + 0.45 * fade
-			for _, B in ipairs(beams) do
-				local ang = B.ph * math.pi * 2 + t * 3
-				local off = V3(cos(ang), 0, sin(ang)) * 2.5
-				B.a0.Position = base + off
-				B.a1.Position = base + dir * len + off * 0.3
-				B.b.Width0 = 7 * (1 - fade) + 0.1
-				B.b.Width1 = 2 * (1 - fade) + 0.1
+			local vis = 1 - fade
+			local top = base + dir * math.max(len, 0.5)
+			local pulse = 1 + 0.06 * sin(t * 24) + 0.04 * sin(t * 61)
+			for _, Ly in ipairs(layers) do
+				Ly.a0.Position = base - dir * 1.5
+				Ly.a1.Position = top
+				Ly.b.Width0 = Ly.w0 * pulse * vis + 0.05
+				Ly.b.Width1 = Ly.w1 * pulse * vis + 0.05
+				Ly.b.Enabled = vis > 0.02
 			end
-			Lp.CFrame = CF(base + dir * math.min(len, 20))
-			L.Brightness = 2.5 * (1 - fade)
-			-- aneis subindo pela lamina
-			if not P.swing and rand() < (if low then 0.15 else 0.35) then
-				VFXKit.shockRing(base + V3(0, rand() * len, 0), 5 + rand() * 4, aurAt(rand()), 0.4)
+			-- emissores ao longo da lamina (eixo Y da peca = direcao da lamina)
+			local mid = base + dir * len * 0.5
+			local side = dir:Cross(V3(1, 0, 0))
+			side = if side.Magnitude > 0.05 then side.Unit else V3(0, 0, 1)
+			fh.Size = V3(1.6, math.max(1, len * 0.95), 1.6)
+			fh.CFrame = CFrame.fromMatrix(mid, dir:Cross(side).Unit, dir, side)
+			flames.Rate = (if low then 30 else 80) * vis * grow
+			motes.Rate = (if low then 15 else 40) * vis * grow
+			for _, R in ipairs(rib) do
+				local k = (R.ph + t * 0.9) % 1
+				local ang = R.ph * math.pi * 2 + t * 9
+				local s2 = dir:Cross(side)
+				local p = base + dir * (len * k) + (side * cos(ang) + s2 * sin(ang)) * (4.5 - 2 * k)
+				R.p.CFrame = CF(p)
+				R.tr.Enabled = vis > 0.3 and len > 4
 			end
+			tipP.CFrame = CF(top)
+			local ts = (8 + 6 * grow) * pulse * vis
+			tipBB.Size = UDim2.fromScale(ts, ts)
+			tipImg.ImageColor3 = aurAt(t * 0.5):Lerp(HOLY_W, 0.6)
+			tipImg.Rotation = t * 70
+			tipImg.ImageTransparency = 1 - vis
+			baseP.CFrame = CF(base)
+			baseBB.Size = UDim2.fromScale(7 * vis + 0.1, 7 * vis + 0.1)
+			baseImg.ImageColor3 = aurAt(t * 0.4 + 0.2)
+			Lp.CFrame = CF(base + dir * math.min(len, 18))
+			L.Color = aurAt(t * 0.4)
+			L.Brightness = 2.5 * vis
 		end)
 		local rp = rootOf(char)
 		if rp then
 			local g = V3(rp.Position.X, gY(rp.Position, char) + 0.3, rp.Position.Z)
 			VFXKit.shockRing(g, 22, AUR_T, 0.7)
 			VFXKit.shockRing(g + V3(0, 0.2, 0), 30, AUR_V, 0.9)
-			-- poeira da base
-			VFXKit.impact(g + V3(0, 1, 0), AUR_C, 1.4)
+			radialDust(token, g, if low then 6 else 10, NumberRange.new(30, 45), ColorSequence.new(Color3.fromRGB(220, 235, 255), AUR_V),
+				ns(2, 6), NumberRange.new(0.8, 1.2), 2, 0.5)
 		end
 		if near(tip0, 200) then
-			VFXKit.screenFlash(HOLY_W, if isMe(d) then 0.45 else 0.25, 0.3)
+			VFXKit.screenFlash(HOLY_W, if isMe(d) then 0.35 else 0.2, 0.3)
 		end
 		shake(tip0, 1.2)
 		sfx(BOOM, tip0, 0.6, 1.5)
@@ -1021,8 +1323,10 @@ return function(E)
 		sfx(LUNGE, goal, 0.8, 0.8)
 	end
 
-	-- explosao em leque: lamina central cravada, raios de aurora em leque, tentaculos de noite, raios, cortinas de aurora,
-	-- domo, cratera com blocos do chao arremessados e nuvem violeta
+	-- explosao da aurora com volume e profundidade (sem pontas): clarao -> nucleo de luz em camadas suaves (branco,
+	-- ciano, violeta) -> domo vivo -> nuvem-nebulosa colorida que se expande e desacelera, com um miolo de "noite"
+	-- escuro para dar profundidade -> a propria aura explode: fitas de aurora abrindo em flor para todos os lados ->
+	-- onda de poeira de luz rente ao chao -> cratera -> cortinas de aurora subindo -> purpurina de luz caindo.
 	FX["DivineRelease:impact"] = function(d, token)
 		local pos = d.pos
 		if typeof(pos) ~= "Vector3" then
@@ -1033,152 +1337,195 @@ return function(E)
 		local me = isMe(d)
 		local c = castOf(token)
 		c.keep = true
-		task.delay(5.5, function()
+		task.delay(6, function()
 			cleanup(token)
 		end)
 		local gy = groundInfo(pos)
 		local g = V3(pos.X, gy, pos.Z)
-		-- plano do leque: de frente para quem lancou
-		local from = if typeof(d.from) == "Vector3" then d.from else g + V3(0, 0, 30)
-		local fwd = ((g - from) * V3(1, 0, 1))
-		fwd = if fwd.Magnitude > 0.1 then fwd.Unit else V3(0, 0, -1)
-		local right = fwd:Cross(V3(0, 1, 0)).Unit
 		local P = c.data.pillar
 		if P then
 			local t0 = os.clock()
 			task.spawn(function()
-				while os.clock() - t0 < 0.6 do
-					P.fade = clamp((os.clock() - t0) / 0.6, 0, 1)
+				while os.clock() - t0 < 0.5 do
+					P.fade = clamp((os.clock() - t0) / 0.5, 0, 1)
 					task.wait()
 				end
 				P.fade = 1
 			end)
 		end
-		VFXKit.impact(g + V3(0, 3, 0), HOLY_W, 3.4)
+		-- 1) clarao: o mundo de "noite" estoura em luz e volta
+		local cc = c.data.cc
+		if cc and cc.Parent then
+			every(token, 1.2, function(a, _, t)
+				if c.data.fadeT then
+					return
+				end
+				local f = math.exp(-t * 3)
+				cc.Brightness = -0.14 + 0.5 * f
+				cc.Saturation = -0.25 + 0.55 * f
+			end)
+		end
 		if near(g, 260) then
-			VFXKit.screenFlash(if me then HOLY_W else AUR_V, if me then 0.75 else 0.4, 0.45)
+			VFXKit.screenFlash(HOLY_W, if me then 0.7 else 0.35, 0.45)
 		end
 		if me then
 			VFXKit.hitStop(0.14)
 			fovKick(16, 0.1, 0.2, 0.9)
 		end
-		-- 1) lamina central de luz cravada no chao (losango alto)
-		local bladeH = 70
-		local bl = {}
-		for s = -1, 1, 2 do
-			local w = VFXKit.part("AuroraBlade", V3(0.4, bladeH, 5), CFrame.identity)
-			local wm = Instance.new("SpecialMesh")
-			wm.MeshType = Enum.MeshType.Wedge
-			wm.Parent = w
-			w.Material = Enum.Material.Neon
-			w.Color = HOLY_W
-			w.Parent = VFXKit.folder()
-			bl[#bl + 1] = { p = w, s = s }
-		end
-		local bH = VFXKit.part("AuroraBladeHost", V3(0.2, 0.2, 0.2), CF(g))
-		bH.Parent = VFXKit.folder()
-		VFXKit.animate(bH, 1.3, function(k)
-			local grow = 1 - (1 - math.min(1, k / 0.12)) ^ 3
-			local thin = 1 - clamp((k - 0.3) / 0.7, 0, 1)
-			local hh = bladeH * grow
-			for _, B in ipairs(bl) do
-				local wdt = 11 * thin + 0.1
-				-- cunha: angulo reto no topo do eixo central, ponta para baixo (cravada), aba para o lado B.s
-				local half = wdt / 2
-				B.p.Size = V3(0.4, hh, half)
-				local Y = V3(0, -1, 0)
-				local Z = -right * B.s
-				B.p.CFrame = CFrame.fromMatrix(g + V3(0, hh / 2, 0) + right * B.s * half / 2, Y:Cross(Z), Y, Z)
-				B.p.Transparency = 0.05 + 0.95 * clamp((k - 0.5) / 0.5, 0, 1)
+		local cy = g + V3(0, R * 0.3, 0)
+		-- 2) nucleo de luz em camadas suaves (billboards de brilho com tempos diferentes = volume)
+		local glowL = {
+			{ c = HOLY_W, s = R * 1.3, t = 0.7, b = 6 },
+			{ c = AUR_C, s = R * 2.2, t = 1.1, b = 3.5 },
+			{ c = AUR_V, s = R * 3.2, t = 1.6, b = 2.2 },
+			{ c = AUR_P, s = R * 3.8, t = 2.0, b = 1.4 },
+		}
+		for i, Gl in ipairs(glowL) do
+			if low and i == 4 then
+				break
 			end
-		end)
-		task.delay(1.35, function()
-			for _, B in ipairs(bl) do
-				B.p:Destroy()
-			end
-		end)
-		-- 2) leque de raios de aurora (no plano de frente para quem lancou)
-		local nF = if low then 8 else 18
-		for i = 1, nF do
-			local ang = rad(-82 + 164 * (i - 1) / (nF - 1)) + (rand() - 0.5) * 0.08
-			local dir = (V3(0, cos(ang), 0) + right * sin(ang)).Unit
-			local len = (60 + rand() * 40) * (1 - math.abs(ang) / 3.2)
-			local colr = if i % 4 == 0 then HOLY_W else aurAt(i / nF + rand() * 0.1)
-			local w = VFXKit.part("AuroraRay", V3(0.3, 1, 1), CFrame.identity)
-			local wm = Instance.new("SpecialMesh")
-			wm.MeshType = Enum.MeshType.Wedge
-			wm.Parent = w
-			w.Material = Enum.Material.Neon
-			w.Color = colr
-			w.Parent = VFXKit.folder()
-			local delay = math.abs(ang) * 0.05
-			VFXKit.animate(w, 1.1 + delay, function(k0)
-				local k = clamp((k0 * (1.1 + delay) - delay) / 1.1, 0, 1)
-				local grow = 1 - (1 - math.min(1, k / 0.18)) ^ 3
-				local L2 = len * grow + 0.1
-				local wd = (7 + (i % 3) * 1.5) * (1 - k) ^ 0.7 + 0.05
-				-- cunha: base larga no centro, ponta para fora
-				w.Size = V3(0.3, wd, L2)
-				local Z = -dir
-				local Y = fwd:Cross(dir).Unit
-				w.CFrame = CFrame.fromMatrix(g + dir * L2 / 2 - fwd * 0.5, Y:Cross(Z), Y, Z)
-				w.Transparency = if k <= 0 then 1 else 0.05 + 0.95 * clamp((k - 0.45) / 0.55, 0, 1)
+			local gp, gbb, gimg = VFXKit.billboard("AuroraCoreGlow", cy, 4, TEX.Glow, Gl.c, Gl.b)
+			VFXKit.animate(gp, Gl.t, function(k)
+				local e = 1 - (1 - math.min(1, k / 0.25)) ^ 3
+				local s = Gl.s * e * (1 + 0.15 * k)
+				gbb.Size = UDim2.fromScale(s, s)
+				gimg.ImageTransparency = clamp((k - 0.2) / 0.8, 0, 1) ^ 1.2 * 0.95 + 0.05
 			end)
 		end
-		-- 3) tentaculos de noite (fitas escuras curvas saindo do centro, como chamas negras)
-		for i = 1, (if low then 4 else 10) do
-			local p, tr = ribbon(token, nil, 2.6 + rand() * 1.5, ColorSequence.new(NIGHT, AUR_V), 0.6, 0)
-			tr.Transparency = ns(0.15, 1)
-			local side = if i % 2 == 0 then 1 else -1
-			local a1 = rand() * 0.8 + 0.2
-			local c1 = g + right * side * R * (0.3 + rand() * 0.2) + V3(0, 10 + rand() * 18, 0)
-			local e1 = g + right * side * R * (0.6 + rand() * 0.5) + fwd * (rand() * 2 - 1) * 10 + V3(0, 4 + rand() * 25, 0)
-			every(token, 0.75, function(a)
-				local e = 1 - (1 - a) ^ 2
-				local q1 = g:Lerp(c1, e)
-				local q2 = c1:Lerp(e1, e)
-				p.CFrame = CF(q1:Lerp(q2, e) + V3(0, sin(a * 9 + i) * a1, 0))
-			end)
-		end
-		-- 4) domo e aneis
+		local core = VFXKit.part("AuroraCore", V3(1, 1, 1), CF(cy))
+		core.Shape = Enum.PartType.Ball
+		core.Material = Enum.Material.Neon
+		core.Color = HOLY_W
+		core.Parent = VFXKit.folder()
+		VFXKit.animate(core, 0.9, function(k)
+			local s = R * 0.8 * (1 - (1 - math.min(1, k / 0.15)) ^ 3) * (1 - k) ^ 0.8 + 0.5
+			core.Size = V3(s, s, s)
+			core.Color = HOLY_W:Lerp(AUR_C, k)
+			core.Transparency = 0.05 + 0.9 * k
+		end)
+		-- 3) domo vivo (ForceField) passando pelas cores da aurora
 		local dome = VFXKit.part("AuroraDome", V3(1, 1, 1), CF(g))
 		dome.Shape = Enum.PartType.Ball
 		dome.Material = Enum.Material.ForceField
-		dome.Color = AUR_V
+		dome.Color = AUR_C
 		dome.Parent = VFXKit.folder()
-		VFXKit.animate(dome, 1.2, function(k)
+		VFXKit.animate(dome, 1.3, function(k)
 			local e = 1 - (1 - k) ^ 4
-			local dd = R * 2 * e + 2
-			dome.Size = V3(dd, dd, dd)
-			dome.Color = aurAt(k * 0.8)
-			dome.Transparency = k ^ 1.5
+			local dd = R * 2.3 * e + 2
+			dome.Size = V3(dd, dd * 0.85, dd)
+			dome.Color = aurAt(0.1 + k * 0.8)
+			dome.Transparency = k ^ 1.4
 		end)
-		VFXKit.shockRing(g + V3(0, 0.4, 0), R * 1.3, HOLY_W, 0.5)
+		-- 4) nuvem-nebulosa: fumaca luminosa colorida expandindo e desacelerando + miolo escuro de noite
+		local nh = own(token, part({ Transparency = 1, Size = V3(R * 0.3, R * 0.3, R * 0.3), CFrame = CF(cy) }))
+		local neb = emitter(nh, {
+			Texture = TEX.Smoke, Color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0, HOLY_W), ColorSequenceKeypoint.new(0.12, AUR_T), ColorSequenceKeypoint.new(0.4, AUR_C),
+				ColorSequenceKeypoint.new(0.75, AUR_V), ColorSequenceKeypoint.new(1, Color3.fromRGB(90, 50, 140)),
+			}),
+			Size = ns(10, 26, 34), Transparency = ns(0.15, 0.45, 1), Lifetime = NumberRange.new(2.4, 3.4),
+			Speed = NumberRange.new(R * 0.9, R * 1.5), Drag = 2.4, Rotation = NumberRange.new(0, 360), RotSpeed = NumberRange.new(-35, 35),
+			LightEmission = 0.6, LightInfluence = 0, Shape = Enum.ParticleEmitterShape.Sphere, SpreadAngle = Vector2.new(180, 180),
+		})
+		neb:Emit(if low then 12 else 30)
+		local nebP = emitter(nh, {
+			Texture = TEX.Smoke, Color = ColorSequence.new(AUR_P, AUR_V), Size = ns(8, 20, 26), Transparency = ns(0.35, 0.6, 1),
+			Lifetime = NumberRange.new(2.0, 2.8), Speed = NumberRange.new(R * 1.2, R * 1.8), Drag = 2.6, Rotation = NumberRange.new(0, 360),
+			RotSpeed = NumberRange.new(-30, 30), LightEmission = 0.7, LightInfluence = 0, Shape = Enum.ParticleEmitterShape.Sphere,
+			SpreadAngle = Vector2.new(180, 180),
+		})
+		nebP:Emit(if low then 5 else 14)
+		local night = emitter(nh, {
+			Texture = TEX.Smoke, Color = ColorSequence.new(NIGHT, Color3.fromRGB(60, 30, 100)), Size = ns(8, 18, 22), Transparency = ns(0.25, 0.5, 1),
+			Lifetime = NumberRange.new(1.8, 2.4), Speed = NumberRange.new(R * 0.4, R * 0.8), Drag = 2.2, Rotation = NumberRange.new(0, 360),
+			LightEmission = 0, LightInfluence = 0.2, Shape = Enum.ParticleEmitterShape.Sphere, SpreadAngle = Vector2.new(180, 180),
+		})
 		task.delay(0.08, function()
-			VFXKit.shockRing(g + V3(0, 0.6, 0), R * 1.9, AUR_T, 0.8)
+			night:Emit(if low then 5 else 12)
 		end)
-		task.delay(0.16, function()
-			VFXKit.shockRing(g + V3(0, 0.8, 0), R * 2.4, AUR_V, 1.0)
-		end)
-		for i = 1, (if low then 2 else 4) do
-			local tilt = CFrame.Angles(rad(rand() * 60 - 30), rand() * 6, rad(rand() * 60 - 30))
-			task.delay(i * 0.04, function()
-				VFXKit.shockRing(g + V3(0, 3 + i, 0), R * (0.7 + i * 0.12), aurAt(i / 4), 0.55, tilt)
+		-- chamas de aurora (flipbook) brotando do nucleo
+		local wisp = emitter(nh, {
+			Texture = TEX.AuraWisp or TEX.Glow, Color = AUR_SEQ, Size = ns(6, 9, 2), Transparency = ns(0.1, 0.3, 1),
+			Lifetime = NumberRange.new(0.7, 1.1), Speed = NumberRange.new(R * 0.8, R * 1.3), Drag = 2, LightEmission = 1,
+			Shape = Enum.ParticleEmitterShape.Sphere, SpreadAngle = Vector2.new(180, 180), Rotation = NumberRange.new(0, 360),
+		})
+		if TEX.AuraWisp then
+			wisp.FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4
+			wisp.FlipbookMode = Enum.ParticleFlipbookMode.Loop
+			wisp.FlipbookFramerate = NumberRange.new(20, 28)
+			wisp.FlipbookStartRandom = true
+		end
+		wisp:Emit(if low then 16 else 40)
+		-- 5) a aura explode: fitas de aurora abrindo em flor (arcos para fora e para cima, cada uma num tom)
+		local nRib = if low then 7 else 16
+		for i = 1, nRib do
+			local hue = i / nRib
+			local p, tr = ribbon(token, nil, 2.4 + rand() * 1.4, ColorSequence.new(aurAt(hue), aurAt(hue + 0.25)), 0.55)
+			tr.Brightness = 1.1
+			local ang = hue * math.pi * 2 + rand() * 0.2
+			local out = V3(cos(ang), 0, sin(ang))
+			local up = 0.3 + rand() * 0.9
+			local dist = R * (0.9 + rand() * 0.7)
+			local c1 = cy + out * dist * 0.35 + V3(0, dist * (0.4 + up * 0.5), 0)
+			local e1 = cy + out * dist + V3(0, dist * up * 0.35 - R * 0.15, 0)
+			local tw2 = (rand() - 0.5) * 2
+			every(token, 0.85, function(a)
+				local e = 1 - (1 - a) ^ 2.4
+				local q1 = cy:Lerp(c1, e)
+				local q2 = c1:Lerp(e1, e)
+				local sw = out:Cross(V3(0, 1, 0)) * sin(a * math.pi) * tw2 * 6
+				p.CFrame = CF(q1:Lerp(q2, e) + sw)
+				if a > 0.7 then
+					tr.Enabled = false
+				end
 			end)
 		end
-		-- 5) cratera com placas do chao e blocos arremessados
+		-- 5b) redemoinho de arco-iris da aura em volta da explosao: as fitas da carga renascem girando ao redor da nuvem,
+		-- sobem em espiral fechando o funil e, no fim, se abrem para fora (mesma linguagem da aura de carga)
+		local nV = if low then 4 else 10
+		local vort = {}
+		for i = 1, nV do
+			local hue = i / nV
+			local col = if i % 5 == 0 then ColorSequence.new(HOLY_W, HOLY_G) else ColorSequence.new(aurAt(hue), aurAt(hue + 0.3))
+			local p, tr = ribbon(token, nil, 2 + rand() * 1.6, col, 0.5)
+			tr.Brightness = 1.1
+			vort[i] = { p = p, tr = tr, ph = hue, sp = 3.2 + rand() * 1.4, h0 = rand() * 0.4 }
+		end
+		every(token, 2.2, function(a, _, t)
+			local burst = clamp((a - 0.72) / 0.28, 0, 1)
+			for _, V in ipairs(vort) do
+				local k = (V.h0 + t * 0.45) % 1
+				local ang = V.ph * math.pi * 2 + t * V.sp
+				local rr = R * (0.95 - 0.55 * k) * (1 + burst * 1.6)
+				local p = g + V3(cos(ang) * rr, 1 + k * R * 1.3 + burst * 10, sin(ang) * rr)
+				V.p.CFrame = CF(p)
+				V.tr.Enabled = a < 0.97
+			end
+		end)
+		-- 6) onda de poeira de luz rente ao chao + aneis
+		radialDust(token, g, if low then 8 else 14, NumberRange.new(R * 1.6, R * 2.4),
+			ColorSequence.new({ ColorSequenceKeypoint.new(0, Color3.fromRGB(235, 245, 255)), ColorSequenceKeypoint.new(0.4, AUR_C),
+				ColorSequenceKeypoint.new(1, AUR_V) }), ns(5, 14, 20), NumberRange.new(1.6, 2.4), if low then 2 else 3, 0.45)
+		VFXKit.shockRing(g + V3(0, 0.4, 0), R * 1.4, HOLY_W, 0.5)
+		task.delay(0.07, function()
+			VFXKit.shockRing(g + V3(0, 0.6, 0), R * 2.0, AUR_T, 0.75)
+		end)
+		task.delay(0.14, function()
+			VFXKit.shockRing(g + V3(0, 0.8, 0), R * 2.5, AUR_V, 0.95)
+		end)
+		-- 7) cratera (placas do chao e rochas suspensas)
 		holyCrater(token, g, R * 0.45, low)
-		-- 6) raios caindo ao redor
-		for i = 1, (if low then 3 else 7) do
-			task.delay(0.05 + rand() * 0.6, function()
+		-- 8) raios de aurora caindo em volta (poucos, finos)
+		for _ = 1, (if low then 2 else 5) do
+			task.delay(0.1 + rand() * 0.7, function()
 				local ang = rand() * math.pi * 2
-				local p = g + V3(cos(ang), 0, sin(ang)) * R * (0.4 + rand() * 0.7)
+				local p = g + V3(cos(ang), 0, sin(ang)) * R * (0.5 + rand() * 0.6)
 				p = V3(p.X, groundInfo(p), p.Z)
-				bolt(p + V3(rand() * 10 - 5, 55 + rand() * 20, rand() * 10 - 5), p, if rand() < 0.5 then HOLY_W else aurAt(rand()), 0.35, 0.09)
+				bolt(p + V3(rand() * 10 - 5, 50 + rand() * 20, rand() * 10 - 5), p, if rand() < 0.5 then HOLY_W else aurAt(rand()), 0.3, 0.08)
 				VFXKit.shockRing(p + V3(0, 0.3, 0), 6, AUR_C, 0.3)
 			end)
 		end
-		-- 7) cortinas de aurora subindo do chao em volta da cratera (assinatura da habilidade)
+		-- 9) cortinas de aurora subindo do chao em volta da cratera (assinatura da habilidade)
 		local host = anchorHost(token)
 		local cur = {}
 		for i = 1, (if low then 4 else 9) do
@@ -1200,53 +1547,55 @@ return function(E)
 			bm.Parent = host
 			cur[i] = { b = bm, a0 = a0, a1 = a1, p0 = p0, h = 30 + rand() * 25, ph = rand() * 6 }
 		end
-		every(token, 2.8, function(a, _, t)
-			local rise = 1 - (1 - math.min(1, t / 0.5)) ^ 2
+		every(token, 3.0, function(a, _, t)
+			local rise = 1 - (1 - math.min(1, math.max(0, t - 0.25) / 0.6)) ^ 2
 			local out = clamp((a - 0.55) / 0.45, 0, 1)
 			for _, C in ipairs(cur) do
-				C.a1.Position = C.p0 + V3(sin(t * 1.5 + C.ph) * 3, C.h * rise, cos(t * 1.3 + C.ph) * 3)
-				C.b.Width0 = 5 * (1 - out)
-				C.b.Width1 = 9 * (1 - out)
+				C.a1.Position = C.p0 + V3(sin(t * 1.5 + C.ph) * 3, C.h * rise + 0.1, cos(t * 1.3 + C.ph) * 3)
+				C.b.Width0 = 5 * (1 - out) * rise
+				C.b.Width1 = 9 * (1 - out) * rise
 				C.b.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.85), NumberSequenceKeypoint.new(0.2, 0.3 + 0.7 * out),
 					NumberSequenceKeypoint.new(0.8, 0.45 + 0.55 * out), NumberSequenceKeypoint.new(1, 1) })
 			end
 		end)
-		-- 8) nuvem violeta e particulas de aurora
-		local cl = own(token, part({ Transparency = 1, Size = V3(R * 0.4, 1, R * 0.4), CFrame = CF(g + V3(0, 2, 0)) }))
-		local cloud = emitter(cl, {
-			Texture = TEX.Smoke, Color = ColorSequence.new(Color3.fromRGB(235, 225, 255), AUR_V, NIGHT),
-			Size = ns(10, 26), Transparency = ns(0.25, 1), Lifetime = NumberRange.new(2, 3), Speed = NumberRange.new(14, 24),
-			Drag = 0.9, SpreadAngle = Vector2.new(35, 35), Rotation = NumberRange.new(0, 360), RotSpeed = NumberRange.new(-30, 30),
-			LightEmission = 0.4, Shape = Enum.ParticleEmitterShape.Disc, EmissionDirection = Enum.NormalId.Top,
+		-- 10) purpurina de luz caindo devagar sobre a area
+		local sp = own(token, part({ Transparency = 1, Size = V3(R * 1.8, 1, R * 1.8), CFrame = CF(g + V3(0, 28, 0)) }))
+		local glitter = emitter(sp, {
+			Texture = TEX.Glow, Color = AUR_SEQ, Size = ns(0.5, 0.15), LightEmission = 1, Brightness = 4,
+			Lifetime = NumberRange.new(2.4, 3.4), Speed = NumberRange.new(0, 2), Acceleration = V3(0, -5, 0), Shape = Enum.ParticleEmitterShape.Box,
 		})
-		cloud:Emit(if low then 8 else 20)
-		local sp = own(token, part({ Transparency = 1, Size = V3(2, 2, 2), CFrame = CF(g + V3(0, 3, 0)) }))
-		local sparks = emitter(sp, {
-			Texture = TEX.Spark or TEX.Glow, Color = AUR_SEQ, Size = ns(1.2, 0.1), LightEmission = 1, Brightness = 5,
-			Lifetime = NumberRange.new(0.8, 1.6), Speed = NumberRange.new(30, 70), Drag = 2, Acceleration = V3(0, -12, 0),
+		task.delay(0.4, function()
+			glitter:Emit(if low then 30 else 90)
+		end)
+		local sk = own(token, part({ Transparency = 1, Size = V3(2, 2, 2), CFrame = CF(cy) }))
+		local sparks = emitter(sk, {
+			Texture = TEX.Spark or TEX.Glow, Color = AUR_SEQ, Size = ns(1.1, 0.1), LightEmission = 1, Brightness = 5,
+			Lifetime = NumberRange.new(0.7, 1.4), Speed = NumberRange.new(40, 80), Drag = 2.2, Acceleration = V3(0, -10, 0),
 			SpreadAngle = Vector2.new(180, 180),
 		})
-		sparks:Emit(if low then 30 else 90)
-		local fl = VFXKit.part("AuroraLight", V3(0.2, 0.2, 0.2), CF(g + V3(0, 8, 0)))
+		sparks:Emit(if low then 25 else 70)
+		local fl = VFXKit.part("AuroraLight", V3(0.2, 0.2, 0.2), CF(cy))
 		fl.Parent = VFXKit.folder()
-		local Lg = light(fl, AUR_V, 60, 9)
-		VFXKit.animate(fl, 2.2, function(k)
-			Lg.Color = aurAt(k * 1.5)
+		local Lg = light(fl, AUR_C, 60, 9)
+		VFXKit.animate(fl, 2.4, function(k)
+			Lg.Color = aurAt(0.1 + k * 1.2)
 			Lg.Brightness = 9 * (1 - k) ^ 2
 		end)
-		-- explosoes secundarias em leque
-		for i = 1, (if low then 3 else 6) do
-			task.delay(0.2 + i * 0.08, function()
-				local p = g + right * (rand() * 2 - 1) * R * 0.9 + fwd * (rand() * 2 - 1) * R * 0.5
-				VFXKit.impact(p + V3(0, 2, 0), aurAt(rand()), 1.5)
-				shake(p, 0.4)
-				sfx(BOOM, p, 0.4, 1.2 + rand() * 0.4)
-			end)
-		end
-		shake(g, 3)
+		shake(g, 2.8)
 		sfx(BOOM, g, 1, 0.5)
 		sfx(BOOM, g, 0.9, 0.85)
 		sfx(HIT, g, 0.9, 0.7)
+		-- a onda chega ao espectador: vento colorido e tremor
+		local cam = Workspace.CurrentCamera
+		if cam then
+			local dc = (cam.CFrame.Position - g).Magnitude
+			if dc < R * 4 then
+				task.delay(clamp(dc / (R * 3.5), 0.05, 0.9), function()
+					cameraWind(token, g, 0.8, clamp(1.3 - dc / (R * 4), 0.3, 0.9))
+					shake(cam.CFrame.Position, 1.6)
+				end)
+			end
+		end
 	end
 
 	FX["DivineRelease:fade"] = function(d, token)
