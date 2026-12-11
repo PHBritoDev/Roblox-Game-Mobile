@@ -646,6 +646,10 @@ RunService.RenderStepped:Connect(function(dt)
 	if not root then
 		return
 	end
+	if Lighting:GetAttribute("UltimateSpace") then
+		-- ULTIMATE no espaco: luz, ceu e titulo das regioes ficam pausados (o FXUltimate controla a cena)
+		return
+	end
 	checkAcc += dt
 	if checkAcc > 0.4 then
 		checkAcc = 0

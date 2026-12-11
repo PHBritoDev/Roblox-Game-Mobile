@@ -1,9 +1,8 @@
 --!nolint
--- ULTIMATE do Tung Tung (Forma Suprema): O Buraco Branco (~41 s). Modulo separado (limite de 200k por script).
--- Palco espacial temporario acima da arena, so no cliente (o mapa nao muda): Terra de verdade abaixo (esfera com
--- textura autoral; a arena fica "dentro" dela, entao quem esta na arena nao a ve), Lua realista de malha propria que
--- perde metade no impacto, Sol, planetas do sistema solar com texturas autorais, orbitas, ceu estrelado, silencio do
--- vacuo, e um buraco branco colossal no estilo de disco de acrecao com lente gravitacional. Camera dirigida (longa,
+-- ULTIMATE do Tung Tung (Forma Suprema): O Buraco Branco (~43 s). Modulo separado (limite de 200k por script).
+-- Espaco proprio muito acima do mapa, so no cliente (o mapa nao muda): a Terra como planeta, Lua realista de malha
+-- propria partida ao meio no impacto, Sol, os planetas do sistema solar com texturas autorais, orbitas, galaxias ao
+-- fundo, silencio do vacuo, buraco branco renderizado com lente gravitacional e a hipernova final. Camera dirigida (longa,
 -- com planos de escala) para quem lancou. Tudo e restaurado no fim/cancelamento.
 return function(E)
 	local FX = E.FX
@@ -115,6 +114,26 @@ return function(E)
 		end
 		warn("[FXUltimate] esfera de malha indisponivel:", res)
 		return nil
+	end
+	-- planetas: UMA malha unitaria compartilhada (clonada e escalada) para nao estourar o orcamento de EditableMesh
+	local sphereTpl = {}
+	local function planetSphere(R, tex, lat, lon)
+		local key = lat .. "x" .. lon
+		local tpl = sphereTpl[key]
+		if not tpl or not tpl.part then
+			tpl = uvSphere(1, tex, lat, lon, false)
+			if not tpl then
+				return nil
+			end
+			sphereTpl[key] = tpl
+		end
+		local ok, p = pcall(function()
+			local cl = tpl.part:Clone()
+			cl.Size = V3(R * 2, R * 2, R * 2)
+			cl.TextureContent = Content.fromUri(tex)
+			return cl
+		end)
+		return if ok then { part = p } else nil
 	end
 	local function ballFallback(R, col)
 		local b = Instance.new("Part")
@@ -250,6 +269,8 @@ return function(E)
 		end
 		local st = { props = {} }
 		c.data.space = st
+		-- o sistema de regioes do mapa (luz, ceu, titulo, audio) fica pausado enquanto estamos no espaco
+		Lighting:SetAttribute("UltimateSpace", true)
 		local old = Lighting:FindFirstChildOfClass("Sky")
 		st.oldSky = old
 		if old then
@@ -264,13 +285,16 @@ return function(E)
 		sky.Parent = Lighting
 		st.sky = sky
 		for _, k in ipairs({ "Ambient", "OutdoorAmbient", "Brightness", "FogEnd", "FogStart", "ExposureCompensation", "EnvironmentDiffuseScale",
-			"EnvironmentSpecularScale", "ClockTime", "ColorShift_Top", "ColorShift_Bottom", "GeographicLatitude" }) do
+			"EnvironmentSpecularScale", "ClockTime", "ColorShift_Top", "ColorShift_Bottom", "GeographicLatitude", "FogColor" }) do
 			st.props[k] = Lighting[k]
 		end
 		local atm = Lighting:FindFirstChildOfClass("Atmosphere")
 		if atm then
 			st.atm = atm
 			st.atmP = { Density = atm.Density, Haze = atm.Haze, Glare = atm.Glare, Offset = atm.Offset }
+			-- sem Atmosphere a neblina classica vale: ela apaga o mapa la embaixo (muito alem dos planetas) em preto
+			st.atmParent = atm.Parent
+			atm.Parent = nil
 		end
 		local clouds = Workspace.Terrain:FindFirstChildOfClass("Clouds")
 		if clouds then
@@ -280,7 +304,8 @@ return function(E)
 		-- pos-processamento do mapa (tinta da regiao, profundidade de campo, raios de sol) fica desligado no espaco
 		st.fx = {}
 		for _, e in ipairs(Lighting:GetChildren()) do
-			if (e:IsA("ColorCorrectionEffect") or e:IsA("DepthOfFieldEffect") or e:IsA("SunRaysEffect") or e:IsA("BlurEffect")) and e.Enabled then
+			if (e:IsA("ColorCorrectionEffect") or e:IsA("DepthOfFieldEffect") or e:IsA("SunRaysEffect") or e:IsA("BlurEffect")) and e.Enabled
+				and not e.Name:find("^Ultimate") and not e.Name:find("^Hypernova") then
 				st.fx[#st.fx + 1] = e
 			end
 		end
@@ -288,25 +313,27 @@ return function(E)
 		st.clock, st.lat = c.data.sunClock or 9.3, c.data.sunLat or 23
 		st.apply = function()
 			-- luz do Sol real (branca, dura) e sombra profunda: espaco sem atmosfera
-			Lighting.Ambient = Color3.fromRGB(8, 8, 14)
-			Lighting.OutdoorAmbient = Color3.fromRGB(22, 22, 32)
-			Lighting.FogEnd = 1e6
-			Lighting.FogStart = 1e6
-			Lighting.ExposureCompensation = 0.15
+			Lighting.Ambient = Color3.fromRGB(10, 9, 16)
+			Lighting.OutdoorAmbient = Color3.fromRGB(26, 24, 34)
+			-- o mapa fica a mais de ~38 mil studs: totalmente coberto; os planetas (ate ~22 mil) ficam fora da neblina
+			Lighting.FogColor = Color3.new(0, 0, 0)
+			local cam = Workspace.CurrentCamera
+			local above = if cam and typeof(c.data.home) == "Vector3" then cam.CFrame.Y - c.data.home.Y - 1500 else 38000
+			Lighting.FogStart = math.max(30000, above - 4500)
+			Lighting.FogEnd = math.max(34000, above - 500)
+			Lighting.ExposureCompensation = 0.3
 			Lighting.ClockTime = st.clock
 			Lighting.GeographicLatitude = st.lat
 			for _, e in ipairs(st.fx) do
 				e.Enabled = false
 			end
-			Lighting.ColorShift_Top = Color3.fromRGB(255, 252, 245)
+			Lighting.ColorShift_Top = Color3.fromRGB(255, 232, 196)
 			Lighting.ColorShift_Bottom = Color3.new(0, 0, 0)
-			Lighting.Brightness = 3
+			Lighting.Brightness = 4.5
 			Lighting.EnvironmentDiffuseScale = 0.15
 			Lighting.EnvironmentSpecularScale = 0.3
-			if st.atm then
-				st.atm.Density = 0
-				st.atm.Haze = 0
-				st.atm.Glare = 0
+			if st.atm and st.atm.Parent then
+				st.atm.Parent = nil
 			end
 			if st.clouds then
 				st.clouds.Enabled = false
@@ -317,6 +344,19 @@ return function(E)
 				end
 			end
 		end
+		-- brilho e raios do Sol proprios do espaco
+		local bloom = Instance.new("BloomEffect")
+		bloom.Name = "UltimateSpaceBloom"
+		bloom.Intensity = 1.1
+		bloom.Size = 40
+		bloom.Threshold = 0.92
+		bloom.Parent = Lighting
+		local rays = Instance.new("SunRaysEffect")
+		rays.Name = "UltimateSpaceRays"
+		rays.Intensity = 0.16
+		rays.Spread = 0.85
+		rays.Parent = Lighting
+		st.own = { bloom, rays }
 		st.apply()
 		RunService:BindToRenderStep("UltimateSpace", Enum.RenderPriority.Last.Value, function()
 			st.apply()
@@ -332,11 +372,15 @@ return function(E)
 			return
 		end
 		c.data.space = nil
+		Lighting:SetAttribute("UltimateSpace", nil)
 		pcall(function()
 			RunService:UnbindFromRenderStep("UltimateSpace")
 		end)
 		if st.sky then
 			st.sky:Destroy()
+		end
+		for _, o in ipairs(st.own or {}) do
+			o:Destroy()
 		end
 		if st.oldSky then
 			st.oldSky.Parent = Lighting
@@ -350,6 +394,7 @@ return function(E)
 			for k, v in pairs(st.atmP) do
 				st.atm[k] = v
 			end
+			st.atm.Parent = st.atmParent or Lighting
 		end
 		if st.clouds then
 			st.clouds.Enabled = st.cloudsOn
@@ -430,24 +475,57 @@ return function(E)
 	end
 
 	-------------------------------------------------------------------------
-	-- sistema solar (so quem lancou): Terra, Sol, planetas, aneis, orbitas
+	-- cenario espacial (so quem lancou), LONGE da arena: Terra como planeta (com nuvens e atmosfera), Sol forte e
+	-- quente, planetas do sistema solar em orbitas ao redor do Sol, orbitas e galaxias ao fundo
 	-------------------------------------------------------------------------
+	local TX3 = {
+		Star = "rbxassetid://71185716391228", WhiteHole = "rbxassetid://103815283018240", Nebula = "rbxassetid://74663372581011",
+		SunDisk = "rbxassetid://92607529191790", Clouds = "rbxassetid://74118038840045", Uranus = "rbxassetid://125630033766278",
+		Mercury = "rbxassetid://115547483569490", GalaxyA = "rbxassetid://90657982340884", GalaxyB = "rbxassetid://114308711175829",
+	}
+	local ContentProvider = game:GetService("ContentProvider")
+	local preloaded = false
+	local function preloadSpace()
+		if preloaded then
+			return
+		end
+		preloaded = true
+		local list = {}
+		for _, t in ipairs({ TXP, TX3, SKY }) do
+			for _, id in pairs(t) do
+				list[#list + 1] = id
+			end
+		end
+		task.spawn(function()
+			pcall(function()
+				ContentProvider:PreloadAsync(list)
+			end)
+		end)
+	end
+	if (tonumber(lp:GetAttribute("Evo")) or 0) >= 8 then
+		preloadSpace()
+	end
+	lp:GetAttributeChangedSignal("Evo"):Connect(function()
+		if (tonumber(lp:GetAttribute("Evo")) or 0) >= 8 then
+			preloadSpace()
+		end
+	end)
 	local function buildSolar(c)
 		if c.data.solar then
 			return
 		end
-		local S, away = c.data.S, c.data.away
+		local E, away = c.data.E, c.data.away
 		local side = away:Cross(V3(0, 1, 0)).Unit
 		local low = lowQ()
 		local model = Instance.new("Model")
-		model.Name = "UltimateSolar"
+		model.Name = "UltimateSpace"
 		model.Parent = VFXKit.folder()
 		own(c.token, model)
-		local SO = { model = model, spin = {}, orbits = {}, glows = {} }
+		local SO = { model = model, spin = {}, orbits = {} }
 		c.data.solar = SO
-		-- direcao do Sol: atras e ao lado de quem olha a Lua a partir do palco; procura o ClockTime/latitude da Roblox que
-		-- produz essa direcao para a luz real coincidir com o Sol visivel
-		local want = (-away * 0.7 + side * 0.6 + V3(0, 0.38, 0)).Unit
+		-- direcao do Sol: atras e ao lado de quem olha da Terra para a Lua; o ClockTime/latitude da Roblox que produz essa
+		-- direcao e resolvido para a luz real coincidir com o Sol visivel
+		local want = (-away * 0.55 + side * 0.75 + V3(0, 0.3, 0)).Unit
 		local prevC, prevL = Lighting.ClockTime, Lighting.GeographicLatitude
 		local best, bc, bl = -2, 9.3, 23
 		for ct = 6, 18, 0.5 do
@@ -456,7 +534,7 @@ return function(E)
 				Lighting.GeographicLatitude = la
 				local sd = Lighting:GetSunDirection()
 				local sc = sd:Dot(want)
-				if sd.Y > 0.15 and sc > best then
+				if sd.Y > 0.12 and sc > best then
 					best, bc, bl = sc, ct, la
 				end
 			end
@@ -470,93 +548,137 @@ return function(E)
 		if c.data.space then
 			c.data.space.clock, c.data.space.lat = bc, bl
 		end
-		local sunPos = S + sunDir * 5200
-		SO.sunPos = sunPos
-		local sun = ballFallback(650, Color3.fromRGB(255, 236, 200))
+		local EARTH_ORBIT = 7000
+		local S0 = E + sunDir * EARTH_ORBIT
+		SO.sunPos = S0
+		-- Sol: esfera incandescente + disco com granulacao e limbo + coroas de luz + raios em cruz
+		local sun = ballFallback(1000, Color3.fromRGB(255, 226, 170))
 		sun.Material = Enum.Material.Neon
-		sun.CFrame = CF(sunPos)
+		sun.CFrame = CF(S0)
 		sun.Parent = model
-		for _, G in ipairs({ { s = 2600, c = Color3.fromRGB(255, 240, 210), b = 3 }, { s = 6200, c = Color3.fromRGB(255, 200, 130), b = 1.3 },
-			{ s = 900, c = W, b = 6, tex = TEX.Flare } }) do
-			local gp, _, gi = bb("UltSunGlow", sunPos, G.s, G.tex or TEX.Glow, G.c, G.b)
+		local function sunBB(name, size, tex, col, b, tr)
+			local gp, gg, gi = bb(name, S0, size, tex, col, b)
 			gp.Parent = model
-			SO.glows[#SO.glows + 1] = gi
+			gi.ImageTransparency = tr or 0
+			return gi
 		end
+		sunBB("SunDisk", 2300, TX3.SunDisk, W, 4.5, 0)
+		sunBB("SunCorona", 6500, TEX.Glow, Color3.fromRGB(255, 222, 160), 2.6, 0.1)
+		sunBB("SunHalo", 16000, TEX.Glow, Color3.fromRGB(255, 190, 110), 1.2, 0.35)
+		SO.sunSpikes = sunBB("SunSpikes", 11000, TX3.Star, Color3.fromRGB(255, 236, 200), 2.2, 0.15)
 		local corona = emitter(sun, {
-			Texture = TEX.AuraFlame or TEX.Glow, Color = ColorSequence.new(Color3.fromRGB(255, 230, 160), Color3.fromRGB(255, 120, 40)),
-			Size = ns(260, 420, 0), Transparency = ns(0.3, 0.6, 1), Lifetime = NumberRange.new(1.5, 2.5), Speed = NumberRange.new(20, 60),
-			Rate = if low then 6 else 14, LightEmission = 1, Shape = Enum.ParticleEmitterShape.Sphere, ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface,
-			Rotation = NumberRange.new(0, 360),
+			Texture = TEX.AuraFlame or TEX.Glow, Color = ColorSequence.new(Color3.fromRGB(255, 236, 170), Color3.fromRGB(255, 120, 40)),
+			Size = ns(420, 700, 0), Transparency = ns(0.25, 0.6, 1), Lifetime = NumberRange.new(2, 3), Speed = NumberRange.new(30, 90),
+			Rate = if low then 6 else 16, LightEmission = 1, Shape = Enum.ParticleEmitterShape.Sphere,
+			ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface, Rotation = NumberRange.new(0, 360),
 		})
 		if TEX.AuraFlame then
 			corona.FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4
 			corona.FlipbookMode = Enum.ParticleFlipbookMode.Loop
-			corona.FlipbookFramerate = NumberRange.new(12, 18)
+			corona.FlipbookFramerate = NumberRange.new(10, 16)
 		end
-		local function planet(name, tex, R, pos, col, tilt, rings)
-			local mesh = uvSphere(R, tex, if low then 18 else 28, if low then 30 else 48, false)
+		-- planetas em orbitas ao redor do Sol (plano da ecliptica horizontal); a Terra esta em E
+		local eAng = math.atan2((E - S0).Z, (E - S0).X)
+		local function orbitPos(r, dAng, h)
+			local a = eAng + dAng
+			return S0 + V3(cos(a) * r, h or 0, sin(a) * r)
+		end
+		local function planet(name, tex, R, pos, col, tilt)
+			local mesh = planetSphere(R, tex, if low then 20 else 32, if low then 34 else 56)
 			local p = if mesh then mesh.part else ballFallback(R, col)
+			p.Color = col
 			p.Name = name
 			p.CFrame = CF(pos) * (tilt or CFrame.identity)
 			p.Parent = model
-			SO.spin[#SO.spin + 1] = { p = p, base = p.CFrame, sp = 0.02 + rand() * 0.03 }
-			if rings then
-				local rp, labels = VFXKit.plane(name .. "Rings", CF(pos) * (tilt or CFrame.identity), Vector2.new(math.min(2048, R * 4.2), math.min(2048, R * 4.2)), TXP.Rings, W, 1)
-				for _, l in ipairs(labels) do
-					l.Parent.LightInfluence = 1
-					l.Parent.Brightness = 1.4
-				end
-				rp.Parent = model
-			end
+			SO.spin[#SO.spin + 1] = { p = p, base = p.CFrame, sp = 0.015 + rand() * 0.025 }
+			-- borda atmosferica suave (brilho do limbo)
+			local gp, gg, gi = bb(name .. "Limb", pos, R * 2.25, TEX.Glow, col, 0.7)
+			gp.Parent = model
+			gi.ImageTransparency = 0.72
+			gg.Size = UDim2.new(R * 2.25, 14, R * 2.25, 14)
 			return p
 		end
-		-- Terra: esfera colossal abaixo do palco (a arena fica dentro dela)
-		local EARTH_R = 1000
-		local earthC = S - V3(0, EARTH_R + 380, 0)
-		local earth = planet("Earth", TXP.Earth, EARTH_R, earthC, Color3.fromRGB(40, 80, 160), CFrame.Angles(0, 0.7, rad(12)))
-		SO.earth = earth
-		SO.earthC = earthC
-		local atm = ballFallback(1023, Color3.fromRGB(110, 170, 255))
+		-- Terra: oceanos, continentes, nuvens em camada propria girando, atmosfera azul
+		local RE = c.data.earthR
+		SO.earth = planet("Earth", TXP.Earth, RE, E, Color3.fromRGB(90, 150, 255), CFrame.Angles(0, 0.7, rad(23)))
+		local cloudMesh = planetSphere(RE * 1.012, TX3.Clouds, if low then 20 else 32, if low then 34 else 56)
+		if cloudMesh then
+			local cp = cloudMesh.part
+			cp.CFrame = CF(E)
+			cp.Transparency = 1
+			task.spawn(function()
+				local okLoad = false
+				pcall(function()
+					ContentProvider:PreloadAsync({ TX3.Clouds }, function(_, st)
+						okLoad = st == Enum.AssetFetchStatus.Success
+					end)
+				end)
+				if okLoad and cp.Parent then
+					cp.Transparency = 0.02 -- > 0 para o alfa da textura de nuvens valer na MeshPart
+				end
+			end)
+			cloudMesh.part.Parent = model
+			SO.spin[#SO.spin + 1] = { p = cloudMesh.part, base = cloudMesh.part.CFrame, sp = 0.035 }
+		end
+		local atm = ballFallback(math.min(1023, RE * 1.035), Color3.fromRGB(110, 175, 255))
 		atm.Material = Enum.Material.ForceField
-		atm.CFrame = CF(earthC)
-		atm.Transparency = 0.2
+		atm.CFrame = CF(E)
+		atm.Transparency = 0.15
 		atm.Parent = model
-		SO.atm = atm
-		local ring1 = (side + away * 0.3).Unit
-		local ring2 = (-side + away * 0.5).Unit
-		SO.jupiter = planet("Jupiter", TXP.Jupiter, 980, S + (ring1 + V3(0, 0.25, 0)).Unit * 4300, Color3.fromRGB(200, 170, 130), CFrame.Angles(0, 0, rad(3)))
-		SO.saturn = planet("Saturn", TXP.Saturn, 480, S + (ring2 + V3(0, 0.35, 0)).Unit * 3300, Color3.fromRGB(220, 200, 150), CFrame.Angles(rad(22), 0, rad(-14)), true)
-		SO.mars = planet("Mars", TXP.Mars, 140, S + (away - side * 0.6 + V3(0, 0.5, 0)).Unit * 1700, Color3.fromRGB(180, 90, 50))
-		SO.venus = planet("Venus", TXP.Venus, 330, S + (sunDir * 0.7 + side * 0.4).Unit * 2700, Color3.fromRGB(230, 200, 130))
-		SO.neptune = planet("Neptune", TXP.Neptune, 520, S + (-away + V3(0, 0.6, 0) + side * 0.2).Unit * 4800, Color3.fromRGB(60, 100, 200))
-		-- orbitas (linhas finas em volta do Sol), visiveis so no plano do sistema solar
-		local orbitAxis = (V3(0, 1, 0) + side * 0.12).Unit
-		local ox = orbitAxis:Cross(away).Unit
-		local oz = ox:Cross(orbitAxis).Unit
-		for _, P in ipairs({ SO.mars, SO.venus, SO.jupiter, SO.saturn, SO.neptune, earth }) do
-			local rr = (P.Position - sunPos)
-			local r = math.sqrt(rr:Dot(ox) ^ 2 + rr:Dot(oz) ^ 2)
-			local n = if low then 40 else 72
-			local segs = {}
-			for k = 0, n - 1 do
-				local a0 = k / n * math.pi * 2
-				local a1 = (k + 1) / n * math.pi * 2
-				local q0 = sunPos + (ox * cos(a0) + oz * sin(a0)) * r
-				local q1 = sunPos + (ox * cos(a1) + oz * sin(a1)) * r
-				local seg = Instance.new("Part")
-				seg.Anchored = true
-				seg.CanCollide = false
-				seg.CanQuery = false
-				seg.CastShadow = false
-				seg.Material = Enum.Material.Neon
-				seg.Color = Color3.fromRGB(170, 200, 255)
-				seg.Transparency = 1
-				seg.Size = V3(6, 6, math.min(2048, (q1 - q0).Magnitude))
-				seg.CFrame = CFrame.lookAt((q0 + q1) / 2, q1)
-				seg.Parent = model
-				segs[#segs + 1] = seg
+		SO.mercury = planet("Mercury", TX3.Mercury, 160, orbitPos(2300, 0.5, 60), Color3.fromRGB(170, 160, 150))
+		SO.venus = planet("Venus", TXP.Venus, 380, orbitPos(4500, -0.35, -120), Color3.fromRGB(240, 210, 150))
+		SO.mars = planet("Mars", TXP.Mars, 230, orbitPos(8600, 0.28, 200), Color3.fromRGB(200, 100, 60))
+		SO.jupiter = planet("Jupiter", TXP.Jupiter, 1000, orbitPos(11200, 0.32, -300), Color3.fromRGB(220, 190, 150), CFrame.Angles(0, 0, rad(3)))
+		SO.saturn = planet("Saturn", TXP.Saturn, 560, orbitPos(12800, -0.28, 500), Color3.fromRGB(230, 210, 160), CFrame.Angles(rad(26), 0, rad(-10)))
+		do
+			local rp, labels = VFXKit.plane("SaturnRings", CF(SO.saturn.Position) * CFrame.Angles(rad(26), 0, rad(-10)), Vector2.new(2048, 2048), TXP.Rings, W, 1)
+			for _, l in ipairs(labels) do
+				l.Parent.LightInfluence = 1
+				l.Parent.Brightness = 1.5
+				l.Parent.MaxDistance = 1e6 -- SurfaceGui some a 1000 studs por padrao
 			end
-			SO.orbits[#SO.orbits + 1] = segs
+			rp.Parent = model
+		end
+		SO.uranus = planet("Uranus", TX3.Uranus, 520, orbitPos(14800, 0.12, -200), Color3.fromRGB(170, 230, 240), CFrame.Angles(rad(80), 0, 0))
+		SO.neptune = planet("Neptune", TXP.Neptune, 500, orbitPos(16400, -0.14, 300), Color3.fromRGB(70, 110, 220))
+		SO.planets = { SO.mercury, SO.venus, SO.earth, SO.mars, SO.jupiter, SO.saturn, SO.uranus, SO.neptune }
+		-- galaxias ao fundo (espirais distantes)
+		for i, G in ipairs({ { d = (-sunDir + V3(0, 0.6, 0) + side * 0.3).Unit, s = 12000, tex = TX3.GalaxyA, rot = 25 },
+			{ d = (side * -0.8 + V3(0, 0.45, 0) + away * 0.4).Unit, s = 10000, tex = TX3.GalaxyB, rot = -18 } }) do
+			local gp, gg, gi = bb("Galaxy", E + G.d * 25000, G.s, G.tex, W, 1.6)
+			gi.Rotation = G.rot
+			gp.Parent = model
+		end
+		function SO.buildOrbits()
+			if SO.orbitsBuilt then
+				return
+			end
+			SO.orbitsBuilt = true
+			for _, P in ipairs(SO.planets) do
+				local rr = (P.Position - S0) * V3(1, 0, 1)
+				local r = rr.Magnitude
+				local n = math.max(48, math.ceil(2 * math.pi * r / 1500))
+				local segs = {}
+				for k = 0, n - 1 do
+					local a0 = k / n * math.pi * 2
+					local a1 = (k + 1) / n * math.pi * 2
+					local q0 = S0 + V3(cos(a0) * r, 0, sin(a0) * r)
+					local q1 = S0 + V3(cos(a1) * r, 0, sin(a1) * r)
+					local seg = Instance.new("Part")
+					seg.Anchored = true
+					seg.CanCollide = false
+					seg.CanQuery = false
+					seg.CastShadow = false
+					seg.Material = Enum.Material.Neon
+					seg.Color = Color3.fromRGB(180, 205, 255)
+					seg.Transparency = 1
+					seg.Size = V3(70, 70, math.min(2048, (q1 - q0).Magnitude))
+					seg.CFrame = CFrame.lookAt((q0 + q1) / 2, q1)
+					seg.Parent = model
+					segs[#segs + 1] = seg
+				end
+				SO.orbits[#SO.orbits + 1] = segs
+			end
 		end
 		function SO.setOrbits(a)
 			for _, segs in ipairs(SO.orbits) do
@@ -611,9 +733,17 @@ return function(E)
 		task.spawn(function()
 			local mesh = uvSphere(R, TXP.Moon, if lowQ() then 30 else 44, if lowQ() then 52 else 80, true)
 			if not model.Parent then
+				if mesh then
+					mesh.em:Destroy()
+				end
 				return
 			end
 			if mesh then
+				model.Destroying:Connect(function()
+					pcall(function()
+						mesh.em:Destroy()
+					end)
+				end)
 				mesh.part.Material = Enum.Material.Slate
 				mesh.part.CFrame = moon.cf
 				mesh.part.Parent = model
@@ -647,24 +777,25 @@ return function(E)
 		return list
 	end
 
-	-------------------------------------------------------------------------
-	-- INICIO
-	-------------------------------------------------------------------------
 	FX["WhiteHoleMoon:start"] = function(d, token)
 		local c = castOf(token)
 		c.keep = true
 		c.token = token
-		c.data.S, c.data.M, c.data.R = d.S, d.moon, tonumber(d.r) or 260
+		c.data.E, c.data.earthR = d.E, tonumber(d.earthR) or 1000
+		c.data.M, c.data.R = d.moon, tonumber(d.r) or 260
 		c.data.away = if typeof(d.away) == "Vector3" then d.away else V3(0, 0, -1)
 		c.data.side = c.data.away:Cross(V3(0, 1, 0)).Unit
 		c.data.target = d.target
 		c.data.home = d.home
 		c.data.me = isMe(d)
 		c.data.char = d.char
-		if typeof(c.data.S) ~= "Vector3" or typeof(c.data.M) ~= "Vector3" then
+		if c.data.me then
+			preloadSpace()
+		end
+		if typeof(c.data.E) ~= "Vector3" or typeof(c.data.M) ~= "Vector3" then
 			return
 		end
-		task.delay((tonumber(d.lock) or 42) + 2, function()
+		task.delay((tonumber(d.lock) or 44) + 2, function()
 			cleanup(token)
 		end)
 		c.onEnd = function()
@@ -672,36 +803,60 @@ return function(E)
 			vacuumOff(c)
 			camEnd(c)
 		end
-		buildMoon(c)
-		if c.data.me then
-			buildSolar(c)
-			camStart(c)
-			local O = overlay(c)
-			every(token, 0.6, function(a)
-				for _, b in ipairs(O.bars) do
-					b.Size = UDim2.fromScale(1, 0.09 * ease3(a))
-				end
-			end)
-			local ch = d.char
-			camShot(c, function()
-				local rp = rootOf(ch)
-				local tp = modelPos(c.data.target)
-				if not rp or not tp then
-					return nil
-				end
-				local mid = (rp.Position + tp) / 2
-				local dir = ((tp - rp.Position) * V3(1, 0, 1))
-				dir = if dir.Magnitude > 0.1 then dir.Unit else c.data.away
-				local sd = dir:Cross(V3(0, 1, 0))
-				return CFrame.lookAt(mid - sd * 24 - dir * 4 + V3(0, 6, 0), mid + V3(0, 3, 0))
-			end, 5)
-			c.data.fov = 62
-		end
 		local rp = rootOf(d.char)
 		if rp then
 			VFXKit.impact(rp.Position, W, 1.2)
 			sfx(WHOOSH, rp.Position, 0.8, 0.6)
 		end
+		if not c.data.me then
+			return
+		end
+		buildMoon(c)
+		buildSolar(c)
+		camStart(c)
+		local O = overlay(c)
+		every(token, 0.6, function(a)
+			for _, b in ipairs(O.bars) do
+				b.Size = UDim2.fromScale(1, 0.09 * ease3(a))
+			end
+		end)
+		-- foco nitido nos dois: profundidade de campo desfocando o fundo
+		local dof = Instance.new("DepthOfFieldEffect")
+		dof.Name = "UltimateFocus"
+		dof.FarIntensity = 0
+		dof.NearIntensity = 0
+		dof.InFocusRadius = 18
+		dof.Parent = Lighting
+		own(token, dof)
+		c.data.dof = dof
+		local ch = d.char
+		every(token, 2.2, function(a)
+			local rpp = rootOf(ch)
+			local tp = modelPos(c.data.target)
+			local cam = Workspace.CurrentCamera
+			if rpp and tp and cam then
+				dof.FocusDistance = (cam.CFrame.Position - (rpp.Position + tp) / 2).Magnitude
+			end
+			local k = if a < 0.2 then a / 0.2 elseif a > 0.85 then (1 - a) / 0.15 else 1
+			dof.FarIntensity = 0.75 * k
+			dof.NearIntensity = 0.35 * k
+		end, function()
+			dof.Enabled = false
+		end)
+		camShot(c, function(dt)
+			local rpp = rootOf(ch)
+			local tp = modelPos(c.data.target)
+			if not rpp or not tp then
+				return nil
+			end
+			local mid = (rpp.Position + tp) / 2
+			local dir = ((tp - rpp.Position) * V3(1, 0, 1))
+			dir = if dir.Magnitude > 0.1 then dir.Unit else c.data.away
+			local sd = dir:Cross(V3(0, 1, 0))
+			-- aproxima devagar enquadrando os dois
+			return CFrame.lookAt(mid - sd * 17 - dir * 3 + V3(0, 3.5, 0), mid + V3(0, 2.5, 0))
+		end, 4, true)
+		c.data.fov = 50
 	end
 
 	FX["WhiteHoleMoon:appear"] = function(d, token)
@@ -729,36 +884,44 @@ return function(E)
 		end
 	end
 
-	-------------------------------------------------------------------------
-	-- FASE 1: lancamento (6 s): chao, nuvens, saida da atmosfera, plano da Terra, aproximacao da Lua
-	-------------------------------------------------------------------------
+	-- golpe e lancamento: na arena o alvo dispara para o ceu (estrondo, nuvens); corte para o espaco: sai da atmosfera
+	-- da Terra em velocidade absurda (plasma de reentrada, rastro) e voa ate a Lua
 	FX["WhiteHoleMoon:launch"] = function(d, token)
 		local c = castOf(token)
-		local from, p1, to = d.from, d.p1, d.to
-		local dur = tonumber(d.dur) or 6
+		local from, up, exitP, to = d.from, d.up, d.exit, d.to
+		local rise = tonumber(d.rise) or 1.2
+		local dur = tonumber(d.dur) or 3.3
 		if typeof(from) ~= "Vector3" or typeof(to) ~= "Vector3" then
 			return
 		end
 		local low = lowQ()
 		local me = c.data.me
-		VFXKit.impact(from, W, 3)
-		VFXKit.shockRing(from, 30, W, 0.5)
-		VFXKit.shockRing(from + V3(0, 1, 0), 20, GOLD, 0.4, CFrame.Angles(rad(80), 0, 0))
+		-- golpe de espada colossal: meia-lua gigante, onda, chao rachando
+		VFXKit.impact(from, W, 3.4)
+		VFXKit.shockRing(from, 34, W, 0.5)
+		VFXKit.shockRing(from + V3(0, 1, 0), 22, GOLD, 0.4, CFrame.Angles(rad(80), 0, 0))
+		VFXKit.groundCrack(from - V3(0, 2.5, 0), 16, Color3.fromRGB(255, 230, 180), 2.5)
+		if VFXKit.travelCrescent then
+			pcall(function()
+				VFXKit.travelCrescent({
+					color = W, accent = GOLD, radius = 14, duration = 0.35, emitKey = "Sparks", emitCount = 2,
+					getCF = function(a)
+						local p = from + V3(0, 3 + a * 20, 0)
+						return CFrame.lookAt(p, p + V3(0, 1, 0)) * CFrame.Angles(0, 0, rad(90))
+					end,
+				})
+			end)
+		end
 		if near(from, 220) then
-			VFXKit.screenFlash(W, if me then 0.6 else 0.3, 0.3)
+			VFXKit.screenFlash(W, if me then 0.65 else 0.3, 0.3)
 		end
-		shake(from, 2.6)
-		sfx(BOOM, from, 1, 0.65)
-		sfx(HIT, from, 1, 0.55)
+		shake(from, 2.8)
+		sfx(BOOM, from, 1, 0.6)
+		sfx(HIT, from, 1, 0.5)
 		if me then
-			VFXKit.hitStop(0.18)
+			VFXKit.hitStop(0.2)
 		end
-		local function at(a)
-			local e = a ^ 1.35
-			local q0 = from:Lerp(p1, e)
-			local q1 = p1:Lerp(to, e)
-			return q0:Lerp(q1, e)
-		end
+		-- rastro do alvo
 		local host = own(token, part({ Transparency = 1, Size = V3(1, 1, 1) }))
 		local a0 = Instance.new("Attachment")
 		a0.Position = V3(0, 3, 0)
@@ -779,7 +942,7 @@ return function(E)
 		tr.Parent = host
 		local plasma = emitter(host, {
 			Texture = TEX.AuraFlame or TEX.Glow, Color = ColorSequence.new(Color3.fromRGB(255, 240, 200), Color3.fromRGB(255, 120, 40)),
-			Size = ns(10, 5, 0), Transparency = ns(0.1, 1), Lifetime = NumberRange.new(0.25, 0.4), Speed = NumberRange.new(2, 6), Rate = 0,
+			Size = ns(16, 7, 0), Transparency = ns(0.1, 1), Lifetime = NumberRange.new(0.25, 0.4), Speed = NumberRange.new(2, 6), Rate = 0,
 			LightEmission = 1, Rotation = NumberRange.new(0, 360),
 		})
 		if TEX.AuraFlame then
@@ -787,67 +950,68 @@ return function(E)
 			plasma.FlipbookMode = Enum.ParticleFlipbookMode.Loop
 			plasma.FlipbookFramerate = NumberRange.new(24, 30)
 		end
-		local L = light(host, Color3.fromRGB(255, 200, 140), 50, 0)
-		local crossed, cloudDone = false, false
-		every(token, dur, function(a)
-			local p = at(a)
-			host.CFrame = CF(p)
-			local alt = p.Y - from.Y
-			local heat = clamp((alt - 500) / 400, 0, 1) * (1 - clamp((alt - 1500) / 300, 0, 1))
-			plasma.Rate = (if low then 30 else 80) * heat
-			L.Brightness = 7 * heat
-			if not cloudDone and alt > 380 then
-				cloudDone = true
-				VFXKit.shockRing(p, 80, W, 0.7)
-				local chh = own(token, part({ Transparency = 1, Size = V3(160, 30, 160), CFrame = CF(p) }))
-				local cl = emitter(chh, {
-					Texture = TEX.Smoke, Color = ColorSequence.new(W, Color3.fromRGB(220, 225, 235)), Size = ns(40, 90), Transparency = ns(0.3, 1),
-					Lifetime = NumberRange.new(1.4, 2), Speed = NumberRange.new(40, 80), SpreadAngle = Vector2.new(180, 20), Drag = 1.5,
-					LightEmission = 0.1, LightInfluence = 0.8, Rotation = NumberRange.new(0, 360), Shape = Enum.ParticleEmitterShape.Box,
-				})
-				cl:Emit(if low then 12 else 28)
-				sfx(BOOM, p, 0.8, 0.5)
+		local L = light(host, Color3.fromRGB(255, 200, 140), 60, 0)
+		local cloudDone, inSpace = false, false
+		every(token, rise + dur, function(_, _, t)
+			local p = modelPos(c.data.target)
+			if not p then
+				return
 			end
-			if me and not crossed and (alt > 1550 or a > 0.48) then
-				crossed = true
-				flashTo(c, W, 0.85, 0.06, 0.05, 0.45)
-				task.delay(0.08, function()
+			host.CFrame = CF(p)
+			if t < rise then
+				if not cloudDone and t > rise * 0.55 then
+					cloudDone = true
+					VFXKit.shockRing(p, 90, W, 0.7)
+					local chh = own(token, part({ Transparency = 1, Size = V3(180, 30, 180), CFrame = CF(p) }))
+					local cl = emitter(chh, {
+						Texture = TEX.Smoke, Color = ColorSequence.new(W, Color3.fromRGB(220, 225, 235)), Size = ns(40, 100), Transparency = ns(0.3, 1),
+						Lifetime = NumberRange.new(1.4, 2), Speed = NumberRange.new(40, 80), SpreadAngle = Vector2.new(180, 20), Drag = 1.5,
+						LightEmission = 0.1, LightInfluence = 0.8, Rotation = NumberRange.new(0, 360), Shape = Enum.ParticleEmitterShape.Box,
+					})
+					cl:Emit(if low then 12 else 30)
+					sfx(BOOM, p, 0.8, 0.5)
+				end
+			else
+				local k = (t - rise) / dur
+				plasma.Rate = (if low then 30 else 90) * clamp(1 - k * 2.2, 0, 1)
+				L.Brightness = 8 * clamp(1 - k * 2, 0, 1)
+				if me and not inSpace then
+					inSpace = true
+					flashTo(c, W, 1, 0.05, 0.08, 0.5)
 					spaceOn(c)
-				end)
+				end
 			end
 		end)
 		if me then
 			local away, side = c.data.away, c.data.side
-			local S = c.data.S
-			local fixedLow = from + away * 30 - side * 22 + V3(0, 4, 0)
+			local E, RE, M = c.data.E, c.data.earthR, c.data.M
+			local fixedLow = from + away * 26 - side * 20 + V3(0, 3, 0)
 			camScript(c, {
-				-- a) do chao, olhando o alvo disparar para o ceu
+				-- a) do chao: o alvo dispara para o ceu
 				{ 0, function()
 					local tp = modelPos(c.data.target) or from
 					return CFrame.lookAt(fixedLow, tp)
-				end, 9, true, 60 },
-				-- b) perseguicao por baixo, atravessando as nuvens e a atmosfera
-				{ 1.1, function()
+				end, 10, true, 62 },
+				-- b) perseguindo por baixo, rasgando as nuvens
+				{ rise * 0.45, function()
 					local tp = modelPos(c.data.target) or from
-					local up = (to - tp)
-					up = if up.Magnitude > 1 then up.Unit else V3(0, 1, 0)
-					return CFrame.lookAt(tp - up * 40 + side * 12, tp + up * 60)
-				end, 7, true, 82 },
-				-- c) plano de escala: a Terra imensa embaixo e o rastro minusculo subindo
-				{ 2.9, function(t)
-					local tp = modelPos(c.data.target) or S
-					local camP = S - side * 700 - away * 500 + V3(0, 120 + t * 20, 0)
-					return CFrame.lookAt(camP, tp:Lerp(S - V3(0, 700, 0), 0.35))
-				end, 2, true, 70 },
-				-- d) atras do alvo com a Lua crescendo a frente
-				{ 4.5, function()
-					local tp = modelPos(c.data.target) or S
+					return CFrame.lookAt(tp - V3(0, 50, 0) + side * 14 - away * 8, tp + V3(0, 80, 0))
+				end, 8, true, 84 },
+				-- c) espaco: a curvatura imensa da Terra e o alvo saindo da atmosfera como um risco de fogo
+				{ rise, function(t)
+					local tp = modelPos(c.data.target) or exitP
+					local camP = E + (exitP - E).Unit * (RE + 260) - side * 420 + away * (-200 + t * 60)
+					return CFrame.lookAt(camP, tp)
+				end, 4, true, 64 },
+				-- d) atras do alvo: a Lua crescendo a frente em alta velocidade
+				{ rise + dur * 0.45, function()
+					local tp = modelPos(c.data.target) or M
 					local dir = (to - tp)
 					dir = if dir.Magnitude > 1 then dir.Unit else away
-					return CFrame.lookAt(tp - dir * 60 + side * 18 + V3(0, 14, 0), tp + dir * 200)
-				end, 5, true, 74 },
+					return CFrame.lookAt(tp - dir * 70 + side * 20 + V3(0, 16, 0), tp + dir * 300)
+				end, 6, true, 80 },
 			})
-			VFXKit.speedLines(W, 2.8, 0.9)
+			VFXKit.speedLines(W, rise + dur, 0.9)
 		end
 	end
 
@@ -868,33 +1032,42 @@ return function(E)
 			local dl = moon.cf:VectorToObjectSpace(dI)
 			local MOLT = Color3.fromRGB(255, 120, 45)
 			local ROCK = Color3.fromRGB(90, 80, 84)
+			-- metade da Lua arrancada: cada vertice do lado atingido desce ate uma superficie de corte (plano + bacia de
+			-- cratera no centro + relevo suave), com normal virada para fora do corte; cor: rocha escura na borda e
+			-- rocha incandescente no fundo (o nucleo derretido aparece no meio)
 			local plan = {}
 			for _, V in ipairs(mesh.verts) do
-				local sd = V.n:Dot(dl)
-				local cut = -0.06 + (hash1(V.n.X * 31 + V.n.Z * 17) - 0.5) * 0.26
-				if sd > cut then
-					local f = smooth((sd - cut) / 0.5)
-					local depth = 0.28 + 0.22 * hash1(V.n.Y * 23 + V.n.X * 5) + 0.1 * sin(V.n.X * 9) * sin(V.n.Z * 7)
-					plan[#plan + 1] = { V = V, to = 1 + (depth - 1) * f, f = f }
+				local n = V.n
+				local along = n:Dot(dl)
+				local lat = n - dl * along
+				local rl = math.min(1, lat.Magnitude)
+				local bump = 0.045 * sin(n.X * 6.3 + n.Y * 2.1) * sin(n.Z * 5.7 - n.Y * 3.3) + 0.025 * sin(n.X * 17 + n.Z * 13)
+				local z = -0.04 - 0.3 * (1 - rl * rl) + bump
+				if along > z then
+					local f = clamp((along - z) / 0.25, 0, 1)
+					plan[#plan + 1] = { V = V, from = n, to = lat + dl * z, f = f, glow = clamp(1 - rl / 0.75, 0, 1) }
 				end
 			end
 			local em = mesh.em
 			every(token, 1.1, function(a)
 				local e = ease3(a)
 				for _, P in ipairs(plan) do
-					em:SetPosition(P.V.v, P.V.n * R * (1 + (P.to - 1) * e))
+					em:SetPosition(P.V.v, P.from:Lerp(P.to, e) * R)
 				end
 			end, function()
 				for _, P in ipairs(plan) do
-					P.V.s = P.to
+					P.V.s = 1
+					pcall(function()
+						em:SetNormal(P.V.nn, (P.V.n * (1 - P.f) + dl * (0.4 + P.f)).Unit)
+					end)
 					if P.V.cid then
-						em:SetColor(P.V.cid, ROCK:Lerp(MOLT, clamp((P.f - 0.5) / 0.5, 0, 1)))
+						em:SetColor(P.V.cid, ROCK:Lerp(MOLT, P.glow ^ 1.5))
 					end
 				end
 			end)
 		end
 		moon.core.Transparency = 0.05
-		moon.core.Size = V3(R * 0.62, R * 0.62, R * 0.62)
+		moon.core.Size = V3(R * 0.5, R * 0.5, R * 0.5)
 		every(token, 2.5, function(a)
 			moon.core.Color = Color3.fromRGB(255, 250, 230):Lerp(Color3.fromRGB(255, 110, 40), a)
 		end)
@@ -954,13 +1127,13 @@ return function(E)
 			spaceOn(c)
 			local away, side = c.data.away, c.data.side
 			camScript(c, {
-				-- plano aberto da colisao (Lua inteira)
+				-- plano de perfil: a silhueta mostra a metade que foi arrancada
 				{ 0, function()
-					return CFrame.lookAt(M - away * (R * 4.2) - side * (R * 1.8) + V3(0, R * 0.6, 0), M:Lerp(pos, 0.3))
+					return CFrame.lookAt(M - side * (R * 4.4) - away * (R * 0.8) + V3(0, R * 0.7, 0), M:Lerp(pos, 0.25))
 				end, 3, true, 58 },
 				-- camera lenta orbitando: metade da Lua destruida, rochas flutuando, a Terra ao fundo
 				{ 1.4, function(t)
-					local ang = 0.6 + t * 0.12
+					local ang = 1.15 + t * 0.07
 					local camP = M + (-away * cos(ang) - side * sin(ang)) * R * 3.4 + V3(0, R * 1.1, 0)
 					return CFrame.lookAt(camP, M)
 				end, 2, true, 62 },
@@ -1036,148 +1209,169 @@ return function(E)
 		end
 	end
 
+	-- salto: o chao inteiro da area se parte (cratera, placas erguidas, blocos arremessados, poeira, ondas)
 	FX["WhiteHoleMoon:leap"] = function(d, token)
 		local c = castOf(token)
-		local from, to = d.from, d.to
-		local dur = tonumber(d.dur) or 5
-		if typeof(from) ~= "Vector3" or typeof(to) ~= "Vector3" then
+		local from = d.from
+		local dur = tonumber(d.dur) or 1
+		if typeof(from) ~= "Vector3" then
 			return
 		end
 		local low = lowQ()
 		local me = c.data.me
 		local gy, gmat, gcol = groundInfo(from)
 		local g = V3(from.X, gy, from.Z)
-		-- o chao se parte: cratera com placas erguidas, blocos do proprio chao arremessados, poeira, ondas
-		VFXKit.impact(g + V3(0, 2, 0), W, 3.4)
-		VFXKit.shockRing(g + V3(0, 0.4, 0), 60, W, 0.8)
-		VFXKit.shockRing(g + V3(0, 0.6, 0), 36, GOLD, 0.6)
-		VFXKit.groundCrack(g + V3(0, 0.5, 0), 26, Color3.fromRGB(255, 230, 180), 3)
-		local pit = own(token, part({ Shape = Enum.PartType.Cylinder, Size = V3(0.4, 22, 22), CFrame = CF(g + V3(0, 0.05, 0)) * CFrame.Angles(0, 0, math.pi / 2),
-			Color = gcol:Lerp(Color3.new(0, 0, 0), 0.7) }))
+		VFXKit.impact(g + V3(0, 2, 0), W, 3.6)
+		VFXKit.shockRing(g + V3(0, 0.4, 0), 80, W, 0.9)
+		VFXKit.shockRing(g + V3(0, 0.6, 0), 46, GOLD, 0.7)
+		VFXKit.groundCrack(g + V3(0, 0.5, 0), 34, Color3.fromRGB(255, 230, 180), 3.5)
+		local pit = own(token, part({ Shape = Enum.PartType.Cylinder, Size = V3(0.4, 34, 34), CFrame = CF(g + V3(0, 0.05, 0)) * CFrame.Angles(0, 0, math.pi / 2),
+			Color = gcol:Lerp(Color3.new(0, 0, 0), 0.72) }))
 		pit.Material = gmat
-		every(token, 5, function(a)
+		every(token, 6, function(a)
 			pit.Transparency = clamp((a - 0.85) / 0.15, 0, 1)
 		end)
-		for i = 1, (if low then 10 else 20) do
-			local n = if low then 10 else 20
-			local ang = (i + rand() * 0.5) / n * math.pi * 2
-			local rr = 9 + rand() * 4
-			local p = g + V3(cos(ang), 0, sin(ang)) * rr
-			local sz = 3 + rand() * 3
-			local slab = own(token, part({ Size = V3(sz * 1.3, sz * 0.4, sz), Color = gcol, Material = gmat }))
-			slab.Material = gmat
-			local base = CFrame.lookAt(V3(p.X, gy, p.Z), V3(g.X, gy, g.Z)) * CFrame.Angles(rad(35 + rand() * 30), rad(rand() * 30 - 15), 0)
-			every(token, 5, function(a, _, t)
-				local k = clamp(t / 0.12, 0, 1)
-				local back = 1 + 2.3 * (k - 1) ^ 3 + 1.3 * (k - 1) ^ 2
-				slab.CFrame = base * CF(0, -sz * 0.45 * (1 - back) - clamp((a - 0.85) / 0.15, 0, 1) * sz, 0)
-			end)
+		for ring = 1, 2 do
+			local n = if low then 10 else (if ring == 1 then 18 else 28)
+			for i = 1, n do
+				local ang = (i + rand() * 0.5) / n * math.pi * 2
+				local rr = (if ring == 1 then 13 else 24) + rand() * 5
+				local p = g + V3(cos(ang), 0, sin(ang)) * rr
+				local sz = (if ring == 1 then 4.5 else 3.2) + rand() * 3
+				local slab = own(token, part({ Size = V3(sz * 1.3, sz * 0.4, sz), Color = gcol, Material = gmat }))
+				slab.Material = gmat
+				local base = CFrame.lookAt(V3(p.X, gy, p.Z), V3(g.X, gy, g.Z)) * CFrame.Angles(rad((if ring == 1 then 45 else 25) + rand() * 25), rad(rand() * 30 - 15), 0)
+				every(token, 6, function(a, _, t)
+					local k = clamp((t - ring * 0.04) / 0.12, 0, 1)
+					local back = 1 + 2.3 * (k - 1) ^ 3 + 1.3 * (k - 1) ^ 2
+					slab.CFrame = base * CF(0, -sz * 0.45 * (1 - back) - clamp((a - 0.85) / 0.15, 0, 1) * sz, 0)
+				end)
+			end
 		end
-		for _ = 1, (if low then 10 else 26) do
-			local s = 1.2 + rand() * 3.4
+		for _ = 1, (if low then 12 else 34) do
+			local s = 1.4 + rand() * 4
 			local rock = own(token, part({ Size = V3(s, s * 0.8, s), Color = gcol, Material = gmat }))
 			rock.Material = gmat
-			local v = V3(rand() - 0.5, 1.2 + rand(), rand() - 0.5).Unit * (40 + rand() * 50)
+			local v = V3(rand() - 0.5, 1.1 + rand(), rand() - 0.5).Unit * (45 + rand() * 60)
 			local spin = V3(rand() * 6, rand() * 6, rand() * 6)
-			every(token, 3, function(a, _, t)
-				rock.CFrame = CF(g + V3(0, 1.5, 0) + v * t + V3(0, -38 * t * t, 0)) * CFrame.Angles(spin.X * t, spin.Y * t, spin.Z * t)
+			every(token, 3.5, function(a, _, t)
+				rock.CFrame = CF(g + V3(0, 1.5, 0) + v * t + V3(0, -36 * t * t, 0)) * CFrame.Angles(spin.X * t, spin.Y * t, spin.Z * t)
 				rock.Transparency = clamp((a - 0.85) / 0.15, 0, 1)
 			end)
 		end
-		local h = own(token, part({ Transparency = 1, Size = V3(8, 1, 8), CFrame = CF(g + V3(0, 1, 0)) }))
+		local h = own(token, part({ Transparency = 1, Size = V3(10, 1, 10), CFrame = CF(g + V3(0, 1, 0)) }))
 		local du = emitter(h, {
-			Texture = TEX.Smoke, Color = ColorSequence.new(Color3.fromRGB(235, 225, 210), gcol), Size = ns(8, 22),
-			Transparency = ns(0.3, 1), Lifetime = NumberRange.new(1.4, 2.2), Speed = NumberRange.new(40, 70), Drag = 2,
+			Texture = TEX.Smoke, Color = ColorSequence.new(Color3.fromRGB(235, 225, 210), gcol), Size = ns(10, 26),
+			Transparency = ns(0.3, 1), Lifetime = NumberRange.new(1.6, 2.4), Speed = NumberRange.new(50, 85), Drag = 2,
 			SpreadAngle = Vector2.new(10, 180), EmissionDirection = Enum.NormalId.Right, Rotation = NumberRange.new(0, 360),
 			LightEmission = 0.1, LightInfluence = 0.6,
 		})
-		du:Emit(if low then 12 else 30)
-		if near(g, 240) then
-			VFXKit.screenFlash(W, if me then 0.55 else 0.25, 0.3)
+		du:Emit(if low then 14 else 36)
+		if near(g, 260) then
+			VFXKit.screenFlash(W, if me then 0.6 else 0.3, 0.3)
 		end
-		shake(g, 3)
-		sfx(BOOM, g, 1, 0.45)
-		sfx(BOOM, g, 1, 0.7)
-		local ch = c.data.char
-		local rp = rootOf(ch)
-		if rp then
-			local a0 = Instance.new("Attachment")
-			a0.Position = V3(0, 2.5, 0)
-			a0.Parent = rp
-			local a1 = Instance.new("Attachment")
-			a1.Position = V3(0, -2.5, 0)
-			a1.Parent = rp
-			local tr = Instance.new("Trail")
-			tr.Attachment0, tr.Attachment1 = a0, a1
-			tr.Texture = TEX.Trail
-			tr.LightEmission = 1
-			tr.Brightness = 3
-			tr.Lifetime = 1
-			tr.FaceCamera = true
-			tr.Color = ColorSequence.new(W, GOLD)
-			tr.Transparency = ns(0.1, 1)
-			tr.WidthScale = ns(1, 3)
-			tr.Parent = rp
-			own(token, a0)
-			own(token, a1)
-			own(token, tr)
-		end
-		local crossed, clouds = false, false
-		every(token, dur, function(a)
-			local rpp = rootOf(ch)
-			if not rpp then
-				return
-			end
-			local alt = rpp.Position.Y - from.Y
-			if not clouds and alt > 380 then
-				clouds = true
-				VFXKit.shockRing(rpp.Position, 70, W, 0.6)
-				sfx(BOOM, rpp.Position, 0.7, 0.6)
-			end
-			if me and not crossed and (alt > 1500 or a > 0.4) then
-				crossed = true
-				flashTo(c, W, 0.85, 0.06, 0.05, 0.45)
-				task.delay(0.08, function()
-					spaceOn(c)
-				end)
-			end
-		end)
+		shake(g, 3.4)
+		sfx(BOOM, g, 1, 0.4)
+		sfx(BOOM, g, 1, 0.62)
 		if me then
+			local ch = c.data.char
 			local away, side = c.data.away, c.data.side
-			local S = c.data.S
 			camScript(c, {
+				-- a camera acompanha a subida de lado (sem ficar presa sob as copas), com a cratera abaixo
 				{ 0, function()
 					local rpp = rootOf(ch)
 					if not rpp then
 						return nil
 					end
-					return CFrame.lookAt(g + away * 18 - side * 14 + V3(0, 3, 0), rpp.Position + V3(0, 4, 0))
-				end, 9, true, 66 },
-				{ 0.8, function()
-					local rpp = rootOf(ch)
-					if not rpp then
-						return nil
-					end
-					local dirv = (to - rpp.Position)
-					dirv = if dirv.Magnitude > 1 then dirv.Unit else V3(0, 1, 0)
-					return CFrame.lookAt(rpp.Position - dirv * 30 + side * 8 + V3(0, 4, 0), rpp.Position + dirv * 60)
-				end, 7, true, 84 },
-				{ 2.3, function(t)
-					local rpp = rootOf(ch)
-					local pp = if rpp then rpp.Position else S
-					local camP = S + side * 600 - away * 300 + V3(0, 60 + t * 25, 0)
-					return CFrame.lookAt(camP, pp:Lerp(c.data.M, 0.3))
-				end, 2, true, 68 },
-				{ 3.7, function()
-					local rpp = rootOf(ch)
-					if not rpp then
-						return nil
-					end
-					return CFrame.lookAt(rpp.Position - away * 40 + side * 14 + V3(0, 10, 0), c.data.M)
-				end, 5, true, 70 },
+					local h = math.max(0, rpp.Position.Y - g.Y)
+					local camP = g + away * (24 + h * 0.25) - side * (20 + h * 0.2) + V3(0, 4 + h * 0.8, 0)
+					return CFrame.lookAt(camP, rpp.Position:Lerp(g, 0.3) + V3(0, 3, 0))
+				end, 10, true, 72 },
 			})
-			VFXKit.speedLines(W, 2.2, 0.9)
 		end
+	end
+
+	-- no espaco o personagem sai da atmosfera da Terra como uma estrela brilhante (visto de longe), e voa ate a Lua
+	FX["WhiteHoleMoon:star"] = function(d, token)
+		local c = castOf(token)
+		local from, to = d.from, d.to
+		local dur = tonumber(d.dur) or 3.8
+		if typeof(from) ~= "Vector3" or typeof(to) ~= "Vector3" or not c.data.me then
+			return
+		end
+		local low = lowQ()
+		spaceOn(c)
+		flashTo(c, W, 1, 0.04, 0.08, 0.5)
+		local ch = c.data.char
+		local host = own(token, part({ Transparency = 1, Size = V3(1, 1, 1), CFrame = CF(from) }))
+		local g1P, g1BB, g1 = bb("PlayerStar", from, 90, TX3.Star, Color3.fromRGB(255, 246, 225), 5)
+		own(token, g1P)
+		local g2P, g2BB, g2 = bb("PlayerStar2", from, 60, TX3.Star, Color3.fromRGB(255, 214, 140), 3)
+		own(token, g2P)
+		local g3P, g3BB, g3 = bb("PlayerStarGlow", from, 140, TEX.Glow, Color3.fromRGB(255, 230, 180), 2)
+		own(token, g3P)
+		g3.ImageTransparency = 0.35
+		local a0 = Instance.new("Attachment")
+		a0.Position = V3(0, 6, 0)
+		a0.Parent = host
+		local a1 = Instance.new("Attachment")
+		a1.Position = V3(0, -6, 0)
+		a1.Parent = host
+		local tr = Instance.new("Trail")
+		tr.Attachment0, tr.Attachment1 = a0, a1
+		tr.Texture = TEX.Trail
+		tr.LightEmission = 1
+		tr.Brightness = 4
+		tr.Lifetime = 1.6
+		tr.FaceCamera = true
+		tr.Color = ColorSequence.new(Color3.fromRGB(255, 250, 235), GOLD)
+		tr.Transparency = ns(0.05, 1)
+		tr.WidthScale = ns(1, 0.2)
+		tr.Parent = host
+		local sparks = emitter(host, {
+			Texture = TEX.Glow, Color = ColorSequence.new(W, GOLD), Size = ns(3, 0.4), LightEmission = 1, Brightness = 5,
+			Lifetime = NumberRange.new(0.8, 1.4), Speed = NumberRange.new(2, 8), Rate = if low then 20 else 60, SpreadAngle = Vector2.new(180, 180),
+		})
+		local L = light(host, Color3.fromRGB(255, 230, 180), 60, 6)
+		every(token, dur + 0.8, function(a, _, t)
+			local rpp = rootOf(ch)
+			local p = if rpp then rpp.Position else from
+			host.CFrame = CF(p)
+			for _, P in ipairs({ g1P, g2P, g3P }) do
+				P.CFrame = CF(p)
+			end
+			local fade = 1 - clamp((t - dur) / 0.8, 0, 1)
+			local pulse = 1 + 0.12 * sin(t * 11) + 0.06 * sin(t * 27)
+			g1BB.Size = UDim2.new(90 * pulse * fade + 0.1, 150 * pulse * fade, 90 * pulse * fade + 0.1, 150 * pulse * fade)
+			g1.Rotation = t * 8
+			g2BB.Size = UDim2.new(60 * pulse * fade + 0.1, 90 * pulse * fade, 60 * pulse * fade + 0.1, 90 * pulse * fade)
+			g2.Rotation = 45 - t * 14
+			g3BB.Size = UDim2.new(140 * fade + 0.1, 110 * fade, 140 * fade + 0.1, 110 * fade)
+			L.Brightness = 6 * fade
+			sparks.Rate = (if low then 20 else 60) * fade
+			tr.Enabled = fade > 0.2
+		end)
+		local away, side = c.data.away, c.data.side
+		local E, RE = c.data.E, c.data.earthR
+		camScript(c, {
+			-- de longe: a Terra imensa e a estrela nascendo da atmosfera
+			{ 0, function(t)
+				local rpp = rootOf(ch)
+				local p = if rpp then rpp.Position else from
+				local camP = E + (from - E).Unit * (RE + 900) - side * 1300 - away * 700 + V3(0, 200 + t * 40, 0)
+				return CFrame.lookAt(camP, p:Lerp(E, 0.25))
+			end, 3, true, 58 },
+			-- mais perto: a estrela cruzando o espaco com a Lua partida ao fundo
+			{ dur * 0.55, function()
+				local rpp = rootOf(ch)
+				local p = if rpp then rpp.Position else to
+				local dir = (to - p)
+				dir = if dir.Magnitude > 1 then dir.Unit else away
+				return CFrame.lookAt(p - dir * 160 + side * 60 + V3(0, 30, 0), c.data.M)
+			end, 4, true, 66 },
+		})
+		sfx(BOOM, from, 0.9, 0.5)
+		sfx(WHOOSH, from, 1, 0.5)
 	end
 
 	-------------------------------------------------------------------------
@@ -1208,36 +1402,79 @@ return function(E)
 		end
 	end
 
+	-- o sistema solar inteiro: a camera se afasta do personagem, passa por Saturno, vai em direcao ao Sol e termina num
+	-- plano bem alto com as orbitas, os planetas e as galaxias ao fundo; depois mergulha de volta
 	FX["WhiteHoleMoon:solar"] = function(d, token)
 		local c = castOf(token)
-		local dur = tonumber(d.dur) or 5.5
+		local dur = tonumber(d.dur) or 7
 		local SO = c.data.solar
 		if not c.data.me or not SO then
 			return
 		end
+		SO.buildOrbits()
 		local ch = c.data.char
-		local S = c.data.S
+		local E, M = c.data.E, c.data.M
 		local away, side = c.data.away, c.data.side
-		local sunPos = SO.sunPos
-		-- a camera se afasta do personagem ate mostrar o Sol, os planetas e as orbitas; depois mergulha de volta
-		local far = S + (sunPos - S) * 0.35 + (V3(0, 1, 0) * 0.9 - away * 0.4 + side * 0.2).Unit * 6200
-		every(token, dur, function(a)
-			local k = if a < 0.15 then a / 0.15 elseif a > 0.85 then (1 - a) / 0.15 else 1
-			SO.setOrbits(smooth(k))
-		end)
+		local S0 = SO.sunPos
+		local sat = SO.saturn.Position
+		local sunDir = (S0 - E).Unit
+		local flat = (sunDir * V3(1, 0, 1)).Unit
+		local function charPos()
+			local rpp = rootOf(ch)
+			return if rpp then rpp.Position else M
+		end
+		local wp = {
+			{ t = 0, p = function()
+				return charPos() - away * 40 + side * 18 + V3(0, 8, 0)
+			end, l = function()
+				return charPos():Lerp(M, 0.3)
+			end },
+			{ t = 0.16, p = function()
+				return E - away * 2600 + side * 1200 + V3(0, 2200, 0)
+			end, l = function()
+				return E:Lerp(M, 0.4)
+			end },
+			{ t = 0.36, p = function()
+				return sat + (E - sat).Unit * 2600 + V3(0, 600, 0)
+			end, l = function()
+				return sat
+			end },
+			{ t = 0.56, p = function()
+				return E + sunDir * 2600 + side * 800 + V3(0, 500, 0)
+			end, l = function()
+				return S0
+			end },
+			-- bem alto sobre a ecliptica: o Sol no centro, as orbitas e os planetas ao redor
+			{ t = 0.8, p = function()
+				return S0 - flat * 9000 + V3(0, 21000, 0) -- (a engine nao desenha pecas a mais de ~30 mil studs)
+			end, l = function()
+				return S0 - flat * 2500
+			end },
+			{ t = 1.0, p = function()
+				return charPos() - away * 40 + side * 18 + V3(0, 8, 0)
+			end, l = function()
+				return charPos():Lerp(M, 0.3)
+			end },
+		}
 		local t0 = os.clock()
 		camShot(c, function()
-			local rpp = rootOf(ch)
-			local pp = if rpp then rpp.Position else S
-			local t = (os.clock() - t0) / dur
-			local out = if t < 0.45 then smooth(t / 0.45) elseif t < 0.7 then 1 else 1 - smooth((t - 0.7) / 0.3)
-			local near0 = pp - away * 30 + side * 14 + V3(0, 6, 0)
-			local camP = near0:Lerp(far, out ^ 1.4)
-			local look = pp:Lerp(S:Lerp(sunPos, 0.45), out)
-			return CFrame.lookAt(camP, look)
-		end, 3.5, false)
-		c.data.fov = 72
-		sfx(WHOOSH, S, 0.6, 0.3)
+			local k = clamp((os.clock() - t0) / dur, 0, 1)
+			local i = 1
+			while i < #wp - 1 and k > wp[i + 1].t do
+				i += 1
+			end
+			local A, B = wp[i], wp[i + 1]
+			local f = smooth((k - A.t) / (B.t - A.t))
+			local p = A.p():Lerp(B.p(), f)
+			local l = A.l():Lerp(B.l(), f)
+			return CFrame.lookAt(p, l)
+		end, 40, true)
+		c.data.fov = 70
+		every(token, dur, function(a)
+			local o = if a < 0.6 then 0 elseif a < 0.72 then (a - 0.6) / 0.12 elseif a < 0.9 then 1 else (1 - a) / 0.1
+			SO.setOrbits(smooth(o))
+		end)
+		sfx(WHOOSH, E, 0.6, 0.3)
 	end
 
 	-------------------------------------------------------------------------
@@ -1464,13 +1701,14 @@ return function(E)
 		sfx(BOOM, M, 1, 0.42)
 	end
 
+	-- a explosao da Lua e absorvida e some: tudo e sugado para um ponto
 	FX["WhiteHoleMoon:absorb"] = function(d, token)
 		local c = castOf(token)
 		local moon = c.data.moon
 		if not moon then
 			return
 		end
-		local dur = tonumber(d.dur) or 0.9
+		local dur = tonumber(d.dur) or 0.8
 		local low = lowQ()
 		local M, R = moon.M, moon.R
 		for _, D in ipairs(moon.debris) do
@@ -1480,194 +1718,195 @@ return function(E)
 			every(token, dur, function(a, _, t)
 				local e = a * a * a
 				D.p.CFrame = CF(p0.Position:Lerp(M, e)) * p0.Rotation * CFrame.Angles(t * 6, t * 4, 0)
-				D.p.Size = s0 * (1 - 0.9 * e)
+				D.p.Size = s0 * (1 - 0.95 * e)
 				D.p.Color = Color3.fromRGB(255, 120, 120):Lerp(W, e)
 			end, function()
 				D.p.Transparency = 1
 			end)
 		end
 		every(token, dur, function(a)
-			local s = R * 0.62 * (1 - a * a) + 2
+			local s = R * 0.62 * (1 - a * a) + 0.5
 			moon.core.Size = V3(s, s, s)
+		end, function()
+			moon.core.Transparency = 1
 		end)
-		local sh = own(token, part({ Transparency = 1, Size = V3(R * 6, R * 6, R * 6), CFrame = CF(M) }))
+		local sh = own(token, part({ Transparency = 1, Size = V3(R * 7, R * 7, R * 7), CFrame = CF(M) }))
 		local streak = emitter(sh, {
-			Texture = TEX.Line or TEX.Spark, Color = ColorSequence.new(W, Color3.fromRGB(255, 120, 130)), Size = ns(4, 1),
-			Lifetime = NumberRange.new(0.3, 0.4), Speed = NumberRange.new(-R * 9, -R * 7), LightEmission = 1, Brightness = 4,
+			Texture = TEX.Line or TEX.Spark, Color = ColorSequence.new(W, Color3.fromRGB(255, 140, 140)), Size = ns(5, 1),
+			Lifetime = NumberRange.new(0.3, 0.4), Speed = NumberRange.new(-R * 11, -R * 9), LightEmission = 1, Brightness = 4,
 			Shape = Enum.ParticleEmitterShape.Sphere, ShapeInOut = Enum.ParticleEmitterShapeInOut.InAndOut,
 			ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface, Orientation = Enum.ParticleOrientation.VelocityParallel,
-			Squash = NumberSequence.new(-4), Rate = if low then 60 else 160,
+			Squash = NumberSequence.new(-4), Rate = if low then 70 else 200,
 		})
 		task.delay(dur, function()
 			streak.Rate = 0
 		end)
-		if c.data.me then
-			flashTo(c, Color3.new(0, 0, 0), 0.6, dur * 0.85, 0.05, 0.2)
-		end
 		moon.hl.FillTransparency = 1
 		moon.hl.OutlineTransparency = 1
 		moon.halo.ImageTransparency = 1
-		sfx(WHOOSH, M, 1, 0.22)
+		sfx(WHOOSH, M, 1, 0.2)
 	end
 
-	-------------------------------------------------------------------------
-	-- FASE 5: buraco branco colossal (estilo disco de acrecao com lente): sombra central, disco branco imenso
-	-- girando (passa na frente e atras da sombra), anel de lente sempre virado para a camera (o arco que contorna por
-	-- cima e por baixo), anel de fotons, brilho e estrelas arrastadas pela rotacao
-	-------------------------------------------------------------------------
+	-- 1,5 s de silencio no vacuo: escuro, so um ponto de luz pulsando como um coracao
+	FX["WhiteHoleMoon:silence"] = function(d, token)
+		local c = castOf(token)
+		local dur = tonumber(d.dur) or 1.5
+		if not c.data.me then
+			return
+		end
+		local M = c.data.M
+		local pP, pBB, pImg = bb("SilencePoint", M, 4, TX3.Star, W, 6)
+		own(token, pP)
+		every(token, dur, function(a, _, t)
+			local beat = math.exp(-((t % 0.5) / 0.08)) -- batimento
+			local s = 40 + 140 * beat + 60 * a
+			pBB.Size = UDim2.fromScale(s, s)
+			pImg.Rotation = t * 20
+		end, function()
+			pP:Destroy()
+		end)
+		local O = overlay(c)
+		if O then
+			O.frame.BackgroundColor3 = Color3.new(0, 0, 0)
+			every(token, dur, function(a)
+				O.frame.BackgroundTransparency = 1 - 0.55 * smooth(a / 0.3)
+			end)
+		end
+		local away, side = c.data.away, c.data.side
+		local t0 = os.clock()
+		camShot(c, function()
+			local t = os.clock() - t0
+			return CFrame.lookAt(M - away * (1100 - t * 160) + side * 260 + V3(0, 90, 0), M)
+		end, 3, true)
+		c.data.fov = 60
+		for i = 1, 3 do
+			task.delay((i - 1) * 0.5, function()
+				sfx(BOOM, M, 0.35, 0.16)
+			end)
+		end
+	end
+
+	-- a energia absorvida e liberada com impacto colossal e nasce o buraco branco: imagem com lente gravitacional real
+	-- (ray tracing) em 4 quadros cruzados suavemente (o disco gira), brilho, estrelas arrastadas
 	FX["WhiteHoleMoon:hole"] = function(d, token)
 		local c = castOf(token)
 		local pos = d.pos
-		if typeof(pos) ~= "Vector3" then
+		local grow = tonumber(d.grow) or 2
+		if typeof(pos) ~= "Vector3" or not c.data.me then
 			return
 		end
-		local grow = tonumber(d.grow) or 2.3
 		local low = lowQ()
 		local away, side = c.data.away, c.data.side
-		local WH = { pos = pos, collapse = 0 }
+		local WH = { pos = pos, collapse = 0, size = 2300 }
 		c.data.wh = WH
-		local Rh = 190
-		local shadow = own(token, part({ Shape = Enum.PartType.Ball, Size = V3(1, 1, 1), CFrame = CF(pos), Color = Color3.new(0, 0, 0) }))
-		shadow.Material = Enum.Material.SmoothPlastic
-		shadow.Transparency = 0
-		local axis = (V3(0, 1, 0) + away * 0.18).Unit
-		local diskTilt = CFrame.fromMatrix(pos, side, axis)
-		local disk, dl = VFXKit.plane("WhiteHoleDisk", diskTilt, Vector2.new(1, 1), TXP.Disk, W, 1.25)
-		own(token, disk)
-		local disk2, dl2 = VFXKit.plane("WhiteHoleDisk2", diskTilt * CF(0, 0.6, 0), Vector2.new(1, 1), TXP.Disk, Color3.fromRGB(220, 235, 255), 0.8)
-		own(token, disk2)
-		local lensP, lensBB, lensImg = bb("WhiteHoleLens", pos, 4, TXP.Disk, W, 1.5)
-		own(token, lensP)
-		local ringP, ringBB, ringImg = bb("WhiteHolePhoton", pos, 4, TEX.Ring, W, 4)
-		own(token, ringP)
-		local glowP, glowBB, glowImg = bb("WhiteHoleGlow", pos, 4, TEX.Glow, Color3.fromRGB(235, 242, 255), 1.4)
-		own(token, glowP)
-		local oh = own(token, part({ Transparency = 1, Size = V3(Rh * 2, 20, Rh * 2), CFrame = diskTilt }))
+		local O = overlay(c)
+		if O then
+			O.frame.BackgroundTransparency = 1
+		end
+		-- liberacao: clarao, ondas, raios
+		flashTo(c, W, 1, 0.03, 0.15, 0.9)
+		camKick(c, 12)
+		for i = 1, 4 do
+			local tilt = CFrame.Angles(rad(rand() * 160), rad(rand() * 160), 0)
+			task.delay(i * 0.05, function()
+				VFXKit.shockRing(pos, 600 + i * 150, if i % 2 == 0 then CYAN else W, 1.4, tilt)
+			end)
+		end
+		local shell = VFXKit.part("ReleaseShell", V3(1, 1, 1), CF(pos))
+		shell.Shape = Enum.PartType.Ball
+		shell.Material = Enum.Material.ForceField
+		shell.Color = W
+		shell.Parent = VFXKit.folder()
+		VFXKit.animate(shell, 1.6, function(k)
+			local dd = 2040 * ease3(k)
+			shell.Size = V3(dd, dd, dd)
+			shell.Transparency = 0.1 + 0.9 * k
+		end)
+		-- o buraco branco (billboard com a imagem renderizada); dois rotulos cruzando os quadros = rotacao suave
+		local hP, hBB = bb("WhiteHoleImage", pos, 4, TX3.WhiteHole, W, 2.2)
+		own(token, hP)
+		local labA = hBB:FindFirstChildOfClass("ImageLabel")
+		labA.ImageRectSize = Vector2.new(512, 512)
+		local labB = labA:Clone()
+		labB.Parent = hBB
+		local function frameOff(i)
+			i = i % 4
+			return Vector2.new((i % 2) * 512, math.floor(i / 2) * 512)
+		end
+		local gP, gBB, gImg = bb("WhiteHoleGlow", pos, 4, TEX.Glow, Color3.fromRGB(240, 245, 255), 1.3)
+		own(token, gP)
+		gImg.ImageTransparency = 0.55
+		local oh = own(token, part({ Transparency = 1, Size = V3(900, 20, 900), CFrame = CF(pos) }))
 		local stars = emitter(oh, {
-			Texture = TEX.Line or TEX.Spark, Color = ColorSequence.new(W, CYAN), Size = ns(5, 1), LightEmission = 1, Brightness = 3,
-			Lifetime = NumberRange.new(1, 1.8), Speed = NumberRange.new(Rh * 2, Rh * 4), Rate = 0, SpreadAngle = Vector2.new(4, 180),
+			Texture = TEX.Line or TEX.Spark, Color = ColorSequence.new(W, CYAN), Size = ns(8, 1), LightEmission = 1, Brightness = 3,
+			Lifetime = NumberRange.new(1, 1.8), Speed = NumberRange.new(400, 800), Rate = 0, SpreadAngle = Vector2.new(4, 180),
 			Orientation = Enum.ParticleOrientation.VelocityParallel, Squash = NumberSequence.new(-5), EmissionDirection = Enum.NormalId.Right,
 			Shape = Enum.ParticleEmitterShape.Disc,
 		})
-		every(token, 9, function(a, dt, t)
+		local fps = 7
+		every(token, 9, function(_, _, t)
 			local g = ease3(t / grow)
-			local col = WH.collapse
-			local sc = g * (1 - col)
-			local pulse = 1 + 0.03 * sin(t * 5)
-			local sh = Rh * 2 * sc + 0.1
-			shadow.Size = V3(sh, sh, sh)
-			local dd = math.min(2048, Rh * 11 * sc * pulse) + 0.1
-			disk.Size = V3(dd, 0.05, dd)
-			disk.CFrame = diskTilt
-			disk2.Size = V3(dd * 0.92, 0.05, dd * 0.92)
-			disk2.CFrame = diskTilt * CF(0, 0.6, 0)
-			for _, im in ipairs(dl) do
-				im.Rotation = -t * 22 * (1 + 3 * col)
-			end
-			for _, im in ipairs(dl2) do
-				im.Rotation = -t * 34 * (1 + 3 * col)
-				im.ImageTransparency = 0.5
-			end
-			for _, im in ipairs(dl) do
-				im.ImageTransparency = 0.15
-			end
-			local ls = Rh * 4.4 * sc * pulse + 0.1
-			lensBB.Size = UDim2.fromScale(ls, ls)
-			lensImg.Rotation = t * 18
-			local rs = Rh * 2.35 * sc + 0.1
-			ringBB.Size = UDim2.fromScale(rs, rs)
-			ringImg.Rotation = -t * 40
-			local gs = Rh * 9 * sc + 0.1
-			glowBB.Size = UDim2.fromScale(gs, gs)
-			glowImg.ImageTransparency = 0.55
-			oh.CFrame = diskTilt * CFrame.Angles(0, t * 0.6, 0)
-			stars.Rate = (if low then 30 else 80) * sc
+			local sc = g * (1 - WH.collapse)
+			local s = WH.size * sc + 0.1
+			hBB.Size = UDim2.fromScale(s, s)
+			local f = t * fps
+			local i = math.floor(f)
+			local fr = f - i
+			labA.ImageRectOffset = frameOff(i)
+			labB.ImageRectOffset = frameOff(i + 1)
+			labA.ImageTransparency = 0
+			labB.ImageTransparency = 1 - fr
+			gBB.Size = UDim2.fromScale(s * 2.2, s * 2.2)
+			oh.CFrame = CF(pos) * CFrame.Angles(0, t * 0.6, 0)
+			stars.Rate = (if low then 30 else 90) * sc
 		end)
-		if c.data.me then
-			flashTo(c, W, 1, 0.05, 0.12, 1.0)
-			camKick(c, 6)
-			local t0 = os.clock()
-			camShot(c, function()
-				local t = os.clock() - t0
-				local ang = 0.35 + t * 0.05
-				local camP = pos - (away * cos(ang) + side * sin(ang)) * Rh * 9 + axis * Rh * 0.9
-				return CFrame.lookAt(camP, pos)
-			end, 2, true)
-			c.data.fov = 70
-		end
-		sfx(BOOM, pos, 1, 0.22)
-		sfx(WHOOSH, pos, 1, 0.26)
+		local t0 = os.clock()
+		camShot(c, function()
+			local t = os.clock() - t0
+			local dist = 2600 - 300 * smooth(t / 2)
+			return CFrame.lookAt(pos - away * dist + side * (120 * sin(t * 0.3)) + V3(0, 60, 0), pos)
+		end, 2, true)
+		c.data.fov = 66
+		sfx(BOOM, pos, 1, 0.2)
+		sfx(BOOM, pos, 1, 0.3)
+		sfx(WHOOSH, pos, 1, 0.25)
 	end
 
-	FX["WhiteHoleMoon:pull"] = function(d, token)
+	-- o buraco branco gira: planos de escala (o personagem minusculo diante dele)
+	FX["WhiteHoleMoon:spin"] = function(d, token)
 		local c = castOf(token)
 		local WH = c.data.wh
-		if not WH then
+		if not WH or not c.data.me then
 			return
 		end
-		local trH = own(token, part({ Transparency = 1, Size = V3(0.2, 0.2, 0.2) }))
-		local a0 = Instance.new("Attachment")
-		a0.Position = V3(0, 3, 0)
-		a0.Parent = trH
-		local a1 = Instance.new("Attachment")
-		a1.Position = V3(0, -3, 0)
-		a1.Parent = trH
-		local tr = Instance.new("Trail")
-		tr.Attachment0, tr.Attachment1 = a0, a1
-		tr.Texture = TEX.Trail
-		tr.LightEmission = 1
-		tr.Brightness = 3
-		tr.Lifetime = 1.2
-		tr.FaceCamera = true
-		tr.Color = ColorSequence.new(W, CYAN)
-		tr.Transparency = ns(0.1, 1)
-		tr.WidthScale = ns(1, 3)
-		tr.Parent = trH
-		every(token, (tonumber(d.dur) or 4) + 0.5, function()
-			local p = modelPos(c.data.target)
-			if p then
-				trH.CFrame = CF(p)
-			end
-		end)
-		if c.data.me then
-			local ch = c.data.char
-			local away, side = c.data.away, c.data.side
-			camScript(c, {
-				-- plano colossal: o disco quase de lado, o alvo minusculo girando preso
-				{ 0, function(t)
-					local camP = WH.pos - away * 1500 + side * (420 - t * 30) + V3(0, 160, 0)
-					return CFrame.lookAt(camP, WH.pos)
-				end, 3, true, 60 },
-				-- acompanhando o alvo na rotacao
-				{ 1.6, function()
-					local p = modelPos(c.data.target) or WH.pos
-					local toC = (WH.pos - p)
-					toC = if toC.Magnitude > 1 then toC.Unit else away
-					return CFrame.lookAt(p - toC * 90 + V3(0, 30, 0), p:Lerp(WH.pos, 0.5))
-				end, 4, true, 74 },
-				-- personagem em silhueta no primeiro plano, buraco branco gigante atras
-				{ 2.9, function()
-					local rpp = rootOf(ch)
-					local base = if rpp then rpp.Position else WH.pos - away * 600
-					return CFrame.lookAt(base - away * 30 + side * 12 + V3(0, 5, 0), WH.pos)
-				end, 3, true, 62 },
-			})
-		end
-		sfx(WHOOSH, WH.pos, 1, 0.35)
+		local ch = c.data.char
+		local away, side = c.data.away, c.data.side
+		local pos = WH.pos
+		camScript(c, {
+			{ 0, function(t)
+				return CFrame.lookAt(pos - away * (2300 + t * 60) - side * 500 + V3(0, 140, 0), pos)
+			end, 2, true, 60 },
+			{ 2.0, function()
+				local rpp = rootOf(ch)
+				local base = if rpp then rpp.Position else pos - away * 600
+				return CFrame.lookAt(base - away * 28 + side * 10 + V3(0, 4, 0), pos)
+			end, 3, true, 60 },
+		})
+		sfx(WHOOSH, pos, 0.8, 0.22)
 	end
 
-	-------------------------------------------------------------------------
-	-- FASE 6: a mao se fecha -> colapso -> explosao colossal (preparacao, apice, dissipacao lenta)
-	-------------------------------------------------------------------------
+	-- a mao se fecha: o buraco branco absorve tudo (rochas, luz, estrelas) e encolhe num ponto
 	FX["WhiteHoleMoon:collapse"] = function(d, token)
 		local c = castOf(token)
 		local WH = c.data.wh
-		local dur = tonumber(d.dur) or 0.5
-		if not WH then
+		local dur = tonumber(d.dur) or 1.6
+		if not WH or not c.data.me then
 			return
 		end
+		local low = lowQ()
+		local pos = WH.pos
 		every(token, dur, function(a)
-			WH.collapse = a * a
+			WH.collapse = a ^ 2.2
 			c.data.handScale = 1 + 2.5 * a
 		end)
 		local DH = c.data.darkHand
@@ -1676,30 +1915,50 @@ return function(E)
 			DH.blk.Rate = 0
 			DH.red.Rate = 0
 		end
-		if c.data.me then
-			local away, side = c.data.away, c.data.side
-			camShot(c, function()
+		local sh = own(token, part({ Transparency = 1, Size = V3(5000, 5000, 5000), CFrame = CF(pos) }))
+		local suck = emitter(sh, {
+			Texture = TEX.Line or TEX.Spark, Color = ColorSequence.new(W, CYAN), Size = ns(12, 2), Lifetime = NumberRange.new(0.5, 0.7),
+			Speed = NumberRange.new(-7000, -5000), LightEmission = 1, Brightness = 4, Shape = Enum.ParticleEmitterShape.Sphere,
+			ShapeInOut = Enum.ParticleEmitterShapeInOut.InAndOut, ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface,
+			Orientation = Enum.ParticleOrientation.VelocityParallel, Squash = NumberSequence.new(-5), Rate = if low then 80 else 240,
+		})
+		task.delay(dur, function()
+			suck.Rate = 0
+		end)
+		local O = overlay(c)
+		if O then
+			O.frame.BackgroundColor3 = Color3.new(0, 0, 0)
+			every(token, dur, function(a)
+				O.frame.BackgroundTransparency = 1 - 0.6 * a * a
+			end)
+		end
+		local away, side = c.data.away, c.data.side
+		camScript(c, {
+			{ 0, function()
 				local p = handPos(c)
 				if not p then
 					return nil
 				end
-				return CFrame.lookAt(p - away * 6 + side * 4, p:Lerp(WH.pos, 0.02))
-			end, 12, true)
-			c.data.fov = 44
-			flashTo(c, Color3.new(0, 0, 0), 0.65, dur * 0.9, 0.05, 0.1)
-		end
-		sfx(SWING, WH.pos, 1, 0.45)
+				return CFrame.lookAt(p - away * 6 + side * 4, p:Lerp(pos, 0.01))
+			end, 12, true, 44 },
+			{ 0.5, function(t)
+				return CFrame.lookAt(pos - away * (2200 - t * 500) + side * 200 + V3(0, 80, 0), pos)
+			end, 4, true, 62 },
+		})
+		sfx(WHOOSH, pos, 1, 0.18)
+		sfx(SWING, pos, 1, 0.4)
 	end
 
+	-- hipernova: explosao de magnitude imensuravel (referencias: rompimento do choque, ondas esfericas, aneis triplos
+	-- como na SN 1987A, jatos bipolares, filamentos do remanescente, raios em cruz) que clareia a tela inteira
 	FX["WhiteHoleMoon:blast"] = function(d, token)
 		local c = castOf(token)
 		local pos = d.pos
-		if typeof(pos) ~= "Vector3" then
+		if typeof(pos) ~= "Vector3" or not c.data.me then
 			return
 		end
 		local low = lowQ()
-		local R = 190
-		local me = c.data.me
+		local away, side = c.data.away, c.data.side
 		local WH = c.data.wh
 		if WH then
 			WH.collapse = 1
@@ -1707,57 +1966,100 @@ return function(E)
 		if c.data.darkHand then
 			c.data.darkHand.orb:Destroy()
 		end
-		local core = VFXKit.part("WHBlastCore", V3(1, 1, 1), CF(pos))
+		local O = overlay(c)
+		if O then
+			O.frame.BackgroundColor3 = W
+			every(token, 2.4, function(_, _, t)
+				O.frame.BackgroundTransparency = if t < 0.35 then 0 else clamp((t - 0.35) / 2, 0, 1)
+			end)
+		end
+		local cc = Instance.new("ColorCorrectionEffect")
+		cc.Name = "HypernovaCC"
+		cc.Parent = Lighting
+		own(token, cc)
+		every(token, 4.5, function(a, _, t)
+			local f = math.exp(-t * 0.8)
+			cc.Brightness = 0.6 * f
+			cc.Contrast = 0.2 * f
+			cc.TintColor = W:Lerp(Color3.fromRGB(255, 240, 225), f)
+		end)
+		VFXKit.hitStop(0.25)
+		camKick(c, 18)
+		local axis = (V3(0, 1, 0) + side * 0.25).Unit
+		-- nucleo e raios em cruz
+		local core = VFXKit.part("HypernovaCore", V3(1, 1, 1), CF(pos))
 		core.Shape = Enum.PartType.Ball
 		core.Material = Enum.Material.Neon
 		core.Color = W
 		core.Parent = VFXKit.folder()
-		VFXKit.animate(core, 3, function(k)
-			local s = math.min(2000, R * 4 * ease3(k / 0.15) * (1 - k) ^ 0.6 + 1)
+		VFXKit.animate(core, 4, function(k)
+			local s = math.min(2040, 1800 * ease3(k / 0.12) * (1 - k) ^ 0.7 + 1)
 			core.Size = V3(s, s, s)
-			core.Color = W:Lerp(CYAN, k)
-			core.Transparency = 0.02 + 0.98 * k ^ 1.2
+			core.Color = W:Lerp(Color3.fromRGB(170, 210, 255), k)
+			core.Transparency = 0.02 + 0.98 * k ^ 1.3
 		end)
+		local spP, spBB, spImg = bb("HypernovaSpikes", pos, 4, TX3.Star, W, 6)
+		own(token, spP)
+		local sp2P, sp2BB, sp2Img = bb("HypernovaSpikes2", pos, 4, TX3.Star, Color3.fromRGB(200, 225, 255), 4)
+		own(token, sp2P)
+		every(token, 5, function(a, _, t)
+			local s = 26000 * ease3(t / 0.4) * (1 - a) ^ 0.5 + 1
+			spBB.Size = UDim2.fromScale(s, s)
+			spImg.Rotation = t * 4
+			spImg.ImageTransparency = a ^ 1.2
+			sp2BB.Size = UDim2.fromScale(s * 0.7, s * 0.7)
+			sp2Img.Rotation = 45 - t * 6
+			sp2Img.ImageTransparency = a ^ 1.1
+		end)
+		-- ondas esfericas
 		for i = 1, 3 do
-			local sh = VFXKit.part("WHBlastShell", V3(1, 1, 1), CF(pos))
+			local sh = VFXKit.part("HypernovaShell", V3(1, 1, 1), CF(pos))
 			sh.Shape = Enum.PartType.Ball
 			sh.Material = Enum.Material.ForceField
-			sh.Color = ({ W, CYAN, GOLD })[i]
+			sh.Color = ({ W, CYAN, Color3.fromRGB(255, 200, 150) })[i]
 			sh.Parent = VFXKit.folder()
-			task.delay((i - 1) * 0.15, function()
-				VFXKit.animate(sh, 3.2, function(k)
-					local dd = math.min(2040, R * (7 + i * 3) * ease3(k))
+			task.delay((i - 1) * 0.2, function()
+				VFXKit.animate(sh, 3.5, function(k)
+					local dd = 2040 * ease3(k)
 					sh.Size = V3(dd, dd, dd)
-					sh.Transparency = 0.1 + 0.9 * k
+					sh.Transparency = 0.05 + 0.95 * k
 				end)
 			end)
 		end
-		for i, G in ipairs({ { c = W, s = 9, t = 1.8, b = 6 }, { c = CYAN, s = 14, t = 2.8, b = 3 }, { c = GOLD, s = 20, t = 3.6, b = 1.6 },
-			{ c = Color3.fromRGB(160, 130, 255), s = 28, t = 4.2, b = 1 } }) do
-			if low and i == 4 then
-				break
+		-- remanescente: filamentos expandindo (laranja/vermelho por fora, azul por dentro)
+		local nP, nBB, nImg = bb("HypernovaNebula", pos, 4, TX3.Nebula, W, 2.6)
+		own(token, nP)
+		every(token, 6, function(a, _, t)
+			local s = 9000 * ease3(t / 3.5) + 1
+			nBB.Size = UDim2.fromScale(s, s)
+			nImg.Rotation = t * 3
+			nImg.ImageTransparency = 0.05 + 0.95 * clamp((a - 0.45) / 0.55, 0, 1)
+		end)
+		-- aneis triplos (equatorial + dois externos ao longo do eixo)
+		local ringDefs = { { off = 0, col = Color3.fromRGB(255, 220, 230), s = 1 }, { off = 700, col = Color3.fromRGB(255, 150, 170), s = 0.8 },
+			{ off = -700, col = Color3.fromRGB(255, 150, 170), s = 0.8 } }
+		for i, RD in ipairs(ringDefs) do
+			local cf0 = CFrame.fromMatrix(pos + axis * RD.off, side, axis)
+			local rp, labels = VFXKit.plane("HypernovaRing", cf0, Vector2.new(1, 1), TEX.Ring, RD.col, 3)
+			for _, l in ipairs(labels) do
+				l.Parent.MaxDistance = 1e6
 			end
-			local gP, gBB, gImg = bb("WHBlastGlow", pos, 4, TEX.Glow, G.c, G.b)
-			VFXKit.animate(gP, G.t, function(k)
-				local s = R * G.s * ease3(k / 0.18)
-				gBB.Size = UDim2.fromScale(s, s)
-				gImg.ImageTransparency = 0.05 + 0.95 * clamp((k - 0.2) / 0.8, 0, 1)
+			own(token, rp)
+			task.delay(0.2 + i * 0.1, function()
+				every(token, 4.5, function(a, _, t)
+					local s = math.min(2048, 2048 * RD.s * ease3(t / 1.6)) + 0.1
+					rp.Size = V3(s, 0.05, s)
+					rp.CFrame = cf0
+					for _, l in ipairs(labels) do
+						l.ImageTransparency = 0.1 + 0.9 * clamp((a - 0.4) / 0.6, 0, 1)
+					end
+				end)
 			end)
 		end
-		for i = 1, (if low then 3 else 7) do
-			local tilt = CFrame.Angles(rad(rand() * 180), rad(rand() * 180), 0)
-			task.delay(i * 0.06, function()
-				VFXKit.shockRing(pos, math.min(1000, R * (2.5 + i)), if i % 2 == 0 then CYAN else W, 1.6 + i * 0.2, tilt)
-			end)
-		end
+		-- jatos bipolares
 		local host = own(token, part({ Transparency = 1, Size = V3(0.2, 0.2, 0.2), CFrame = CFrame.identity }))
-		local rays = {}
-		local nr = if low then 10 else 24
-		for i = 1, nr do
-			local y = 1 - (i - 0.5) / nr * 2
-			local rr = math.sqrt(math.max(0, 1 - y * y))
-			local th = i * 2.39996
-			local dir = V3(cos(th) * rr, y, sin(th) * rr)
+		local jets = {}
+		for i, sg in ipairs({ 1, -1 }) do
 			local a0 = Instance.new("Attachment")
 			a0.Parent = host
 			local a1 = Instance.new("Attachment")
@@ -1767,50 +2069,39 @@ return function(E)
 			bm.Texture = TEX.Glow
 			bm.TextureMode = Enum.TextureMode.Stretch
 			bm.LightEmission = 1
-			bm.Brightness = 3
+			bm.Brightness = 4
 			bm.FaceCamera = true
-			bm.Color = ColorSequence.new(W, if i % 3 == 0 then GOLD else CYAN)
+			bm.Color = ColorSequence.new(W, Color3.fromRGB(170, 200, 255))
 			bm.Parent = host
-			rays[i] = { b = bm, a0 = a0, a1 = a1, dir = dir, len = R * (8 + rand() * 6) }
+			jets[i] = { b = bm, a0 = a0, a1 = a1, s = sg }
 		end
-		every(token, 3.2, function(a)
-			local g = ease3(a / 0.2)
-			for _, Rr in ipairs(rays) do
-				Rr.a0.Position = pos
-				Rr.a1.Position = pos + Rr.dir * Rr.len * g
-				Rr.b.Width0 = R * 0.6 * (1 - a) + 0.05
-				Rr.b.Width1 = R * 0.06 * (1 - a) + 0.05
+		every(token, 4, function(a)
+			local g = ease3(a / 0.3)
+			for _, J in ipairs(jets) do
+				J.a0.Position = pos
+				J.a1.Position = pos + axis * J.s * 9000 * g
+				J.b.Width0 = 700 * (1 - a) + 0.1
+				J.b.Width1 = 120 * (1 - a) + 0.1
 			end
 		end)
-		local sh2 = own(token, part({ Transparency = 1, Size = V3(R, R, R), CFrame = CF(pos) }))
+		-- poeira estelar
+		local sh2 = own(token, part({ Transparency = 1, Size = V3(400, 400, 400), CFrame = CF(pos) }))
 		local glit = emitter(sh2, {
-			Texture = TEX.Glow, Color = ColorSequence.new(W, CYAN, GOLD), Size = ns(8, 1), LightEmission = 1, Brightness = 4,
-			Lifetime = NumberRange.new(2.4, 3.8), Speed = NumberRange.new(R * 1.4, R * 3.4), Drag = 1, SpreadAngle = Vector2.new(180, 180),
+			Texture = TEX.Glow, Color = ColorSequence.new(W, CYAN, Color3.fromRGB(255, 190, 150)), Size = ns(30, 4), LightEmission = 1, Brightness = 5,
+			Lifetime = NumberRange.new(2.5, 4), Speed = NumberRange.new(900, 2200), Drag = 0.8, SpreadAngle = Vector2.new(180, 180),
 			Shape = Enum.ParticleEmitterShape.Sphere,
 		})
-		glit:Emit(if low then 60 else 180)
-		local cl = emitter(sh2, {
-			Texture = TEX.Smoke, Color = ColorSequence.new(W, Color3.fromRGB(190, 210, 255), Color3.fromRGB(160, 130, 255)), Size = ns(R * 0.5, R * 1.8),
-			Transparency = ns(0.3, 1), Lifetime = NumberRange.new(3, 4.2), Speed = NumberRange.new(R * 0.8, R * 1.6), Drag = 1.2,
-			SpreadAngle = Vector2.new(180, 180), LightEmission = 0.6, Rotation = NumberRange.new(0, 360), Shape = Enum.ParticleEmitterShape.Sphere,
-		})
-		cl:Emit(if low then 10 else 26)
-		sfx(BOOM, pos, 1, 0.18)
-		sfx(BOOM, pos, 1, 0.26)
-		sfx(HIT, pos, 1, 0.35)
-		if me then
-			VFXKit.hitStop(0.22)
-			flashTo(c, W, 1, 0.04, 0.3, 1.4)
-			camKick(c, 16)
-			local away, side = c.data.away, c.data.side
-			local t0 = os.clock()
-			camShot(c, function()
-				local t = os.clock() - t0
-				local dist = R * (9 + 3 * t)
-				return CFrame.lookAt(pos - away * dist + side * dist * 0.35 + V3(0, dist * 0.2, 0), pos)
-			end, 3, true)
-			c.data.fov = 80
-		end
+		glit:Emit(if low then 80 else 220)
+		sfx(BOOM, pos, 1, 0.15)
+		sfx(BOOM, pos, 1, 0.22)
+		sfx(HIT, pos, 1, 0.3)
+		local t0 = os.clock()
+		camShot(c, function()
+			local t = os.clock() - t0
+			local dist = 2600 + 1500 * t
+			return CFrame.lookAt(pos - away * dist + side * dist * 0.3 + V3(0, dist * 0.18, 0), pos)
+		end, 3, true)
+		c.data.fov = 78
 	end
 
 	-------------------------------------------------------------------------
@@ -1878,17 +2169,27 @@ return function(E)
 				if not rpp then
 					return nil
 				end
-				local tp = if typeof(tH) == "Vector3" then tH else rpp.Position + rpp.CFrame.LookVector * 10
-				local dir = ((tp - rpp.Position) * V3(1, 0, 1))
+				-- enquanto a posicao do servidor ainda nao chegou (personagem la no espaco), usa a posicao de casa
+				local me = rpp.Position
+				if typeof(home) == "Vector3" and (me - home).Magnitude > 200 then
+					me = home
+				end
+				local tp = if typeof(tH) == "Vector3" then tH else me + rpp.CFrame.LookVector * 10
+				local dir = ((tp - me) * V3(1, 0, 1))
 				dir = if dir.Magnitude > 0.1 then dir.Unit else rpp.CFrame.LookVector
 				local sd = dir:Cross(V3(0, 1, 0))
-				local mid = (rpp.Position + tp) / 2
+				local mid = (me + tp) / 2
 				return CFrame.lookAt(mid - sd * 26 - dir * 6 + V3(0, 12, 0), mid)
 			end, 6, true)
 			c.data.fov = 66
 			if O then
-				every(token, 1, function(a, _, t)
-					local e = ease3(a)
+				local readyT
+				every(token, 2.2, function(_, _, t)
+					local rpp = rootOf(ch)
+					if not readyT and (t > 1.2 or (rpp and typeof(home) == "Vector3" and (rpp.Position - home).Magnitude < 80)) then
+						readyT = t
+					end
+					local e = if readyT then ease3(clamp((t - readyT) / 0.8, 0, 1)) else 0
 					O.frame.BackgroundTransparency = e
 					O.vortex.ImageTransparency = 0.05 + 0.95 * e
 					O.vortex.Size = UDim2.fromScale(3.6 + 2 * e, 3.6 + 2 * e)

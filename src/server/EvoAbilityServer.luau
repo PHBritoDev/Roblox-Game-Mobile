@@ -1005,12 +1005,14 @@ RUN.DivineRelease = function(ctx)
 	ctx:at(ab.lock)
 end
 
--- 13) FORMA SUPREMA — ULTIMATE O Buraco Branco (~41 s). Palco espacial temporario acima da arena: a Terra fica
--- abaixo, a Lua a frente, o Sol e os planetas do sistema solar ao redor (tudo so no cliente; o mapa nao muda).
--- Fases: 1) golpe e lancamento do alvo ate a Lua (atravessa nuvens e atmosfera) e colisao que parte metade da Lua;
--- 2) volta a Terra, preparacao e salto que quebra o chao; 3) chegada diante da Lua partida + plano do sistema solar;
--- 4) mao erguida, a Lua escurece, explode e e absorvida; 5) buraco branco colossal, alvo preso na rotacao;
--- 6) a mao fecha: colapso e explosao colossal; 7) transicao dimensional e retorno com tudo restaurado.
+-- 13) FORMA SUPREMA — ULTIMATE O Buraco Branco (~43 s). O espaco e um palco proprio, LONGE da arena (9000 studs
+-- acima): la ficam a Terra (planeta), a Lua, o Sol e os planetas do sistema solar, criados so no cliente de quem
+-- lancou. Nada do mapa muda. Fases: 1) foco nitido nos dois, teletransporte atras do alvo e golpe colossal: o alvo
+-- dispara para o ceu e, no espaco, sai da atmosfera da Terra em velocidade absurda ate colidir com a Lua (metade dela
+-- se parte); 2) de volta a arena: carga e salto que destroi a area; visto de longe, o personagem sai da atmosfera
+-- como uma estrela brilhante; 3) chegada e o sistema solar inteiro; 4) a Lua explode, a explosao e absorvida, 1,5 s
+-- de silencio e tudo e liberado: nasce o buraco branco; 5) ele gira; 6) ele absorve tudo e explode numa hipernova;
+-- 7) transicao dimensional e retorno com tudo restaurado.
 RUN.WhiteHoleMoon = function(ctx)
 	local ab = ctx.ab
 	local tgt = ctx.target
@@ -1022,14 +1024,18 @@ RUN.WhiteHoleMoon = function(ctx)
 	ctx.restore = { [tgt] = tHome }
 	local away = unitFlat(T0 - homeCF.Position, ctx.aim)
 	local side = away:Cross(Vector3.yAxis).Unit
-	local S = homeCF.Position + Vector3.new(0, ab.stageUp, 0)
+	-- palco espacial: Terra (planeta) com a Lua a frente
+	local E = homeCF.Position + Vector3.new(0, ab.spaceUp, 0)
+	local RE = ab.earthR
 	local R = ab.moonR
-	local M = S + away * ab.moonDist + Vector3.new(0, ab.moonUp, 0)
-	local MI = M - away * R * 0.92 + Vector3.new(0, R * 0.12, 0)
-	local hover = M - away * (R + ab.hoverGap) + side * 70 + Vector3.new(0, 30, 0)
-	local TF = MI - away * 70 - side * 40 + Vector3.new(0, 26, 0)
-	ctx:fx("start", { S = S, moon = M, r = R, away = away, home = homeCF.Position, tHome = tHome, target = tgt.model, lock = ab.lock })
-	-- o alvo atravessa a cinematica inteira: golpes que matariam antes da hora ficam para a explosao final
+	local M = E + away * ab.moonDist + Vector3.new(0, ab.moonUp, 0)
+	local toMoon = (M - E).Unit
+	local MI = M - toMoon * R * 0.92
+	local exitT = E + (toMoon + Vector3.new(0, 0.25, 0)).Unit * (RE + 30)
+	local exitP = E + (toMoon + side * 0.35 + Vector3.new(0, 0.3, 0)).Unit * (RE + 30)
+	local hover = M - toMoon * (R + ab.hoverGap) + side * 80 + Vector3.new(0, 40, 0)
+	local TF = MI - toMoon * 80 - side * 50 + Vector3.new(0, 30, 0)
+	ctx:fx("start", { E = E, earthR = RE, moon = M, r = R, away = away, home = homeCF.Position, tHome = tHome, target = tgt.model, lock = ab.lock })
 	local deferred = {}
 	local function cineHit(mult, key)
 		if not tgt.alive then
@@ -1041,7 +1047,7 @@ RUN.WhiteHoleMoon = function(ctx)
 			table.insert(deferred, { mult = mult, key = key })
 		end
 	end
-	-- FASE 1 — surge atras do alvo, golpe colossal e lancamento
+	-- FASE 1 — teletransporte atras do alvo e golpe
 	ctx.char:SetAttribute("AbHidden", true)
 	if not ctx:at(ab.appearT) then
 		return
@@ -1055,19 +1061,20 @@ RUN.WhiteHoleMoon = function(ctx)
 		return
 	end
 	cineHit(ab.dmgStrike, "strike")
-	local P1 = T0 + Vector3.new(0, ab.stageUp * 0.95, 0) + away * 60
-	local function launchAt(a)
-		local e = a ^ 1.35
-		local q0 = T0:Lerp(P1, e)
-		local q1 = P1:Lerp(MI, e)
-		return q0:Lerp(q1, e)
-	end
+	local up1 = T0 + Vector3.new(0, ab.riseH, 0) + away * 30
 	ctx:control(tgt, function(t)
-		local a = math.clamp(t / ab.flyDur, 0, 1)
-		return CFrame.new(launchAt(a)) * CFrame.Angles(a * 22, a * 13, 0)
+		if t < ab.riseDur then
+			local a = (t / ab.riseDur) ^ 1.6
+			return CFrame.new(T0:Lerp(up1, a)) * CFrame.Angles(a * 8, a * 5, 0)
+		end
+		local a = math.clamp((t - ab.riseDur) / ab.flyDur, 0, 1)
+		local e = a ^ 1.25
+		local mid = exitT:Lerp(MI, 0.5) + Vector3.new(0, 120, 0)
+		local p = exitT:Lerp(mid, e):Lerp(mid:Lerp(MI, e), e)
+		return CFrame.new(p) * CFrame.Angles(t * 14, t * 9, 0)
 	end, false)
-	ctx:fx("launch", { from = T0, p1 = P1, to = MI, dur = ab.flyDur, target = tgt.model })
-	if not ctx:at(ab.strikeT + ab.flyDur) then
+	ctx:fx("launch", { from = T0, up = up1, rise = ab.riseDur, exit = exitT, to = MI, dur = ab.flyDur, target = tgt.model })
+	if not ctx:at(ab.strikeT + ab.riseDur + ab.flyDur) then
 		return
 	end
 	ctx:control(tgt, function()
@@ -1075,7 +1082,7 @@ RUN.WhiteHoleMoon = function(ctx)
 	end, false)
 	cineHit(ab.dmgMoon, "moon")
 	ctx:fx("moonHit", { pos = MI, moon = M })
-	-- FASE 2 — de volta a Terra: preparacao e salto que quebra o chao
+	-- FASE 2 — arena: carga e salto que destroi a area; no espaco, sai da atmosfera como uma estrela
 	if not ctx:at(ab.camBackT) then
 		return
 	end
@@ -1086,10 +1093,16 @@ RUN.WhiteHoleMoon = function(ctx)
 	end
 	ctx.char:SetAttribute("AbilityFlying", true)
 	ctx:act("AB_FlyRise", 1)
-	ctx:move({ kind = "path", from = behind, to = hover, dur = ab.leapDur, ease = "in", face = away, hold = true })
-	ctx:fx("leap", { from = behind, to = hover, dur = ab.leapDur })
-	-- FASE 3 — chegada; o alvo sai da cratera e flutua diante da Lua; plano do sistema solar
-	if not ctx:at(ab.leapT + ab.leapDur) then
+	local up2 = behind + Vector3.new(0, ab.riseH, 0)
+	ctx:move({ kind = "path", from = behind, to = up2, dur = ab.leapRise, ease = "in", face = away, hold = true })
+	ctx:fx("leap", { from = behind, up = up2, dur = ab.leapRise })
+	if not ctx:at(ab.leapT + ab.leapRise) then
+		return
+	end
+	ctx:move({ kind = "path", from = exitP, to = hover, dur = ab.starDur, ease = "out", face = toMoon, hold = true })
+	ctx:fx("star", { from = exitP, to = hover, dur = ab.starDur })
+	-- FASE 3 — chegada e o sistema solar
+	if not ctx:at(ab.leapT + ab.leapRise + ab.starDur) then
 		return
 	end
 	ctx:control(tgt, function(t)
@@ -1102,7 +1115,7 @@ RUN.WhiteHoleMoon = function(ctx)
 		return
 	end
 	ctx:fx("solar", { dur = ab.handT - ab.solarT })
-	-- FASE 4 — mao erguida, a Lua escurece, explode e a explosao e absorvida
+	-- FASE 4 — mao erguida; a Lua escurece e explode; a explosao e absorvida; silencio; liberacao: nasce o buraco branco
 	if not ctx:at(ab.handT) then
 		return
 	end
@@ -1119,32 +1132,21 @@ RUN.WhiteHoleMoon = function(ctx)
 	if not ctx:at(ab.absorbT) then
 		return
 	end
-	ctx:fx("absorb", { dur = ab.holeT - ab.absorbT })
-	-- FASE 5 — o buraco branco colossal; o alvo e puxado e preso na rotacao
+	ctx:hide(tgt, true)
+	ctx:fx("absorb", { dur = ab.silenceT - ab.absorbT })
+	if not ctx:at(ab.silenceT) then
+		return
+	end
+	ctx:fx("silence", { dur = ab.holeT - ab.silenceT })
 	if not ctx:at(ab.holeT) then
 		return
 	end
-	ctx:fx("hole", { pos = M, grow = ab.pullT - ab.holeT })
-	if not ctx:at(ab.pullT) then
+	ctx:fx("hole", { pos = M, grow = ab.spinT - ab.holeT })
+	if not ctx:at(ab.spinT) then
 		return
 	end
-	local r0 = (TF - M).Magnitude
-	local ang0 = math.atan2((TF - M):Dot(side), (TF - M):Dot(-away))
-	local orbitEnd = ab.closeT + 0.45 - ab.pullT
-	ctx:control(tgt, function(t)
-		local a = math.clamp(t / ab.pullDur, 0, 1)
-		local e = 1 - (1 - a) ^ 2
-		local rr = r0 + (ab.orbitR - r0) * e
-		local ang = ang0 + t * (0.5 + 1.6 * e)
-		local p = M + (-away * math.cos(ang) + side * math.sin(ang)) * rr + Vector3.new(0, math.sin(t * 1.3) * 14 * e, 0)
-		if t > orbitEnd - 0.45 then
-			local k = math.clamp((t - (orbitEnd - 0.45)) / 0.45, 0, 1)
-			p = p:Lerp(M, k * k)
-		end
-		return CFrame.new(p) * CFrame.Angles(t * 3, t * 5, t * 2)
-	end, false)
-	ctx:fx("pull", { dur = ab.closeT - ab.pullT, orbitR = ab.orbitR })
-	-- FASE 6 — a mao se fecha: colapso e explosao colossal (preparacao, apice, dissipacao)
+	ctx:fx("spin", { dur = ab.closeT - ab.spinT })
+	-- FASE 6 — a mao se fecha: o buraco branco absorve tudo e explode (hipernova)
 	if not ctx:at(ab.closeT) then
 		return
 	end
@@ -1153,7 +1155,6 @@ RUN.WhiteHoleMoon = function(ctx)
 	if not ctx:at(ab.blastT) then
 		return
 	end
-	ctx:hide(tgt, true)
 	for _, h in ipairs(deferred) do
 		if tgt.alive then
 			ctx:hit(tgt, h.mult, h.key, true, nil)
