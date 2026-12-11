@@ -2615,31 +2615,8 @@ require(script:WaitForChild("FXSky"))({
 	rig = rig,
 })
 
--- ========== 13) FINAL — ULTIMATE Buraco Branco Lunar ==========
--- Lua cinematografica temporaria (so desta conjuracao): casca de blocos de rocha + nucleo luminoso.
-local function buildMoon(token, center)
-	local m = { chunks = {}, center = center }
-	local R = 80
-	m.core = own(token, part({ Shape = Enum.PartType.Ball, Size = V3(R * 1.7, R * 1.7, R * 1.7), CFrame = CF(center), Color = Color3.fromRGB(210, 226, 255), Material = Enum.Material.Neon, Transparency = 0.1 }))
-	local gold = 2.39996
-	local n = 46
-	for i = 1, n do
-		local y = 1 - (i - 0.5) / n * 2
-		local rr = math.sqrt(1 - y * y)
-		local th = gold * i
-		local dir = V3(cos(th) * rr, y, sin(th) * rr)
-		local s = 38 + rand() * 10
-		local ch = own(token, part({ Shape = Enum.PartType.Ball, Size = V3(s, s, s), CFrame = CF(center + dir * (R - s * 0.32)),
-			Color = Color3.fromRGB(196, 196, 204):Lerp(Color3.fromRGB(150, 150, 162), rand()), Material = Enum.Material.Slate }))
-		m.chunks[i] = { p = ch, dir = dir, s = s }
-	end
-	local glowP, _, glowImg = VFXKit.billboard("MoonHalo", center, R * 4.6, TEX.Glow, Color3.fromRGB(210, 226, 255), 1.5)
-	own(token, glowP)
-	glowImg.ImageTransparency = 0.45
-	m.halo = glowImg
-	m.R = R
-	return m
-end
+-- camera/tinta legadas (o roteador ainda as chama no fim de qualquer habilidade por seguranca)
+
 local savedCam = nil
 local camFn = nil
 local camConn = nil
@@ -2702,308 +2679,54 @@ local function ultTint(on)
 		kill(cc, 0.7)
 	end
 end
-FX["WhiteHoleMoon:start"] = function(d, token)
-	local moon = d.moon
-	if typeof(moon) ~= "Vector3" then
-		return
-	end
-	local c = castOf(token)
-	c.data.moon = buildMoon(token, moon)
-	c.data.home = d.home
-	if isMe(d) then
-		c.onEnd = function()
-			camRestore()
-			ultTint(false)
-		end
-	end
-	local root = rootOf(d.char)
-	if root then
-		VFXKit.emit("Smoke", root.Position, 12, Color3.fromRGB(230, 236, 255))
-		VFXKit.impact(root.Position, HOLY, 1.2)
-	end
-end
-FX["WhiteHoleMoon:appear"] = function(d, token)
-	local pos = d.pos
-	if typeof(pos) ~= "Vector3" then
-		return
-	end
-	VFXKit.impact(pos, HOLY, 1.6)
-	VFXKit.shockRing(pos - V3(0, 2.5, 0), 10, SKYB, 0.35)
-	sfx(LUNGE, pos, 0.8, 1.3)
-end
-FX["WhiteHoleMoon:launch"] = function(d, token)
-	local c = castOf(token)
-	local tModel = d.target
-	local tr = typeof(tModel) == "Instance" and tModel:FindFirstChild("HumanoidRootPart")
-	local dur = tonumber(d.dur) or 1.5
-	local from = if typeof(d.from) == "Vector3" then d.from elseif tr then tr.Position else Vector3.zero
-	VFXKit.impact(from, HOLY, 2.4)
-	VFXKit.shockRing(from, 18, HOLY, 0.4, CFrame.Angles(math.pi / 2, 0, 0))
-	shake(from, 1.5)
-	sfx(BOOM, from, 1, 1.0)
-	if tr then
-		local host = own(token, part({ Transparency = 1, Size = V3(2, 2, 2), CFrame = tr.CFrame }))
-		addTrail(token, host, HOLY, SKYB, 0.6, 2.4)
-		every(token, dur, function()
-			if tr.Parent then
-				host.CFrame = tr.CFrame
-			end
-		end)
-	end
-	if isMe(d) and tr then
-		local moon = c.data.moon and c.data.moon.center or d.moon
-		camTake(function()
-			if not tr.Parent then
-				return nil
-			end
-			local p = tr.Position
-			local toMoon = (moon - p)
-			local dir = if toMoon.Magnitude > 1 then toMoon.Unit else V3(0, 1, 0)
-			return CFrame.lookAt(p - dir * 36 + V3(0, 10, 0), p + dir * 30)
-		end)
-	end
-end
-FX["WhiteHoleMoon:moonHit"] = function(d, token)
-	local c = castOf(token)
-	local M = c.data.moon
-	local pos = d.pos
-	if not M or typeof(pos) ~= "Vector3" then
-		return
-	end
-	local hitDir = (pos - M.center).Unit
-	blast(token, pos, 60, HOLY, Color3.fromRGB(200, 200, 215), { crack = false })
-	-- metade da lua destruida: os blocos do lado atingido explodem para fora e revelam o nucleo
-	for _, C in ipairs(M.chunks) do
-		if C.dir:Dot(hitDir) > -0.05 then
-			C.gone = true
-			local v = (C.dir + hitDir * 0.6).Unit * (120 + rand() * 90)
-			local p0 = C.p.Position
-			local sp = V3(rand() * 2, rand() * 2, rand() * 2)
-			every(token, 2.6, function(a, _, t)
-				C.p.CFrame = CF(p0 + v * t) * CFrame.Angles(sp.X * t, sp.Y * t, sp.Z * t)
-				C.p.Transparency = clamp((a - 0.6) / 0.4, 0, 1)
-			end)
-		end
-	end
-	tw(M.core, 0.4, { Color = Color3.fromRGB(255, 255, 255) })
-	if isMe(d) then
-		VFXKit.screenFlash(HOLY, 0.5, 0.5)
-		VFXKit.shake(1.5)
-	end
-	sfx(BOOM, pos, 1, 0.6)
-end
-FX["WhiteHoleMoon:camBack"] = function(d, token)
-	if not isMe(d) then
-		return
-	end
-	local char = d.char
-	camTake(function()
-		local rp = rootOf(char)
-		if not rp then
-			return nil
-		end
-		return CFrame.lookAt(rp.Position - rp.CFrame.LookVector * 22 + V3(0, 9, 0), rp.Position + rp.CFrame.LookVector * 20 + V3(0, 6, 0))
-	end)
-end
-FX["WhiteHoleMoon:leap"] = function(d, token)
-	local char = d.char
-	local root = rootOf(char)
-	local c = castOf(token)
-	if root then
-		VFXKit.shockRing(root.Position - V3(0, 2.5, 0), 20, HOLY, 0.5)
-		VFXKit.emit("Petals", root.Position, 20, HOLY)
-		local host = own(token, part({ Transparency = 1, Size = V3(2, 4, 2), CFrame = root.CFrame }))
-		addTrail(token, host, HOLY, GOLD, 0.6, 2)
-		every(token, tonumber(d.dur) or 1.3, function()
-			local rp = rootOf(char)
-			if rp then
-				host.CFrame = rp.CFrame
-			end
-		end)
-	end
-	if isMe(d) then
-		local moon = c.data.moon and c.data.moon.center or d.moon
-		camTake(function()
-			local rp = rootOf(char)
-			if not rp then
-				return nil
-			end
-			local dir = (moon - rp.Position).Unit
-			return CFrame.lookAt(rp.Position - dir * 30 + V3(0, 12, 0), moon)
-		end)
-	end
-	sfx(WHOOSH, root and root.Position or Vector3.zero, 0.9, 0.7)
-end
-FX["WhiteHoleMoon:dark"] = function(d, token)
-	local c = castOf(token)
-	local M = c.data.moon
-	if M then
-		for _, C in ipairs(M.chunks) do
-			if not C.gone then
-				tw(C.p, 0.8, { Color = Color3.fromRGB(40, 38, 56) })
-			end
-		end
-		tw(M.core, 0.8, { Color = Color3.fromRGB(70, 50, 120), Transparency = 0.2 })
-		tw(M.halo, 0.8, { ImageColor3 = Color3.fromRGB(90, 70, 160), ImageTransparency = 0.6 })
-	end
-	if isMe(d) then
-		ultTint(true)
-		local char = d.char
-		local moon = M and M.center
-		camTake(function()
-			local rp = rootOf(char)
-			if not rp or not moon then
-				return nil
-			end
-			local dir = (moon - rp.Position).Unit
-			local side = dir:Cross(V3(0, 1, 0)).Unit
-			return CFrame.lookAt(rp.Position - dir * 26 + side * 14 + V3(0, 4, 0), (rp.Position + moon) / 2)
-		end)
-	end
-end
-FX["WhiteHoleMoon:hole"] = function(d, token)
-	local pos = d.pos
-	if typeof(pos) ~= "Vector3" then
-		return
-	end
-	local c = castOf(token)
-	local core = own(token, part({ Shape = Enum.PartType.Ball, Size = V3(1, 1, 1), CFrame = CF(pos), Color = Color3.new(1, 1, 1) }))
-	light(core, HOLY, 60, 8)
-	local discs = {}
-	for i = 1, 3 do
-		local p, labels = VFXKit.plane("WhiteHoleDisc", CF(pos), Vector2.new(10, 10), TEX.Ring, if i == 2 then SKYB else HOLY, 3)
-		own(token, p)
-		discs[i] = { p = p, labels = labels, tilt = CFrame.Angles(rad(70 + i * 8), rad(i * 30), 0) }
-	end
-	local suck = emitter(core, { Texture = TEX.Glow, Color = cs(HOLY, SKYB), Size = ns(1.6, 0.2), Lifetime = NumberRange.new(0.6, 0.9), Rate = 80,
-		Speed = NumberRange.new(30, 45), Shape = Enum.ParticleEmitterShape.Sphere, ShapeInOut = Enum.ParticleEmitterShapeInOut.Inward, Brightness = 5 })
-	c.data.hole = { core = core, discs = discs, suck = suck }
-	every(token, 2.2, function(a, _, t)
-		if c.data.collapsing then
-			return
-		end
-		local g = 1 - (1 - clamp(t / 0.6, 0, 1)) ^ 3
-		local s = 26 * g * (1 + 0.04 * sin(t * 12))
-		core.Size = V3(s, s, s)
-		core.Parent = folder
-		for i, D in ipairs(discs) do
-			local ds = s * (2.6 + i * 0.5)
-			D.p.Size = V3(ds, 0.05, ds)
-			D.p.CFrame = CF(pos) * D.tilt * CFrame.Angles(0, t * (2 + i), 0)
-			for _, img in ipairs(D.labels) do
-				img.ImageTransparency = 0.2 + 0.1 * i
-			end
-		end
-		suck.Size = ns(1.6 * g + 0.2, 0.2)
-	end)
-	sfx(BOOM, pos, 0.7, 1.5)
-	if isMe(d) then
-		VFXKit.screenFlash(HOLY, 0.35, 0.4)
-	end
-end
-FX["WhiteHoleMoon:pull"] = function(d, token)
-	local tModel = d.target
-	local tr = typeof(tModel) == "Instance" and tModel:FindFirstChild("HumanoidRootPart")
-	if tr then
-		local host = own(token, part({ Transparency = 1, Size = V3(2, 2, 2), CFrame = tr.CFrame }))
-		addTrail(token, host, HOLY, SKYB, 0.4, 2)
-		every(token, tonumber(d.dur) or 1.3, function()
-			if tr.Parent then
-				host.CFrame = tr.CFrame
-			end
-		end)
-	end
-end
-FX["WhiteHoleMoon:collapse"] = function(d, token)
-	local c = castOf(token)
-	local H = c.data.hole
-	if not H then
-		return
-	end
-	c.data.collapsing = true
-	local s0 = H.core.Size.X
-	every(token, 0.3, function(a)
-		local s = s0 * (1 - a) ^ 2 + 0.5
-		H.core.Size = V3(s, s, s)
-		for _, D in ipairs(H.discs) do
-			D.p.Size = V3(s * 3, 0.05, s * 3)
-		end
-	end, function()
-		H.suck.Enabled = false
-	end)
-	sfx(LUNGE, H.core.Position, 0.9, 0.5)
-end
-FX["WhiteHoleMoon:blast"] = function(d, token)
-	local pos = d.pos
-	local c = castOf(token)
-	if typeof(pos) ~= "Vector3" then
-		return
-	end
-	local H = c.data.hole
-	if H then
-		H.core.Transparency = 1
-		for _, D in ipairs(H.discs) do
-			D.p:Destroy()
-		end
-	end
-	dome(token, pos, 240, HOLY, 1.4)
-	dome(token, pos, 140, SKYB, 1.0)
-	for i = 1, 4 do
-		task.delay(i * 0.1, function()
-			VFXKit.shockRing(pos, 120 + i * 60, if i % 2 == 0 then SKYB else HOLY, 0.9, CFrame.Angles(rad(rand() * 40), 0, rad(rand() * 40)))
-		end)
-	end
-	local M = c.data.moon
-	if M then
-		for _, C in ipairs(M.chunks) do
-			if not C.gone then
-				C.gone = true
-				local v = C.dir * (150 + rand() * 100)
-				local p0 = C.p.Position
-				every(token, 2.2, function(a, _, t)
-					C.p.CFrame = CF(p0 + v * t)
-					C.p.Transparency = a
-				end)
-			end
-		end
-		tw(M.core, 1.2, { Transparency = 1, Size = M.core.Size * 1.6 })
-		tw(M.halo, 1.2, { ImageTransparency = 1 })
-	end
-	if isMe(d) then
-		VFXKit.screenFlash(Color3.new(1, 1, 1), 0.85, 1.1)
-		VFXKit.shake(2.5)
-	end
-	sfx(BOOM, pos, 1, 0.4)
-end
-FX["WhiteHoleMoon:return"] = function(d, token)
-	local home = d.home
-	if typeof(home) == "Vector3" then
-		VFXKit.impact(home, HOLY, 1.6)
-		VFXKit.shockRing(home - V3(0, 2.5, 0), 14, HOLY, 0.5)
-	end
-	if typeof(d.tHome) == "Vector3" then
-		VFXKit.impact(d.tHome + V3(0, 3, 0), HOLY, 1.4)
-	end
-	if isMe(d) then
-		ultTint(false)
-		local char = d.char
-		camTake(function()
-			local rp = rootOf(char)
-			if not rp then
-				return nil
-			end
-			return CFrame.lookAt(rp.Position - rp.CFrame.LookVector * 18 + V3(0, 7, 0), rp.Position + V3(0, 2, 0))
-		end)
-	end
-end
-FX["WhiteHoleMoon:restore"] = function(d, token)
-	if isMe(d) then
-		camRestore()
-		ultTint(false)
-	end
-end
 
 
+
+-- ========== 13) FORMA SUPREMA — ULTIMATE O Buraco Branco (modulo FXUltimate) ==========
+require(script:WaitForChild("FXUltimate"))({
+	FX = FX,
+	V3 = V3,
+	CF = CF,
+	rad = rad,
+	sin = sin,
+	cos = cos,
+	clamp = clamp,
+	rand = rand,
+	own = own,
+	ownConn = ownConn,
+	castOf = castOf,
+	casts = casts,
+	cleanup = cleanup,
+	part = part,
+	tw = tw,
+	kill = kill,
+	every = every,
+	emitter = emitter,
+	ns = ns,
+	cs = cs,
+	light = light,
+	rootOf = rootOf,
+	bladeEnds = bladeEnds,
+	weaponOf = weaponOf,
+	isMe = isMe,
+	near = near,
+	shake = shake,
+	sfx = sfx,
+	fovKick = fovKick,
+	SWING = SWING,
+	LUNGE = LUNGE,
+	BOOM = BOOM,
+	HIT = HIT,
+	WHOOSH = WHOOSH,
+	VFXKit = VFXKit,
+	TEX = TEX,
+	RunService = RunService,
+	TweenService = TweenService,
+	Workspace = Workspace,
+	Debris = Debris,
+	folder = folder,
+	rig = rig,
+})
 
 ---------------------------------------------------------------------------
 -- roteamento dos eventos do servidor

@@ -1005,98 +1005,181 @@ RUN.DivineRelease = function(ctx)
 	ctx:at(ab.lock)
 end
 
--- 13) FINAL — ULTIMATE Buraco Branco Lunar (estado isolado por jogador; restaura posicao e camera; sem mudar o mapa)
+-- 13) FORMA SUPREMA — ULTIMATE O Buraco Branco. Sete fases em um palco espacial temporario acima da arena (nada do
+-- mapa e alterado; tudo volta ao lugar no fim, inclusive em cancelamento/morte via restoreCF/restore).
+-- 1) golpe pelas costas lanca o alvo ate a Lua (trajetoria visivel, atravessa a atmosfera) e ele colide (Lua parte)
+-- 2) camera volta a Terra: preparacao e salto colossal do personagem ate o espaco
+-- 3) encontro diante da Lua partida; mao livre erguida com energia escura
+-- 4) a Lua escurece, explode, a explosao e absorvida e nasce o buraco branco
+-- 5) o buraco branco gira; o alvo e puxado e preso na rotacao
+-- 6) a mao se fecha: colapso e explosao colossal (preparacao, apice, dissipacao)
+-- 7) transicao dimensional de volta a arena com posicoes, camera e controles restaurados
 RUN.WhiteHoleMoon = function(ctx)
 	local ab = ctx.ab
 	local tgt = ctx.target
 	ctx:iframes(ab.lock + 0.5)
 	local homeCF = ctx.root.CFrame
 	ctx.restoreCF = homeCF
-	local tHome = groundAt(tgt.root.Position)
+	local T0 = tgt.root.Position
+	local tHome = holdPos(tgt, T0)
 	ctx.restore = { [tgt] = tHome }
-	local away = unitFlat(tgt.root.Position - homeCF.Position, ctx.aim)
-	local moon = tHome + Vector3.new(0, ab.moonUp, 0) + away * ab.moonFar
-	ctx:fx("start", { moon = moon, home = homeCF.Position, tHome = tHome })
-	-- surge atras do alvo
+	local away = unitFlat(T0 - homeCF.Position, ctx.aim)
+	local side = away:Cross(Vector3.yAxis).Unit
+	local S = homeCF.Position + Vector3.new(0, ab.stageUp, 0)
+	local M = S + away * ab.moonDist
+	local R = ab.moonR
+	local MI = M - away * R * 0.9 + Vector3.new(0, R * 0.1, 0)
+	local hover = M - away * (R + ab.hoverGap) + side * 28 + Vector3.new(0, 14, 0)
+	local TF = MI - away * 34 + side * -18 + Vector3.new(0, 16, 0)
+	ctx:fx("start", { S = S, moon = M, r = R, away = away, home = homeCF.Position, tHome = tHome, target = tgt.model, lock = ab.lock })
+	-- o alvo precisa atravessar a cinematica inteira: golpes que matariam antes da hora ficam para a explosao final
+	-- (continuam sendo eventos de dano separados, cada um com sua chave)
+	local deferred = {}
+	local function cineHit(mult, key)
+		if not tgt.alive then
+			return
+		end
+		if (tgt.health or 0) > ctx:dmg(mult) * 1.6 then
+			ctx:hit(tgt, mult, key, true, nil)
+		else
+			table.insert(deferred, { mult = mult, key = key })
+		end
+	end
+	-- fase 1: surge atras do alvo e golpeia
 	ctx.char:SetAttribute("AbHidden", true)
 	if not ctx:at(ab.appearT) then
 		return
 	end
-	local behind = groundAt(tHome + away * 9) + Vector3.new(0, rootLift(ctx), 0)
+	local behind = holdPos(tgt, T0 + away * 9) + (if isAirborne(tgt) then Vector3.zero else Vector3.new(0, rootLift(ctx), 0))
 	ctx:move({ kind = "path", from = behind, to = behind, dur = 0.01, face = -away, hold = true })
 	ctx.char:SetAttribute("AbHidden", nil)
 	ctx:act("AB_UltStrike", 1)
-	ctx:fx("appear", { pos = behind })
+	ctx:fx("appear", { pos = behind, target = tgt.model })
 	if not ctx:at(ab.strikeT) then
 		return
 	end
-	ctx:hit(tgt, ab.dmgStrike, "strike", true, nil)
-	local tStart = tgt.root.Position
-	local moonSurf = moon - (moon - tStart).Unit * 70
+	cineHit(ab.dmgStrike, "strike")
+	-- trajetoria ate a Lua (curva de Bezier: sobe atravessando a atmosfera e encurva ate a face da Lua)
+	local P1 = T0 + Vector3.new(0, ab.stageUp * 0.75, 0) + away * 40
+	local function launchAt(a)
+		local e = a ^ 1.55
+		local q0 = T0:Lerp(P1, e)
+		local q1 = P1:Lerp(MI, e)
+		return q0:Lerp(q1, e)
+	end
 	ctx:control(tgt, function(t)
 		local a = math.clamp(t / ab.flyDur, 0, 1)
-		local e = a * a * (3 - 2 * a)
-		local p = tStart:Lerp(moonSurf, e) + Vector3.new(0, math.sin(a * math.pi) * 40, 0)
-		return CFrame.new(p) * CFrame.Angles(a * 9, a * 6, 0)
+		return CFrame.new(launchAt(a)) * CFrame.Angles(a * 14, a * 9, 0)
 	end, false)
-	ctx:fx("launch", { from = tStart, to = moonSurf, dur = ab.flyDur, moon = moon })
-	if not ctx:at(ab.moonHitT) then
+	ctx:fx("launch", { from = T0, p1 = P1, to = MI, dur = ab.flyDur, target = tgt.model })
+	if not ctx:at(ab.strikeT + ab.flyDur) then
 		return
 	end
-	ctx:fx("moonHit", { pos = moonSurf, moon = moon })
-	if not ctx:at(ab.returnCamT) then
+	-- colisao com a Lua (metade dela se parte)
+	ctx:control(tgt, function()
+		return CFrame.new(MI) * CFrame.Angles(0.4, 0, 0.2)
+	end, false)
+	cineHit(ab.dmgMoon, "moon")
+	ctx:fx("moonHit", { pos = MI, moon = M })
+	-- fase 2: volta a Terra, preparacao e salto
+	if not ctx:at(ab.camBackT) then
 		return
 	end
-	ctx:fx("camBack", {})
+	ctx:act("AB_Crouch", 1)
+	ctx:fx("camBack", { pos = behind })
 	if not ctx:at(ab.leapT) then
 		return
 	end
-	local side = away:Cross(Vector3.yAxis).Unit
-	local hover = moon - away * 150 + side * 40 - Vector3.new(0, 30, 0)
+	ctx.char:SetAttribute("AbilityFlying", true)
 	ctx:act("AB_FlyRise", 1)
-	ctx:move({ kind = "arc", from = behind, to = hover, dur = ab.leapDur, apex = 60, face = away, hold = true })
-	ctx:fx("leap", { from = behind, to = hover, dur = ab.leapDur, moon = moon })
-	if not ctx:at(ab.darkT) then
+	ctx:move({ kind = "path", from = behind, to = hover, dur = ab.leapDur, ease = "in", face = away, hold = true })
+	ctx:fx("leap", { from = behind, to = hover, dur = ab.leapDur })
+	-- fase 3: chegada; o alvo sai da cratera e fica flutuando diante da Lua
+	if not ctx:at(ab.leapT + ab.leapDur) then
+		return
+	end
+	ctx:control(tgt, function(t)
+		local a = math.clamp(t / 0.8, 0, 1)
+		a = 1 - (1 - a) ^ 3
+		return CFrame.new(MI:Lerp(TF, a) + Vector3.new(0, math.sin(t * 1.3) * 1.2, 0)) * CFrame.Angles(0.3 * (1 - a), 0, 0)
+	end, false)
+	ctx:fx("arrive", { hover = hover, tf = TF })
+	if not ctx:at(ab.handT) then
 		return
 	end
 	ctx:act("AB_HandRaise", 1)
-	ctx:fx("dark", { moon = moon, caster = hover })
+	ctx:fx("hand", {})
+	-- fase 4: a Lua escurece, explode, a explosao e absorvida
+	if not ctx:at(ab.darkT) then
+		return
+	end
+	ctx:fx("dark", { dur = ab.moonBlastT - ab.darkT })
+	if not ctx:at(ab.moonBlastT) then
+		return
+	end
+	ctx:fx("moonBlast", {})
+	if not ctx:at(ab.absorbT) then
+		return
+	end
+	ctx:fx("absorb", { dur = ab.holeT - ab.absorbT })
+	-- fase 5: nasce o buraco branco no lugar da Lua
 	if not ctx:at(ab.holeT) then
 		return
 	end
-	local hole = moon - away * 60 + Vector3.new(0, 40, 0)
-	ctx:fx("hole", { pos = hole, moon = moon })
+	ctx:fx("hole", { pos = M, grow = ab.pullT - ab.holeT })
 	if not ctx:at(ab.pullT) then
 		return
 	end
-	local pullFrom = tgt.root.Position
+	-- o alvo e puxado e preso na rotacao (espiral fechando ate uma orbita curta em volta do nucleo)
+	local r0 = (TF - M).Magnitude
+	local ang0 = math.atan2((TF - M):Dot(side), (TF - M):Dot(-away))
+	local orbitEnd = ab.closeT + 0.4 - ab.pullT
 	ctx:control(tgt, function(t)
 		local a = math.clamp(t / ab.pullDur, 0, 1)
-		local sp = a * a
-		local swirl = CFrame.Angles(0, a * 14, 0)
-		local p = pullFrom:Lerp(hole, sp) + (swirl.RightVector * (1 - a) * 12)
-		return CFrame.new(p) * CFrame.Angles(a * 6, a * 12, 0)
+		local e = 1 - (1 - a) ^ 2
+		local rr = r0 + (ab.orbitR - r0) * e
+		local ang = ang0 + t * (0.8 + 2.6 * e)
+		local tilt = math.sin(t * 1.7) * 18 * e
+		local p = M + (-away * math.cos(ang) + side * math.sin(ang)) * rr + Vector3.new(0, tilt, 0)
+		if t > orbitEnd - 0.4 then
+			-- no colapso e sugado para o nucleo
+			local k = math.clamp((t - (orbitEnd - 0.4)) / 0.4, 0, 1)
+			p = p:Lerp(M, k * k)
+		end
+		return CFrame.new(p) * CFrame.Angles(t * 3, t * 5, t * 2)
 	end, false)
-	ctx:fx("pull", { from = pullFrom, to = hole, dur = ab.pullDur })
-	if not ctx:at(ab.pullT + ab.pullDur) then
-		return
-	end
-	ctx:hide(tgt, true)
-	if not ctx:at(ab.collapseT) then
+	ctx:fx("pull", { dur = ab.pullDur, orbitR = ab.orbitR })
+	-- fase 6: a mao se fecha -> colapso -> explosao colossal
+	if not ctx:at(ab.closeT) then
 		return
 	end
 	ctx:act("AB_HandClose", 1)
-	ctx:fx("collapse", { pos = hole })
+	ctx:fx("collapse", { dur = ab.blastT - ab.closeT })
 	if not ctx:at(ab.blastT) then
 		return
 	end
-	ctx:hit(tgt, ab.dmgBlast, "blast", true, nil)
-	ctx:fx("blast", { pos = hole, moon = moon })
+	ctx:hide(tgt, true)
+	for _, h in ipairs(deferred) do
+		if tgt.alive then
+			ctx:hit(tgt, h.mult, h.key, true, nil)
+		end
+	end
+	if tgt.alive then
+		ctx:hit(tgt, ab.dmgBlast, "blast", true, nil)
+	end
+	ctx:fx("blast", { pos = M })
+	-- fase 7: transicao dimensional e retorno
+	if not ctx:at(ab.fadeT) then
+		return
+	end
+	ctx:fx("fade", { dur = ab.backT - ab.fadeT })
 	if not ctx:at(ab.backT) then
 		return
 	end
-	-- todos voltam a arena: alvo no ponto de origem, jogador na posicao inicial
+	ctx:hide(tgt, false)
 	ctx:release(tgt, tHome)
+	ctx.char:SetAttribute("AbilityFlying", nil)
+	ctx:act("AB_Land", 0.6)
 	ctx:move({ kind = "path", from = homeCF.Position, to = homeCF.Position, dur = 0.01, face = homeCF.LookVector, hold = true })
 	ctx:fx("return", { home = homeCF.Position, tHome = tHome })
 	if not ctx:at(ab.restoreT) then

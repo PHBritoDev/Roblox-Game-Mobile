@@ -147,11 +147,14 @@ A.LIST = {
 	},
 	-- ===================== FORMA FINAL (Evo8: Juiz Celestial) =====================
 	{
-		id = "WhiteHoleMoon", name = "ULTIMATE: Buraco Branco Lunar", short = "ULTIMATE\nLUA", evo = 8, slot = 1,
-		cd = 60, energy = 100, range = 60, lock = 10.2,
-		appearT = 0.25, strikeT = 0.55, flyDur = 1.5, moonHitT = 2.05, returnCamT = 2.35, leapT = 2.6, leapDur = 1.3,
-		darkT = 4.1, holeT = 4.5, pullT = 4.8, pullDur = 1.3, collapseT = 6.3, blastT = 6.6, backT = 8.2, restoreT = 9.6,
-		moonUp = 420, moonFar = 520, dmgStrike = 1.5, dmgBlast = 6.0,
+		-- a habilidade mais forte do jogo: sequencia cinematografica de ~18 s em 7 fases (ver EvoAbilityServer)
+		id = "WhiteHoleMoon", name = "ULTIMATE: O Buraco Branco", short = "ULTIMATE\nBURACO BRANCO", evo = 8, slot = 1,
+		cd = 60, energy = 100, range = 60, lock = 18.8,
+		appearT = 0.25, strikeT = 0.6, flyDur = 2.8, camBackT = 4.7, leapT = 5.3, leapDur = 2.3, handT = 8.0, darkT = 8.5,
+		moonBlastT = 10.8, absorbT = 11.4, holeT = 12.0, pullT = 13.0, pullDur = 2.3, closeT = 15.4, blastT = 15.8,
+		fadeT = 17.5, backT = 17.95, restoreT = 18.5,
+		stageUp = 1800, moonDist = 340, moonR = 150, hoverGap = 170, orbitR = 70,
+		dmgStrike = 1.5, dmgMoon = 1.5, dmgBlast = 6.0,
 		color = Color3.fromRGB(255, 255, 255), color2 = Color3.fromRGB(170, 210, 255),
 	},
 	{
