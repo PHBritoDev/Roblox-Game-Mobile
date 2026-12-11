@@ -1068,6 +1068,7 @@ RUN.ColossalCelestialSword = function(ctx)
 	local ab = ctx.ab
 	local from = ctx.root.Position
 	local top = from + Vector3.new(0, ab.height, 0)
+	ctx.char:SetAttribute("AbilityFlying", true)
 	ctx:act("AB_FlyRise", 1)
 	ctx:move({ kind = "path", from = from, to = top, dur = ab.riseDur, ease = "out", face = ctx.aim, hold = true })
 	ctx:fx("rise", { from = from, to = top, dur = ab.riseDur })
@@ -1076,7 +1077,7 @@ RUN.ColossalCelestialSword = function(ctx)
 	end
 	ctx:act("AB_SummonPoint", 1)
 	local tp = groundAt(ctx:targetPos())
-	ctx:fx("summon", { pos = tp + Vector3.new(0, ab.swordH, 0), ground = tp, len = ab.swordH })
+	ctx:fx("summon", { pos = tp + Vector3.new(0, ab.swordH + ab.portalUp, 0), ground = tp, len = ab.swordH, form = ab.formDur })
 	if not ctx:at(ab.dropT) then
 		return
 	end
@@ -1101,6 +1102,10 @@ RUN.ColossalCelestialSword = function(ctx)
 	local down = groundAt(top) + Vector3.new(0, rootLift(ctx), 0)
 	ctx:act("AB_Land", 0.8)
 	ctx:move({ kind = "path", from = top, to = down, dur = 0.55, ease = "in", face = ctx.aim })
+	if not ctx:at(ab.descendT + 0.6) then
+		return
+	end
+	ctx.char:SetAttribute("AbilityFlying", nil)
 	ctx:at(ab.lock)
 end
 

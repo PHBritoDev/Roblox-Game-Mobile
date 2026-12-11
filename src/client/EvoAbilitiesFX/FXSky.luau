@@ -1606,4 +1606,578 @@ return function(E)
 			TweenService:Create(cc, TweenInfo.new(0.9, Enum.EasingStyle.Sine), { Brightness = 0, Saturation = 0, Contrast = 0, TintColor = Color3.new(1, 1, 1) }):Play()
 		end
 	end
+
+	-- ========== 14) FORMA SUPREMA — Espada Celestial ==========
+	-- Referencias estudadas: espadas sagradas invocadas do ceu (selo/portal acima do alvo, lamina que desce de ponta e
+	-- fica cravada). Identidade propria: o Tung Tung abre um SELO-PORTAL dourado no ceu; a espada nasce de dentro dele,
+	-- de ponta, primeiro como silhueta de luz e se SOLIDIFICA em marmore perolado com filete de ouro, gumes de luz,
+	-- runas acendendo em sequencia, guarda com asas de penas (as mesmas asas do personagem) e halo no pomo. Cai, crava,
+	-- explode (rachaduras de luz, cratera, onda de poeira) e depois se estilhaca em luz (segunda explosao).
+	local PEARL = Color3.fromRGB(246, 244, 238)
+	local GOLDM = Color3.fromRGB(226, 184, 104)
+	local function buildCelestialSword(token, L)
+		local Lb = L * 0.74 -- lamina inteira (com a ponta)
+		local Lt = Lb * 0.17 -- ponta
+		local Lbody = Lb - Lt
+		local W = L * 0.11
+		local T = W * 0.24
+		local S = { parts = {}, L = L, Lb = Lb, W = W }
+		-- modelo proprio: o contorno (Highlight) mantem a espada "celestial" mesmo sob a luz vermelha do vulcao
+		local model = Instance.new("Model")
+		model.Name = "CelestialSword"
+		model.Parent = VFXKit.folder()
+		own(token, model)
+		local hl = Instance.new("Highlight")
+		hl.FillColor = Color3.fromRGB(255, 250, 236)
+		hl.FillTransparency = 1
+		hl.OutlineColor = HOLY_G
+		hl.OutlineTransparency = 1
+		hl.DepthMode = Enum.HighlightDepthMode.Occluded
+		hl.Parent = model
+		S.hl = hl
+		local function add(p, rel, phase, solid)
+			p.Anchored = true
+			p.CanCollide = false
+			p.CanQuery = false
+			p.CanTouch = false
+			p.CastShadow = false
+			p.Parent = model
+			local entry = { p = p, rel = rel, phase = phase * 0.85, mat = solid.mat, col = solid.col, tr = solid.tr or 0, solid = false }
+			S.parts[#S.parts + 1] = entry
+			return entry
+		end
+		local function wedge(size)
+			local w = Instance.new("WedgePart")
+			w.Size = size
+			return w
+		end
+		local function block(size, shape)
+			local b = Instance.new("Part")
+			b.Size = size
+			if shape then
+				b.Shape = shape
+			end
+			return b
+		end
+		local function ph(y)
+			-- fase de formacao: a ponta (y = -Lb) solidifica primeiro, o pomo por ultimo
+			return clamp((-y) / (L * 0.95), 0, 1)
+		end
+		-- corpo da lamina: 4 cunhas formam a secao em losango (aresta central + dois gumes)
+		for _, s in ipairs({ 1, -1 }) do
+			for _, f in ipairs({ 1, -1 }) do
+				local Y = V3(0, 0, f)
+				local Z = V3(-s, 0, 0)
+				local rel = CFrame.fromMatrix(V3(s * W / 4, -Lbody / 2, f * T / 4), Y:Cross(Z), Y, Z)
+				add(wedge(V3(Lbody, T / 2, W / 2)), rel, 1 - ph(-Lbody / 2), { mat = Enum.Material.Marble, col = PEARL })
+			end
+			-- ponta (triangulo de cada lado)
+			local Yt = V3(0, -1, 0)
+			local Zt = V3(-s, 0, 0)
+			local relT = CFrame.fromMatrix(V3(s * W / 4, -Lbody - Lt / 2, 0), Yt:Cross(Zt), Yt, Zt)
+			add(wedge(V3(T * 0.75, Lt, W / 2)), relT, 1 - ph(-Lb), { mat = Enum.Material.Marble, col = PEARL })
+			-- gumes de luz
+			add(block(V3(0.22, Lbody, 0.22)), CF(s * W / 2, -Lbody / 2, 0), 1 - ph(-Lbody / 2), { mat = Enum.Material.Neon, col = Color3.fromRGB(235, 248, 255) })
+			local e0 = V3(s * W / 2, -Lbody, 0)
+			local e1 = V3(0, -Lb, 0)
+			local el = (e1 - e0).Magnitude
+			add(block(V3(0.22, el, 0.22)), CFrame.lookAt((e0 + e1) / 2, e1) * CFrame.Angles(math.pi / 2, 0, 0), 1 - ph(-Lb),
+				{ mat = Enum.Material.Neon, col = Color3.fromRGB(235, 248, 255) })
+		end
+		-- filete de ouro (fuller) e runas acendendo
+		for _, f in ipairs({ 1, -1 }) do
+			add(block(V3(W * 0.07, Lbody * 0.86, 0.1)), CF(0, -Lbody * 0.47, f * (T / 2 + 0.03)), 1 - ph(-Lbody * 0.47), { mat = Enum.Material.Neon, col = HOLY_G })
+			for r = 1, 6 do
+				local y = -Lbody * (0.12 + r * 0.12)
+				local e = add(block(V3(W * 0.16, W * 0.16, 0.12)), CF(0, y, f * (T / 2 + 0.08)) * CFrame.Angles(0, 0, math.pi / 4), 1 - ph(y),
+					{ mat = Enum.Material.Neon, col = Color3.fromRGB(255, 236, 170) })
+				e.rune = r
+			end
+		end
+		-- guarda: barra de ouro com aro de luz + asas de penas abrindo para cima
+		add(block(V3(W * 1.5, W * 0.42, T * 1.7)), CF(0, W * 0.21, 0), 1 - ph(0), { mat = Enum.Material.Metal, col = GOLDM })
+		add(block(V3(W * 1.56, W * 0.08, T * 1.8)), CF(0, W * 0.44, 0), 1 - ph(0), { mat = Enum.Material.Neon, col = HOLY_W })
+		local gem = add(block(V3(W * 0.36, W * 0.36, W * 0.36), Enum.PartType.Ball), CF(0, W * 0.21, 0), 1 - ph(0),
+			{ mat = Enum.Material.Neon, col = Color3.fromRGB(170, 220, 255) })
+		S.gem = gem
+		S.wings = {}
+		for _, s in ipairs({ 1, -1 }) do
+			for i = 1, 4 do
+				local F = feather(W * (1.1 + i * 0.28), if i % 2 == 0 then HOLY_G else HOLY_W)
+				own(token, F.holder)
+				S.wings[#S.wings + 1] = { F = F, s = s, i = i }
+			end
+		end
+		-- empunhadura e pomo
+		local gl = L * 0.13
+		add(block(V3(gl, W * 0.32, W * 0.32), Enum.PartType.Cylinder), CF(0, W * 0.42 + gl / 2, 0) * CFrame.Angles(0, 0, math.pi / 2), 1 - ph(0),
+			{ mat = Enum.Material.Fabric, col = Color3.fromRGB(240, 234, 220) })
+		for k = 1, 3 do
+			add(block(V3(W * 0.36, W * 0.05, W * 0.36), Enum.PartType.Cylinder), CF(0, W * 0.42 + gl * (k / 4), 0), 1 - ph(0),
+				{ mat = Enum.Material.Metal, col = GOLDM })
+		end
+		local py = W * 0.42 + gl + W * 0.22
+		add(block(V3(W * 0.5, W * 0.5, W * 0.5), Enum.PartType.Ball), CF(0, py, 0), 1 - ph(0), { mat = Enum.Material.Metal, col = GOLDM })
+		S.pommel = add(block(V3(W * 0.26, W * 0.26, W * 0.26), Enum.PartType.Ball), CF(0, py + W * 0.18, 0), 1 - ph(0),
+			{ mat = Enum.Material.Neon, col = HOLY_W })
+		S.pommelY = py
+		local hp, hl = halo(CFrame.identity, W * 0.9, HOLY_G, 0)
+		own(token, hp)
+		S.halo = { p = hp, l = hl }
+		-- particulas de luz escorrendo pela lamina
+		local mh = own(token, part({ Transparency = 1, Size = V3(W, Lbody, T) }))
+		S.motes = emitter(mh, {
+			Texture = TEX.Glow, Color = ColorSequence.new(HOLY_W, HOLY_G), Size = ns(0.9, 0.05), LightEmission = 1, Brightness = 4, Rate = 0,
+			Lifetime = NumberRange.new(0.6, 1.1), Speed = NumberRange.new(1, 3), Shape = Enum.ParticleEmitterShape.Box,
+			ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume, Acceleration = V3(0, -4, 0),
+		})
+		S.moteHost = mh
+		S.lightP = own(token, part({ Transparency = 1, Size = V3(0.2, 0.2, 0.2) }))
+		S.light = light(S.lightP, HOLY_W, 50, 0)
+		-- k: formacao 0..1 (de ponta para o pomo); vis: visibilidade; cutY: plano do portal (partes acima ficam ocultas)
+		function S.place(cf, k, vis, cutY, t)
+			t = t or 0
+			for _, e in ipairs(S.parts) do
+				local wcf = cf * e.rel
+				e.p.CFrame = wcf
+				local hidden = cutY and wcf.Position.Y > cutY
+				local lk = clamp((k - e.phase) / 0.12, 0, 1) -- 0 = silhueta de luz, 1 = solido
+				if lk >= 1 and not e.solid then
+					e.solid = true
+					e.p.Material = e.mat
+					e.p.Color = e.col
+				elseif lk < 1 then
+					e.solid = false
+					e.p.Material = Enum.Material.Neon
+					e.p.Color = HOLY_W:Lerp(HOLY_G, 0.25 * (1 - lk))
+				end
+				local base = if e.solid then e.tr else 0.55 - 0.4 * lk
+				if e.rune then
+					-- runas acendem em sequencia e pulsam
+					base = if e.solid then 0.1 + 0.5 * (0.5 + 0.5 * sin(t * 6 - e.rune)) else base
+				end
+				e.p.Transparency = if hidden or k <= e.phase - 0.02 then 1 else 1 - (1 - base) * vis
+			end
+			-- asas da guarda abrem quando a guarda se forma
+			local wk = clamp((k - 0.8) / 0.18, 0, 1)
+			local gpos = cf * V3(0, W * 0.3, 0)
+			for _, Wg in ipairs(S.wings) do
+				local open = rad(-10 + (Wg.i - 1) * 20) * wk
+				local dirL = (cf:VectorToWorldSpace(V3(Wg.s * math.cos(open), math.sin(open) + 0.15, 0))).Unit
+				local p0 = gpos + cf:VectorToWorldSpace(V3(Wg.s * W * 0.6, 0, 0))
+				local hidden = cutY and p0.Y > cutY
+				Wg.F.set(CFrame.lookAt(p0 + dirL * Wg.F.len * 0.5, p0 + dirL * Wg.F.len), if hidden then 0 else wk * vis)
+			end
+			local hk = clamp((k - 0.92) / 0.08, 0, 1)
+			local hpos = cf * V3(0, S.pommelY, 0)
+			S.halo.p.Size = V3(W * 1.8, 0.05, W * 1.8)
+			S.halo.p.CFrame = CFrame.lookAt(hpos, hpos + cf.LookVector) * CFrame.Angles(math.pi / 2, 0, 0) * CFrame.Angles(0, t * 1.5, 0)
+			for _, im in ipairs(S.halo.l) do
+				im.ImageTransparency = 1 - 0.85 * hk * vis
+			end
+			S.moteHost.CFrame = cf * CF(0, -Lbody / 2, 0)
+			S.motes.Rate = 45 * k * vis
+			S.lightP.CFrame = cf * CF(0, -Lb * 0.4, 0)
+			S.light.Brightness = 5 * k * vis
+			S.hl.FillTransparency = 1 - 0.16 * k * vis
+			S.hl.OutlineTransparency = 1 - 0.85 * k * vis
+		end
+		return S
+	end
+
+	FX["ColossalCelestialSword:rise"] = function(d, token)
+		local root = rootOf(d.char)
+		if not root then
+			return
+		end
+		local low = lowQ()
+		local g = V3(root.Position.X, gY(root.Position, d.char), root.Position.Z)
+		VFXKit.shockRing(g + V3(0, 0.3, 0), 16, HOLY_W, 0.5)
+		VFXKit.shockRing(g + V3(0, 0.5, 0), 10, HOLY_G, 0.4)
+		featherBurst(root.Position, if low then 6 else 14, 16, 1.4)
+		radialDust(token, g, if low then 5 else 8, NumberRange.new(22, 32), ColorSequence.new(Color3.fromRGB(255, 246, 225), Color3.fromRGB(190, 170, 150)),
+			ns(2, 5), NumberRange.new(0.7, 1.1), 2, 0.3)
+		sfx(WHOOSH, root.Position, 0.8, 0.8)
+	end
+
+	-- selo-portal no ceu + espada nascendo de dentro dele (de ponta) e solidificando
+	FX["ColossalCelestialSword:summon"] = function(d, token)
+		local portal, ground = d.pos, d.ground
+		local L = tonumber(d.len) or 53
+		local form = tonumber(d.form) or 1.5
+		if typeof(portal) ~= "Vector3" or typeof(ground) ~= "Vector3" then
+			return
+		end
+		local low = lowQ()
+		local c = castOf(token)
+		c.keep = true
+		task.delay(9, function()
+			cleanup(token)
+		end)
+		-- selo no ceu: tres aneis girando em sentidos opostos + raios de luz descendo + clarao
+		local rings = {}
+		local spec = { { r = L * 0.55, col = HOLY_G, sp = 0.5, tex = TEX.Ring }, { r = L * 0.42, col = HOLY_W, sp = -0.8, tex = TEX.Burst or TEX.Ring },
+			{ r = L * 0.3, col = HOLY_G, sp = 1.3, tex = TEX.Ring } }
+		for i, sp in ipairs(spec) do
+			local p, l = halo(CF(portal), sp.r, sp.col, 0, sp.tex)
+			own(token, p)
+			rings[i] = { p = p, l = l, r = sp.r, sp = sp.sp }
+		end
+		local glowP, glowBB, glowImg = VFXKit.billboard("SwordPortalGlow", portal, 4, TEX.Glow, HOLY_W, 3)
+		own(token, glowP)
+		local host = anchorHost(token)
+		local shafts = {}
+		for i = 1, (if low then 3 else 6) do
+			local ang = i / (if low then 3 else 6) * math.pi * 2
+			local off = V3(cos(ang), 0, sin(ang)) * L * 0.32
+			local a0, a1 = att(host, portal + off), att(host, ground + off * 0.6)
+			local bm = Instance.new("Beam")
+			bm.Attachment0, bm.Attachment1 = a0, a1
+			bm.Texture = TEX.Glow
+			bm.TextureMode = Enum.TextureMode.Stretch
+			bm.LightEmission = 1
+			bm.Brightness = 1.5
+			bm.FaceCamera = true
+			bm.Width0, bm.Width1 = 3, 6
+			bm.Color = ColorSequence.new(HOLY_W, HOLY_G)
+			bm.Transparency = ns(1)
+			bm.Parent = host
+			shafts[i] = bm
+		end
+		-- marca no chao (aviso legivel do alvo)
+		local gp, gl = halo(CF(ground + V3(0, 0.3, 0)), 14, HOLY_G, 0)
+		own(token, gp)
+		c.data.sigil = { rings = rings, glow = glowImg, glowBB = glowBB, shafts = shafts, ground = { p = gp, l = gl } }
+		local S = buildCelestialSword(token, L)
+		c.data.sword = S
+		c.data.portal = portal
+		-- espada final pairando: guarda logo abaixo do portal
+		local restO = portal - V3(0, 4, 0)
+		local startO = restO + V3(0, L * 0.95, 0)
+		local swordCF = CF(startO)
+		c.data.swordCF = swordCF
+		local flashed = {}
+		every(token, 8, function(a, dt, t)
+			if c.data.dropping then
+				return
+			end
+			-- selo
+			local open = 1 - (1 - clamp(t / 0.5, 0, 1)) ^ 3
+			local spin = if t > form + 0.2 then 2.2 else 1
+			for i, R in ipairs(rings) do
+				local s = R.r * 2 * open
+				R.p.Size = V3(s, 0.05, s)
+				R.p.CFrame = CF(portal) * CFrame.Angles(0, t * R.sp * spin, 0)
+				for _, im in ipairs(R.l) do
+					im.ImageTransparency = 1 - 0.9 * open
+				end
+			end
+			glowP.CFrame = CF(portal)
+			local gs = L * (0.6 + 0.6 * open) * (1 + 0.08 * sin(t * 9))
+			glowBB.Size = UDim2.fromScale(gs, gs)
+			glowImg.ImageTransparency = 0.35
+			for _, bm in ipairs(shafts) do
+				bm.Transparency = ns(1 - 0.6 * open * clamp((t - 0.2) / 0.4, 0, 1), 1)
+			end
+			local gk = clamp(t / 0.6, 0, 1)
+			gp.Size = V3(28 * gk, 0.05, 28 * gk)
+			gp.CFrame = CF(ground + V3(0, 0.3, 0)) * CFrame.Angles(0, -t * 0.8, 0)
+			for _, im in ipairs(gl) do
+				im.ImageTransparency = 1 - 0.75 * gk
+			end
+			-- espada: emerge de ponta e solidifica
+			local k = clamp((t - 0.25) / form, 0, 1)
+			local e = 1 - (1 - k) ^ 2
+			local o = startO:Lerp(restO, e) + V3(0, sin(t * 2) * 0.4 * k, 0)
+			swordCF = CF(o) * CFrame.Angles(0, t * 0.15, 0)
+			c.data.swordCF = swordCF
+			S.place(swordCF, k, 1, portal.Y + 0.5, t)
+			-- clarao nos pontos que acabam de solidificar (ponta, meio, guarda)
+			for _, mark in ipairs({ 0.1, 0.5, 0.92 }) do
+				if k >= mark and not flashed[mark] then
+					flashed[mark] = true
+					local y = -S.Lb * (1 - mark)
+					local pp = swordCF * V3(0, y, 0)
+					VFXKit.impact(pp, HOLY_W, if mark > 0.9 then 2 else 1.2)
+					sfx(HIT, pp, 0.4, 1.6 + mark * 0.4)
+				end
+			end
+		end)
+		-- luz convergindo para a espada durante a formacao
+		local inh = own(token, part({ Transparency = 1, Size = V3(L * 0.8, 2, L * 0.8), CFrame = CF(portal - V3(0, L * 0.45, 0)) }))
+		local inflow = emitter(inh, {
+			Texture = TEX.Glow, Color = ColorSequence.new(HOLY_W, HOLY_G), Size = ns(0.7, 0.1), LightEmission = 1, Brightness = 4,
+			Lifetime = NumberRange.new(0.35, 0.5), Speed = NumberRange.new(-L * 1.6, -L * 1.2), Rate = if low then 25 else 70,
+			Shape = Enum.ParticleEmitterShape.Sphere, ShapeInOut = Enum.ParticleEmitterShapeInOut.InAndOut,
+		})
+		task.delay(form + 0.3, function()
+			inflow.Rate = 0
+		end)
+		VFXKit.impact(portal, HOLY_W, 3)
+		if near(portal, 240) then
+			VFXKit.screenFlash(HOLY_W, if isMe(d) then 0.35 else 0.2, 0.3)
+		end
+		sfx(BOOM, portal, 0.6, 1.3)
+		sfx(WHOOSH, portal, 0.8, 0.5)
+	end
+
+	-- queda: a espada desaba de ponta sobre o alvo; o selo se fecha
+	FX["ColossalCelestialSword:drop"] = function(d, token)
+		local c = castOf(token)
+		local S = c.data.sword
+		local goal, travel = d.goal, tonumber(d.travel) or 0.32
+		if not S or typeof(goal) ~= "Vector3" then
+			return
+		end
+		c.data.dropping = true
+		local fromCF = c.data.swordCF or CF(goal + V3(0, 80, 0))
+		local fromO = fromCF.Position
+		local endO = V3(goal.X, gY(goal) + S.Lb * 0.72, goal.Z) -- 28% da lamina fica enterrada
+		local yaw = select(2, fromCF:ToOrientation())
+		local last = 0
+		every(token, travel, function(a, _, t)
+			local e = a * a
+			local o = fromO:Lerp(endO, e)
+			S.place(CF(o) * CFrame.Angles(0, yaw, 0), 1, 1, nil, t + 3)
+			if t - last > 0.05 then
+				last = t
+				local tip = o - V3(0, S.Lb, 0)
+				VFXKit.shockRing(tip + V3(0, 2, 0), S.W * 1.4, HOLY_W, 0.25)
+			end
+		end, function()
+			c.data.swordCF = CF(endO) * CFrame.Angles(0, yaw, 0)
+			S.place(c.data.swordCF, 1, 1, nil, 4)
+		end)
+		local G = c.data.sigil
+		if G then
+			every(token, 0.6, function(a)
+				for _, R in ipairs(G.rings) do
+					local s = R.r * 2 * (1 - a) ^ 0.5
+					R.p.Size = V3(s, 0.05, s)
+					for _, im in ipairs(R.l) do
+						im.ImageTransparency = 0.1 + 0.9 * a
+					end
+				end
+				G.glow.ImageTransparency = 0.35 + 0.65 * a
+				for _, bm in ipairs(G.shafts) do
+					bm.Transparency = ns(0.4 + 0.6 * a, 1)
+				end
+			end)
+		end
+		if isMe(d) then
+			VFXKit.speedLines(HOLY_W, travel + 0.1, 0.5)
+		end
+		sfx(WHOOSH, goal, 1, 0.5)
+		sfx(LUNGE, goal, 0.8, 0.7)
+	end
+
+	-- rachaduras de luz irradiando do ponto de impacto (fendas neon no chao que esfriam)
+	local function lightCracks(token, g, R, n, colA, colB)
+		for i = 1, n do
+			local ang = i / n * math.pi * 2 + rand() * 0.3
+			local p0 = g
+			local segs = {}
+			local len = R * (0.6 + rand() * 0.6)
+			local nseg = 4
+			for k = 1, nseg do
+				ang += (rand() - 0.5) * 0.5
+				local p1 = p0 + V3(cos(ang), 0, sin(ang)) * len / nseg
+				p1 = V3(p1.X, gY(p1) + 0.08, p1.Z)
+				local sg = own(token, part({ Size = V3(0.5 * (1.2 - k / nseg), 0.12, (p1 - p0).Magnitude), CFrame = CFrame.lookAt((p0 + p1) / 2, p1), Color = colA }))
+				segs[#segs + 1] = { p = sg, k = k }
+				p0 = p1
+			end
+			every(token, 3.2, function(a, _, t)
+				for _, sg in ipairs(segs) do
+					local on = clamp((t - sg.k * 0.035) / 0.05, 0, 1)
+					sg.p.Color = colA:Lerp(colB, clamp(a * 1.4, 0, 1))
+					sg.p.Transparency = 1 - on * (1 - clamp((a - 0.55) / 0.45, 0, 1))
+				end
+			end)
+		end
+	end
+
+	FX["ColossalCelestialSword:impact1"] = function(d, token)
+		local pos = d.pos
+		if typeof(pos) ~= "Vector3" then
+			return
+		end
+		local R = tonumber(d.r) or 28
+		local low = lowQ()
+		local me = isMe(d)
+		local c = castOf(token)
+		local gy, _, gcol = groundInfo(pos)
+		local g = V3(pos.X, gy, pos.Z)
+		if near(g, 260) then
+			VFXKit.screenFlash(HOLY_W, if me then 0.7 else 0.35, 0.4)
+		end
+		if me then
+			VFXKit.hitStop(0.12)
+			fovKick(12, 0.08, 0.2, 0.9)
+		end
+		VFXKit.impact(g + V3(0, 3, 0), HOLY_W, 3)
+		-- domo de luz + aneis
+		local dome = VFXKit.part("SwordDome", V3(1, 1, 1), CF(g))
+		dome.Shape = Enum.PartType.Ball
+		dome.Material = Enum.Material.ForceField
+		dome.Color = HOLY_G
+		dome.Parent = VFXKit.folder()
+		VFXKit.animate(dome, 0.9, function(k)
+			local e = 1 - (1 - k) ^ 3
+			local dd = R * 2.2 * e + 2
+			dome.Size = V3(dd, dd * 0.7, dd)
+			dome.Transparency = 0.1 + 0.9 * k
+		end)
+		VFXKit.shockRing(g + V3(0, 0.4, 0), R * 1.5, HOLY_W, 0.55)
+		task.delay(0.07, function()
+			VFXKit.shockRing(g + V3(0, 0.7, 0), R * 2.1, HOLY_G, 0.8)
+		end)
+		-- coluna curta de luz no ponto onde a lamina cravou
+		local host = anchorHost(token)
+		local col = softBeam(host, 10, 4, ColorSequence.new(HOLY_W, HOLY_G), ns(0.15), 3)
+		col.a0.Position = g
+		col.a1.Position = g + V3(0, 70, 0)
+		every(token, 1.1, function(a)
+			col.b.Width0 = 14 * (1 - a) + 0.05
+			col.b.Width1 = 4 * (1 - a) + 0.05
+		end)
+		-- rachaduras de luz, cratera, poeira, penas
+		lightCracks(token, g, R * 1.1, if low then 8 else 14, HOLY_W, HOLY_G)
+		holyCrater(token, g, R * 0.45, low)
+		radialDust(token, g, if low then 8 else 14, NumberRange.new(R * 1.8, R * 2.6),
+			ColorSequence.new({ ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 244, 220)), ColorSequenceKeypoint.new(0.4, gcol:Lerp(Color3.fromRGB(230, 200, 150), 0.5)),
+				ColorSequenceKeypoint.new(1, gcol:Lerp(Color3.fromRGB(120, 110, 105), 0.5)) }), ns(5, 13, 18), NumberRange.new(1.6, 2.4), if low then 2 else 3, 0.2)
+		featherBurst(g + V3(0, 6, 0), if low then 8 else 18, 26, 1.8)
+		local sk = own(token, part({ Transparency = 1, Size = V3(2, 2, 2), CFrame = CF(g + V3(0, 3, 0)) }))
+		local sparks = emitter(sk, {
+			Texture = TEX.Spark or TEX.Glow, Color = ColorSequence.new(HOLY_W, HOLY_G), Size = ns(1, 0.1), LightEmission = 1, Brightness = 5,
+			Lifetime = NumberRange.new(0.6, 1.2), Speed = NumberRange.new(40, 80), Drag = 2, Acceleration = V3(0, -14, 0), SpreadAngle = Vector2.new(70, 70),
+			EmissionDirection = Enum.NormalId.Top,
+		})
+		sparks:Emit(if low then 25 else 60)
+		local fl = VFXKit.part("SwordLight", V3(0.2, 0.2, 0.2), CF(g + V3(0, 8, 0)))
+		fl.Parent = VFXKit.folder()
+		local Lg = light(fl, HOLY_W, 60, 9)
+		VFXKit.animate(fl, 1.6, function(k)
+			Lg.Brightness = 9 * (1 - k) ^ 2
+		end)
+		-- a lamina cravada vibra
+		local S = c.data.sword
+		local cf0 = c.data.swordCF
+		if S and cf0 then
+			every(token, 0.5, function(a, _, t)
+				if c.data.shattered then
+					return
+				end
+				local wob = math.exp(-t * 7) * sin(t * 50) * 0.03
+				S.place(cf0 * CFrame.Angles(wob, 0, wob * 0.6), 1, 1, nil, t + 4)
+			end)
+		end
+		shake(g, 2.6)
+		sfx(BOOM, g, 1, 0.55)
+		sfx(BOOM, g, 0.9, 0.9)
+		sfx(HIT, g, 0.9, 0.75)
+		local cam = Workspace.CurrentCamera
+		if cam then
+			local dc = (cam.CFrame.Position - g).Magnitude
+			if dc < R * 4 then
+				task.delay(clamp(dc / (R * 4), 0.05, 0.8), function()
+					cameraWind(token, g, 0.7, clamp(1.2 - dc / (R * 4), 0.3, 0.8))
+					shake(cam.CFrame.Position, 1.4)
+				end)
+			end
+		end
+	end
+
+	-- segunda explosao: a espada se estilhaca em luz
+	FX["ColossalCelestialSword:impact2"] = function(d, token)
+		local pos = d.pos
+		if typeof(pos) ~= "Vector3" then
+			return
+		end
+		local R = tonumber(d.r) or 28
+		local low = lowQ()
+		local c = castOf(token)
+		c.data.shattered = true
+		local g = V3(pos.X, groundInfo(pos), pos.Z)
+		local S = c.data.sword
+		if S then
+			S.motes.Rate = 0
+			S.light.Brightness = 0
+			-- a espada vira luz e se dissolve; estilhacos pequenos (cunhas de luz) voam do corpo da lamina
+			S.hl.FillTransparency = 0.2
+			for _, e in ipairs(S.parts) do
+				local p = e.p
+				p.Material = Enum.Material.Neon
+				p.Color = HOLY_W
+				local s0 = p.Size
+				every(token, 0.35, function(a)
+					p.Transparency = a ^ 0.8
+					p.Size = s0 * (1 + 0.15 * a)
+				end)
+			end
+			local top = c.data.swordCF
+			for i = 1, (if low then 12 else 30) do
+				local y = -S.Lb * (0.05 + rand() * 0.7)
+				local p0 = if top then (top * V3((rand() - 0.5) * S.W, y, 0)) else g + V3(0, 10, 0)
+				local sh = VFXKit.part("SwordShard", V3(0.15, 0.6 + rand() * 1.6, 1 + rand() * 2.2), CF(p0))
+				local wm = Instance.new("SpecialMesh")
+				wm.MeshType = Enum.MeshType.Wedge
+				wm.Parent = sh
+				sh.Material = Enum.Material.Neon
+				sh.Color = if i % 3 == 0 then HOLY_G else HOLY_W
+				sh.Parent = VFXKit.folder()
+				local out = (p0 - g) * V3(1, 0, 1)
+				out = if out.Magnitude > 0.1 then out.Unit else V3(rand() - 0.5, 0, rand() - 0.5).Unit
+				local v = out * (25 + rand() * 35) + V3(0, 8 + rand() * 30, 0)
+				local spin = V3(rand() * 9, rand() * 9, rand() * 9)
+				VFXKit.animate(sh, 1.2, function(k)
+					local t = k * 1.2
+					sh.CFrame = CF(p0 + v * t + V3(0, -22 * t * t, 0)) * CFrame.Angles(spin.X * t, spin.Y * t, spin.Z * t)
+					sh.Transparency = k ^ 1.5
+				end)
+			end
+			for _, Wg in ipairs(S.wings) do
+				featherBurst(Wg.F.a.Position, 2, 18, 1.4)
+				Wg.F.set(CF(0, -1e4, 0), 0)
+			end
+			for _, im in ipairs(S.halo.l) do
+				im.ImageTransparency = 1
+			end
+		end
+		VFXKit.impact(g + V3(0, R * 0.6, 0), HOLY_W, 3)
+		local core, cbb, cimg = VFXKit.billboard("SwordShatterGlow", g + V3(0, R * 0.6, 0), 4, TEX.Glow, HOLY_W, 4)
+		VFXKit.animate(core, 0.8, function(k)
+			local s = R * 3 * (1 - (1 - k) ^ 3)
+			cbb.Size = UDim2.fromScale(s, s)
+			cimg.ImageTransparency = k ^ 1.3
+		end)
+		for i = 1, 3 do
+			task.delay(i * 0.06, function()
+				VFXKit.shockRing(g + V3(0, i * 2, 0), R * (1 + i * 0.35), if i == 2 then HOLY_G else HOLY_W, 0.55)
+			end)
+		end
+		local sh = own(token, part({ Transparency = 1, Size = V3(R * 0.4, R, R * 0.4), CFrame = CF(g + V3(0, R * 0.5, 0)) }))
+		local shards = emitter(sh, {
+			Texture = TEX.Shard or TEX.Spark, Color = ColorSequence.new(HOLY_W, HOLY_G), Size = ns(1.6, 0.2), LightEmission = 1, Brightness = 4,
+			Lifetime = NumberRange.new(0.8, 1.4), Speed = NumberRange.new(30, 60), Drag = 1.5, Acceleration = V3(0, -10, 0),
+			SpreadAngle = Vector2.new(180, 180), Rotation = NumberRange.new(0, 360), RotSpeed = NumberRange.new(-200, 200),
+			Shape = Enum.ParticleEmitterShape.Box,
+		})
+		shards:Emit(if low then 30 else 80)
+		local G = c.data.sigil
+		if G and G.ground then
+			every(token, 0.8, function(a)
+				for _, im in ipairs(G.ground.l) do
+					im.ImageTransparency = 0.25 + 0.75 * a
+				end
+			end)
+		end
+		shake(g, 1.8)
+		sfx(BOOM, g, 0.9, 1.1)
+		sfx(HIT, g, 0.7, 1.4)
+		if near(g, 200) then
+			VFXKit.screenFlash(HOLY_W, if isMe(d) then 0.4 else 0.2, 0.3)
+		end
+	end
 end
