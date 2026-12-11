@@ -2772,7 +2772,7 @@ task.spawn(function()
 		task.wait(5)
 		local now = os.clock()
 		for token, c in pairs(casts) do
-			if now - c.t0 > (if c.keep then 40 else 20) then
+			if now - c.t0 > (if c.keep then 60 else 20) then
 				cleanup(token)
 			end
 		end
