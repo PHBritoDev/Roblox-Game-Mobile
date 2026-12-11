@@ -93,9 +93,11 @@ A.LIST = {
 	},
 	-- ===================== INFERNO (Evo5: Lenho Profano) =====================
 	{
-		id = "ShadowTailSpikes", name = "Espinhos Sombrios da Cauda", short = "ESPINHOS\nSOMBRIOS", evo = 5, slot = 1,
-		cd = 9, energy = 25, range = 52, lock = 0.95,
-		whipT = 0.42, spikes = 5, speed = 120, spikeR = 5, dmgSpike = 0.75, maxSpikeHits = 3,
+		-- 10/12: Espinhos Negros — cauda ergue-se como escorpiao com aura negra, 5 espinhos de obsidiana cristalizam em
+		-- leque acima dela e a chicotada os dispara em sequencia; no impacto o chao irrompe em espinhos menores
+		id = "ShadowTailSpikes", name = "Espinhos Negros", short = "ESPINHOS\nNEGROS", evo = 5, slot = 1,
+		cd = 9, energy = 25, range = 55, lock = 1.35,
+		whipT = 0.78, spikes = 5, speed = 110, spikeR = 5, dmgSpike = 0.75, maxSpikeHits = 3,
 		color = Color3.fromRGB(40, 10, 30), color2 = Color3.fromRGB(220, 40, 70),
 	},
 	{

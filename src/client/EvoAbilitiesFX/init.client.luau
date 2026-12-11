@@ -2505,75 +2505,53 @@ require(script:WaitForChild("FXVolcano"))({
 	MAGMA_D = MAGMA_D,
 })
 
--- ========== 7) INFERNO — Espinhos Sombrios da Cauda ==========
-local function tailPoint(char, k)
-	local names = { "Tail5", "Tail4", "Tail3" }
-	local b = boneCF(char, names[((k - 1) % 3) + 1]) or boneCF(char, "Tail3") or boneCF(char, "Tail2")
-	local root = rootOf(char)
-	if not root then
-		return Vector3.zero
-	end
-	local p = if b then b.Position else (root.CFrame * CF(0, 0, 3.5)).Position
-	-- nunca dentro do corpo: empurra a origem para fora, atras do tronco
-	local back = -root.CFrame.LookVector
-	local rel = p - root.Position
-	if rel:Dot(back) < 2.5 then
-		p += back * (2.5 - rel:Dot(back))
-	end
-	return p + V3(0, 0.6, 0)
-end
-FX["ShadowTailSpikes:whip"] = function(d, token)
-	local char = d.char
-	every(token, 0.45, function(a)
-		local p = tailPoint(char, 1)
-		if rand() < 0.6 then
-			VFXKit.emit("Smoke", p, 1, Color3.fromRGB(20, 6, 20))
-		end
-	end)
-	sfx(SWING, (rootOf(char) or { Position = Vector3.zero }).Position, 0.6, 0.6)
-end
-FX["ShadowTailSpikes:spikes"] = function(d, token)
-	local char = d.char
-	local travel = tonumber(d.travel) or 0.35
-	for i, g in ipairs(d.goals or {}) do
-		local origin = tailPoint(char, i)
-		local spike = own(token, part({ Size = V3(0.6, 0.6, 5.5), Color = Color3.fromRGB(8, 2, 10), Material = Enum.Material.SmoothPlastic }))
-		local sm = Instance.new("SpecialMesh")
-		sm.MeshType = Enum.MeshType.FileMesh
-		sm.MeshId = "rbxasset://fonts/sword.mesh"
-		sm.Scale = V3(0.5, 0.5, 1.6)
-		sm.Parent = spike
-		local edge = own(token, part({ Size = V3(0.18, 0.18, 4.8), Color = BLOOD, Transparency = 0.2 }))
-		addTrail(token, spike, Color3.fromRGB(30, 0, 20), BLOOD, 0.25, 0.4)
-		local smoke = emitter(spike, { Texture = TEX.Smoke, Color = cs(Color3.fromRGB(14, 4, 16)), LightEmission = 0, Size = ns(0.8, 2.2), Transparency = ns(0.3, 1),
-			Lifetime = NumberRange.new(0.3, 0.5), Rate = 40, Speed = NumberRange.new(0, 1) })
-		local side = V3(rand() * 2 - 1, rand() * 1.4, rand() * 2 - 1) * 3
-		local dly = (i - 1) * 0.03
-		task.delay(dly, function()
-			local prev = origin
-			every(token, travel, function(a)
-				local p = origin:Lerp(g, a) + side * sin(a * math.pi) * (1 - a)
-				local dv = p - prev
-				prev = p
-				if dv.Magnitude > 1e-3 then
-					spike.CFrame = CFrame.lookAt(p, p + dv)
-					edge.CFrame = spike.CFrame
-				end
-			end, function()
-				smoke.Enabled = false
-				VFXKit.impact(g, BLOOD, 0.9)
-				VFXKit.emit("Smoke", g, 4, Color3.fromRGB(20, 4, 18))
-				task.delay(0.5, function()
-					tw(spike, 0.25, { Transparency = 1 })
-					tw(edge, 0.25, { Transparency = 1 })
-					kill(spike, 0.3)
-					kill(edge, 0.3)
-				end)
-			end)
-		end)
-	end
-	sfx(WHOOSH, tailPoint(char, 1), 0.7, 1.2)
-end
+-- ========== 7) INFERNO: em modulo proprio (FXInferno) ==========
+require(script:WaitForChild("FXInferno"))({
+	FX = FX,
+	V3 = V3,
+	CF = CF,
+	rad = rad,
+	sin = sin,
+	cos = cos,
+	clamp = clamp,
+	rand = rand,
+	own = own,
+	ownConn = ownConn,
+	castOf = castOf,
+	casts = casts,
+	cleanup = cleanup,
+	part = part,
+	tw = tw,
+	kill = kill,
+	every = every,
+	emitter = emitter,
+	ns = ns,
+	cs = cs,
+	light = light,
+	rootOf = rootOf,
+	boneCF = boneCF,
+	bladeEnds = bladeEnds,
+	isMe = isMe,
+	near = near,
+	shake = shake,
+	sfx = sfx,
+	fovKick = fovKick,
+	SWING = SWING,
+	LUNGE = LUNGE,
+	BOOM = BOOM,
+	HIT = HIT,
+	WHOOSH = WHOOSH,
+	VFXKit = VFXKit,
+	TEX = TEX,
+	RunService = RunService,
+	TweenService = TweenService,
+	Workspace = Workspace,
+	Debris = Debris,
+	VOID = VOID,
+	VOID_D = VOID_D,
+	BLOOD = BLOOD,
+	folder = folder,
+})
 
 -- ========== 8) INFERNO — Fortalecimento Demoniaco (machado 3x) ==========
 FX["DemonWeaponEmpower:empower"] = function(d, token)

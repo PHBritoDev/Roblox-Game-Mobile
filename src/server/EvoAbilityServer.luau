@@ -663,8 +663,8 @@ end
 -- 7) INFERNO — Espinhos Sombrios da Cauda: a cauda chicoteia e dispara 4-6 espinhos negros a partir da propria cauda
 RUN.ShadowTailSpikes = function(ctx)
 	local ab = ctx.ab
-	ctx:act("AB_TailWhip", 1)
-	ctx:fx("whip", {})
+	ctx:act("AB_TailSpikes", 1)
+	ctx:fx("whip", { n = ab.spikes, coil = ab.whipT })
 	if not ctx:at(ab.whipT) then
 		return
 	end

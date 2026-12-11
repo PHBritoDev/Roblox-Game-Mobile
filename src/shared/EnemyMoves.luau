@@ -1734,6 +1734,23 @@ do
 			K(0.95, {}, nil, "io"),
 		},
 	}
+	-- 10/12: Espinhos Negros — a cauda sobe e se curva sobre as costas (escorpiao) enquanto os espinhos se formam; o
+	-- corpo gira e a cauda chicoteia por cima, disparando-os
+	local COIL = { C = { 6, 0, 0 }, S = { 4, 0, 0 }, N = { -4, -10, 0 }, rUA = { 26, 10, 36 }, rLA = { 40, 0, 0 }, lUA = { 40, -10, -50 }, lLA = { 50, 0, 0 },
+		rUL = { 22, 0, 10 }, rLL = { -26, 0, 0 }, lUL = { -10, 0, -10 }, lLL = { -16, 0, 0 },
+		Tail1 = { -62, 0, 0 }, Tail2 = { -52, 0, 0 }, Tail3 = { -46, 0, 0 }, Tail4 = { -40, 0, 0 } }
+	Mv.AB_TailSpikes = {
+		dur = 1.35, weapon = "R",
+		keys = {
+			K(0, {}),
+			K(0.45, COIL, { 0, -0.05, 0, 0 }, "out"),
+			K(0.72, mix(COIL, { Tail1 = { -70, 0, 0 }, Tail2 = { -58, 0, 0 }, Tail3 = { -50, 0, 0 }, Tail4 = { -44, 0, 0 }, C = { 8, 6, 0 } }),
+				{ 0, -0.06, 0, 4 }),
+			K(0.86, { C = { -8, -30, 0 }, S = { -6, -14, 0 }, N = { 6, 10, 0 }, rUA = { 30, -20, 40 }, lUA = { 20, 0, -50 }, lUL = { 24, 0, -8 }, lLL = { -26, 0, 0 },
+				Tail1 = { -10, -40, 0 }, Tail2 = { 6, -36, 0 }, Tail3 = { 10, -28, 0 }, Tail4 = { 10, -20, 0 }, Tail5 = { 8, -12, 0 } }, { 0, -0.05, -0.03, -28 }, "out"),
+			K(1.35, {}, nil, "io"),
+		},
+	}
 	Mv.AB_Empower = {
 		dur = 0.9, weapon = "R", trail = { 0.2, 0.5 },
 		keys = {
