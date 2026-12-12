@@ -2565,7 +2565,38 @@ require(script:WaitForChild("FXInferno"))({
 
 -- ========== 8) INFERNO — Amplificacao Sombria: no modulo FXInferno ==========
 
--- ========== 9) INFERNO — Fenda do Abismo: no modulo FXInferno ==========
+-- ========== 9) INFERNO — Fenda do Abismo (reconstruida: modulo FXAbyss) ==========
+require(script:WaitForChild("FXAbyss"))({
+	FX = FX,
+	V3 = V3,
+	CF = CF,
+	rad = rad,
+	sin = sin,
+	cos = cos,
+	clamp = clamp,
+	rand = rand,
+	own = own,
+	castOf = castOf,
+	cleanup = cleanup,
+	part = part,
+	every = every,
+	emitter = emitter,
+	ns = ns,
+	light = light,
+	rootOf = rootOf,
+	isMe = isMe,
+	near = near,
+	shake = shake,
+	sfx = sfx,
+	fovKick = fovKick,
+	SWING = SWING,
+	BOOM = BOOM,
+	HIT = HIT,
+	WHOOSH = WHOOSH,
+	VFXKit = VFXKit,
+	TEX = TEX,
+	Workspace = Workspace,
+})
 
 -- ========== 10) INFERNO — Corte Dimensional: no modulo FXInferno ==========
 

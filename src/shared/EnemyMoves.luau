@@ -1894,6 +1894,11 @@ do
 	local HAND_THRUST = mix(HAND_PUSH, { S = { 20, 0, 0 }, C = { 24, -22, 0 }, lUA = { 96, 4, -4 }, lLA = { 0, 0, 0 }, N = { -14, 12, 0 } })
 	Mv.AB_HandPush = { dur = 4.4, weapon = "R", keys = { K(0, {}), K(0.5, HAND_PUSH, nil, "out"), K(2.4, mix(HAND_PUSH, { lUA = { 90, 8, -10 } })),
 		K(3.2, mix(HAND_PUSH, { lUA = { 88, 6, -8 }, lLA = { 14, 0, 0 }, S = { 8, 0, 0 } }), nil, "io"), K(3.42, HAND_THRUST, nil, "out"), K(4.4, HAND_THRUST) } }
+	-- Fenda do Abismo: o personagem rasga o ar com as laminas e estende a mao, como quem chama a entidade do outro lado
+	Mv.AB_AbyssCall = { dur = 2.3, weapon = "B", keys = { K(0, {}),
+		K(0.35, { S = { -8, 24, 0 }, C = { -10, 34, 0 }, N = { 4, -20, 0 }, lUA = { 30, 30, -60 }, lLA = { 70, 0, 0 }, rUA = { 40, -20, 60 }, rLA = { 50, 0, 0 },
+			rUL = { 30, 0, 8 }, rLL = { -40, 0, 0 }, lUL = { -10, 0, -8 }, lLL = { -20, 0, 0 } }, nil, "out"),
+		K(0.8, HAND_PUSH, nil, "out"), K(1.8, mix(HAND_PUSH, { lUA = { 96, 6, -6 }, lLA = { 0, 0, 0 } })), K(2.3, {}, nil, "io") } }
 	Mv.AB_HandClose = {
 		dur = 0.8, weapon = "R",
 		keys = { K(0, HAND_UP), K(0.2, mix(HAND_UP, { lUA = { 120, 10, -24 }, lLA = { 50, 0, 0 }, S = { -6, 0, 0 }, C = { -8, -10, 0 } }), nil, "out"),

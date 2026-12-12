@@ -110,13 +110,16 @@ A.LIST = {
 	},
 	-- ===================== INFERNO (Evo6: Olho do Abismo) =====================
 	{
-		-- 10/12: Fenda do Abismo — sequencia cinematografica (~8 s): rasgo no ar, pequena abertura para o cosmos, duas maos
-		-- colossais de outra dimensao surgem, agarram as bordas e alargam a fenda, uma delas captura o alvo e o arrasta para
-		-- dentro, a fenda fecha, outra abre no ceu (8 m) e o alvo cai. O personagem fica livre apos a captura.
+		-- 10/12: Fenda do Abismo (reconstruida, ~9 s): o espaco se deforma, abre-se uma ruptura com profundidade e por ela
+		-- atravessa o braco colossal de uma entidade (silhueta negra com contorno branco, malha propria riggada); a mao abre
+		-- os dedos um a um, manipula o espaco em volta do alvo (erguido numa bolha de refracao), fecha devagar comprimindo-o
+		-- (dois pulsos de dano direto) e no punho fechado o espaco se solta (impacto no alvo + explosao em area, eventos
+		-- separados). A mao recua e a ruptura costura de volta. O personagem fica livre logo apos o gesto de invocacao.
 		id = "DimensionalAbyss", name = "Fenda do Abismo", short = "FENDA DO\nABISMO", evo = 6, slot = 1,
-		cd = 22, energy = 55, range = 56, lock = 5.0, riftH = 26,
-		openT = 1.0, handsT = 1.7, pullT = 2.7, grabT = 3.8, reachDur = 0.6, pullInDur = 0.7, closeT = 5.2, closeDur = 0.7,
-		reopenT = 6.1, skyOpen = 0.6, dropH = 8 * M, fallT = 6.85, fallDur = 0.45, dmgImpact = 3.4, impactR = 14, dmgSplash = 1.3,
+		cd = 22, energy = 55, range = 56, lock = 2.3,
+		liftH = 4, palmGap = 7.5, palmFwd = 5.4, reach = 15,
+		openT = 1.0, emergeT = 2.0, emergeDur = 1.6, fingersT = 2.9, manipT = 3.6, compressT = 5.0, impactT = 6.2,
+		retractT = 7.3, closeT = 8.3, endT = 9.1, dmgCrush = 0.45, dmgImpact = 2.8, impactR = 14, dmgSplash = 1.3,
 		color = Color3.fromRGB(120, 60, 255), color2 = Color3.fromRGB(10, 4, 20),
 	},
 	{

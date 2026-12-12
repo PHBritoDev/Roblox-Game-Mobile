@@ -760,96 +760,75 @@ RUN.DemonWeaponEmpower = function(ctx)
 	ctx:at(ab.lock)
 end
 
--- 9) INFERNO — Abismo Dimensional: fenda rasgada, maos abrem o portal cosmico, puxam o inimigo e o soltam 8 m acima
+-- 9) INFERNO — Fenda do Abismo: ruptura com profundidade, braco colossal da entidade manipula e esmaga o espaco do alvo
 RUN.DimensionalAbyss = function(ctx)
 	local ab = ctx.ab
-	ctx:act("AB_RiftTear", 1)
+	ctx:act("AB_AbyssCall", 1)
 	local o = ctx.root.Position
 	local tgt = ctx.target
 	local tp = ctx:targetPos()
 	local dir = unitFlat(tp - o, ctx.aim)
-	-- a fenda nasce entre o personagem e o alvo, no ar, de frente para o personagem
-	local dist = flat(tp - o).Magnitude
-	local riftBase = o + dir * math.clamp(dist * 0.45, 8, 22)
-	local riftPos = groundAt(riftBase) + Vector3.new(0, ab.riftH, 0)
-	if isHigh(o) or (tgt and isAirborne(tgt)) then
-		riftPos = Vector3.new(riftBase.X, math.max(riftPos.Y, (o.Y + tp.Y) * 0.5 + 6), riftBase.Z)
+	-- ponto onde o alvo fica preso (no chao: um pouco acima; no ar: onde ele esta)
+	local hold
+	if tgt and tgt.alive then
+		hold = if isAirborne(tgt) then tp else groundAt(tp) + Vector3.new(0, ab.liftH, 0)
+	else
+		hold = groundAt(o + dir * 24) + Vector3.new(0, ab.liftH, 0)
 	end
-	-- 1) rasgo inicial: o personagem forca a realidade (rachaduras crescem no ar)
-	ctx:fx("tear", { pos = riftPos, dir = dir, dur = ab.openT })
-	if not ctx:at(ab.openT) then
+	-- a ruptura abre atras e acima do alvo, de frente para quem lanca; o braco sai dela descendo levemente e a mao
+	-- paira sobre o alvo como uma garra, palma para baixo
+	local F = (-dir * 0.9 + Vector3.new(0, -0.42, 0)).Unit
+	local side = F:Cross(Vector3.yAxis).Unit
+	local P = F:Cross(side).Unit
+	local wrist = hold - P * ab.palmGap - F * ab.palmFwd
+	local rift = wrist - F * ab.reach
+	ctx:fx("start", { rift = rift, F = F, P = P, wrist = wrist, hold = hold, target = if tgt then tgt.model else nil,
+		T = { open = ab.openT, emerge = ab.emergeT, emergeDur = ab.emergeDur, fingers = ab.fingersT, manip = ab.manipT, compress = ab.compressT,
+			impact = ab.impactT, retract = ab.retractT, close = ab.closeT, endT = ab.endT } })
+	if not ctx:at(ab.manipT) then
 		return
 	end
-	-- 2) pequena abertura com o cosmos visivel
-	ctx:fx("open", { pos = riftPos, dir = dir, t0 = Workspace:GetServerTimeNow(), handsT = ab.handsT - ab.openT, pullT = ab.pullT - ab.openT,
-		grabT = ab.grabT - ab.openT, closeT = ab.closeT - ab.openT, target = if tgt then tgt.model else nil })
-	if not ctx:at(ab.grabT) then
-		return
-	end
-	-- 3) uma das maos alcanca o alvo, fecha o punho e o arrasta para dentro da fenda
+	-- manipulacao: o alvo e erguido e preso no espaco deformado sob a palma
 	local origin = if tgt and tgt.alive then tgt.root.Position else nil
 	if origin then
 		ctx.restore = { [tgt] = groundAt(origin) }
-		local reach = ab.reachDur
-		local pull = ab.pullInDur
 		ctx:control(tgt, function(t)
-			if t < reach then
-				-- preso pela mao que se fecha: ergue um pouco
-				local a = math.clamp(t / reach, 0, 1)
-				return CFrame.new(origin + Vector3.new(0, 2.5 * a * a, 0)) * CFrame.Angles(0, tgt.yaw or 0, 0)
-			end
-			local a = math.clamp((t - reach) / pull, 0, 1)
+			local a = math.clamp(t / 0.9, 0, 1)
 			a = a * a * (3 - 2 * a)
-			local from = origin + Vector3.new(0, 2.5, 0)
-			return CFrame.new(from:Lerp(riftPos, a)) * CFrame.Angles(a * 1.2, (tgt.yaw or 0) + a * 3, 0)
+			local p = origin:Lerp(hold, a) + Vector3.new(0, math.sin(t * 2.2) * 0.4 * a, 0)
+			return CFrame.new(p) * CFrame.Angles(math.sin(t * 1.3) * 0.15 * a, (tgt.yaw or 0) + t * 0.35, math.cos(t * 1.1) * 0.12 * a)
 		end, false)
 	end
-	if not ctx:at(ab.grabT + ab.reachDur + ab.pullInDur) then
+	-- compressao: o espaco em volta do alvo e esmagado (dano direto em dois pulsos)
+	for i, k in ipairs({ 0.45, 0.85 }) do
+		if not ctx:at(ab.compressT + k) then
+			return
+		end
+		if origin and tgt.alive then
+			ctx:hit(tgt, ab.dmgCrush, "crush" .. i, false, nil)
+		end
+	end
+	if not ctx:at(ab.impactT) then
 		return
 	end
-	if origin then
-		ctx:hide(tgt, true)
-	end
-	-- 4) a fenda se fecha (as maos recolhem)
-	if not ctx:at(ab.closeT + ab.closeDur) then
-		return
-	end
-	-- 5) abertura no ceu ~8 m acima do chao, sobre o ponto de origem do alvo
-	local landing = groundAt(origin or riftPos)
-	local top = landing + Vector3.new(0, ab.dropH, 0)
-	ctx:fx("sky", { pos = top, dur = ab.skyOpen, holdT = ab.fallT - ab.reopenT })
-	if not ctx:at(ab.reopenT + ab.skyOpen * 0.6) then
-		return
-	end
+	-- impacto: dano no alvo esmagado e, separado, dano da explosao do espaco na area
 	if origin and tgt.alive then
-		ctx:control(tgt, function()
-			return CFrame.new(top + Vector3.new(0, 1.5, 0)) * CFrame.Angles(math.pi, tgt.yaw or 0, 0)
-		end, true)
-	end
-	if not ctx:at(ab.fallT) then
-		return
-	end
-	-- 6) queda e impacto
-	if origin and tgt.alive then
-		local endP = landing + Vector3.new(0, tgt.hipOffset or 3, 0)
-		local startP = top + Vector3.new(0, 1.5, 0)
-		ctx:control(tgt, function(t)
-			local a = math.clamp(t / ab.fallDur, 0, 1)
-			return CFrame.new(startP:Lerp(endP, a * a)) * CFrame.Angles(math.pi * (1 - a), tgt.yaw or 0, 0)
-		end, false)
-		ctx:hide(tgt, false)
-	end
-	ctx:fx("fall", { from = top, to = landing, dur = ab.fallDur })
-	if not ctx:at(ab.fallT + ab.fallDur) then
-		return
-	end
-	if origin then
-		ctx:release(tgt, landing)
 		ctx:hit(tgt, ab.dmgImpact, "impact", true, nil)
 	end
-	ctx:hitRadius(landing, ab.impactR, ab.dmgSplash, "splash", { exclude = tgt, heavy = true, push = true })
-	ctx:fx("impact", { pos = landing })
-	ctx:at(ab.fallT + ab.fallDur + 0.6)
+	ctx:hitRadius(hold, ab.impactR, ab.dmgSplash, "splash", { exclude = tgt, heavy = true, push = true })
+	ctx:fx("impact", { pos = hold })
+	if origin and tgt.alive then
+		local land = groundAt(hold)
+		ctx:control(tgt, function(t)
+			local a = math.clamp(t / 0.45, 0, 1)
+			return CFrame.new(hold:Lerp(land + Vector3.new(0, tgt.hipOffset or 3, 0), a * a)) * CFrame.Angles(0, tgt.yaw or 0, 0)
+		end, false)
+		if not ctx:at(ab.impactT + 0.45) then
+			return
+		end
+		ctx:release(tgt, land)
+	end
+	ctx:at(ab.endT)
 end
 
 -- 10) INFERNO — Cem Cortes Fantasmas: postura iaido, desaparece, surge 5 m atras e desfere centenas de cortes
