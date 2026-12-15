@@ -326,6 +326,7 @@ local function runMove(e, dt, targetRoot)
 	local t1 = sk.t
 	local name = sk.moveName
 	local firstHit = mv.hits and mv.hits[1][1] or mv.dur
+	local hitEnd = mv.hits and mv.hits[#mv.hits][2] or mv.dur
 	if targetRoot and t1 < firstHit - 0.05 then
 		faceTo(e, targetRoot.Position, dt * (if e.style.ai.armor >= 2 then 3.4 else 6))
 		sk.lungeDir = flat(targetRoot.Position - e.pos)
@@ -333,6 +334,28 @@ local function runMove(e, dt, targetRoot)
 			sk.lungeDir = flat(e.root.CFrame.LookVector)
 		end
 		sk.lungeDir = sk.lungeDir.Unit
+	elseif targetRoot and mv.hits and t1 <= hitEnd then
+		-- 14/12: durante os quadros ativos o golpe continua acompanhando o alvo, mas com curva limitada (da para
+		-- esquivar por fora; nao e rastreio perfeito). Antes a direcao travava no primeiro acerto.
+		local track = if e.style.ai.armor >= 2 then 1.6 else 2.4
+		faceTo(e, targetRoot.Position, dt * track)
+		local want = flat(targetRoot.Position - e.pos)
+		if want.Magnitude > 0.05 then
+			local cur = sk.lungeDir
+			local ang = math.atan2(cur:Cross(want.Unit).Y, cur:Dot(want.Unit))
+			local step = math.clamp(ang, -dt * track, dt * track)
+			sk.lungeDir = (CFrame.Angles(0, step, 0) * CFrame.new(cur)).Position.Unit
+		end
+	end
+	-- 14/12: no ar o golpe nao fica parado: o alado segue o alvo enquanto golpeia (golpes aereos e investidas)
+	if sk.flying and targetRoot and (mv.hits or name:sub(1, 4) == "Dash") then
+		local to = flat(targetRoot.Position - e.pos)
+		local d = to.Magnitude
+		local reach = e.style.ai.reach
+		if d > reach * 0.75 then
+			local spd = e.spec.chaseSpeed * api.enemySpeedMult(e) * (if d > reach * 1.6 then 0.95 else 0.6)
+			slide(e, to.Unit, math.min(d - reach * 0.6, spd * dt))
+		end
 	end
 	if mv.lunge then
 		local a, b, d = mv.lunge[1], mv.lunge[2], mv.lunge[3]
@@ -362,6 +385,12 @@ local function runMove(e, dt, targetRoot)
 	-- mergulho: desce do voo ate o chao no quadro do golpe
 	if name == "DiveStrike" then
 		sk.flyTarget = 0
+		if targetRoot and t1 < 0.6 then
+			local to = flat(targetRoot.Position - e.pos)
+			if to.Magnitude > e.style.ai.reach * 0.5 then
+				slide(e, to.Unit, math.min(to.Magnitude - e.style.ai.reach * 0.45, e.spec.chaseSpeed * 1.4 * dt))
+			end
+		end
 		if t1 >= 0.45 then
 			sk.flyH = math.max(0, sk.flyH - dt * e.H * 4)
 		end
@@ -487,7 +516,7 @@ local function flightThink(e, now, dist, dir, reach, targetAir)
 		local zig = math.random() < 0.5
 		sk.dashDir = if zig then (dir * 0.8 + side * 0.6).Unit else dir
 		play(e, if zig then (if side:Dot(flat(e.root.CFrame.RightVector)) > 0 then "DashR" else "DashL") else "DashF", 1)
-		if dist < reach * 2.4 and vGap < e.H * 0.9 + 4 and now >= sk.attackReadyAt - 0.3 then
+		if sk.targetAir and dist < reach * 2.4 and vGap < e.H * 0.9 + 4 and now >= sk.attackReadyAt - 0.3 then
 			local ac = e.style.airCombos
 			if ac and #ac > 0 then
 				sk.chain = table.clone(ac[math.random(1, #ac)]) -- chega atacando no ar
@@ -498,7 +527,7 @@ local function flightThink(e, now, dist, dir, reach, targetAir)
 	-- em voo: combo aereo proprio quando perto e na mesma altura; mergulho so se o alvo estiver no chao
 	if dist <= reach * 1.7 and now >= (sk.flyRetreatUntil or 0) then
 		local ac = e.style.airCombos
-		if ac and #ac > 0 and dist <= reach * 1.45 and vGap < e.H * 0.9 + 4 and now >= sk.attackReadyAt - 0.2 and math.random() < 0.85 then
+		if ac and #ac > 0 and sk.targetAir and dist <= reach * 1.45 and vGap < e.H * 0.9 + 4 and now >= sk.attackReadyAt - 0.2 and math.random() < 0.85 then
 			local i = math.random(1, #ac)
 			if i == sk.lastAirChain and #ac > 1 then
 				i = (i % #ac) + 1
@@ -513,6 +542,14 @@ local function flightThink(e, now, dist, dir, reach, targetAir)
 			faceTo(e, e.pos + dir)
 			play(e, "DiveStrike", 1)
 			sk.attackReadyAt = now + 1.2
+			return true
+		end
+		-- alvo no chao, perto e sem golpe pronto: pousa para lutar no chao (nao fica pairando sobre ele)
+		if not sk.targetAir and dist <= reach * 1.2 then
+			sk.flying = false
+			sk.flyTarget = 0
+			e.model:SetAttribute("Flying", false)
+			play(e, "Land", 1)
 			return true
 		end
 	end
@@ -635,6 +672,9 @@ function AI.step(e, dt, now)
 					-- no ar so entram golpes aereos (corrente de chao que sobrou da decolagem e descartada)
 					if sk.flying and sk.chain[1] and sk.chain[1]:sub(1, 3) ~= "FA_" and sk.chain[1] ~= "DiveStrike" then
 						table.clear(sk.chain)
+					end
+					if sk.flying and not targetAir and sk.chain[1] and sk.chain[1]:sub(1, 3) == "FA_" then
+						sk.chain = { "DiveStrike" }
 					end
 					if targetAir and sk.flying then
 						for ci, mvn in ipairs(sk.chain) do

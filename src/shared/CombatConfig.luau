@@ -92,7 +92,8 @@ CombatConfig.PLAYER_ABILITY = {
 CombatConfig.ENEMIES = {
 	EnemyWeak_N2 = {
 		tier = 2,
-		displayName = "Broto Sakura (N.2)",
+		displayName = "Broto Rodopiante",
+		level = 2,
 		assetKey = "EnemyWeak_N2",
 		weaponKey = "WeaponSakuraStaff_N7",
 		weaponScale = 0.85,
@@ -115,13 +116,17 @@ CombatConfig.ENEMIES = {
 		respawnTime = 16,
 		essenceReward = 20,
 		vfxColor = Color3.fromRGB(255, 178, 214),
-		-- Ciclone de Galhos: gira com o bastao florido por ~4s (antecipacao -> giro -> tontura/recuperacao)
-		spin = { cooldown = 9.5, windup = 0.75, duration = 4.0, radius = 8.5, tickDamage = 5, tickInterval = 0.45, moveSpeed = 8.5, recover = 1.2, triggerRange = 16 },
+		-- 14/12 Giro de Petalas (substitui o Ciclone de Galhos): antecipacao -> giro que persegue com curva limitada ->
+		-- petalas se soltam e o broto fica tonto. dmgTick multiplica 'damage'.
+		petalWhirl = { cooldown = 9, windup = 0.6, duration = 2.6, radius = 7.5, tick = 0.32, dmgTick = 0.42, moveSpeed = 13,
+			turnRate = 2.4, recover = 0.85, triggerRange = 15 },
+		sidestep = { cooldown = 4.5, chance = 0.35, speed = 40, duration = 0.24 },
 		jumpHop = { cooldown = 4.0, height = 9 },
 	},
 	EnemyStrong_N3 = {
 		tier = 3,
-		displayName = "Guardiao de Casca (N.3)",
+		displayName = "Guardiao de Casca",
+		level = 5,
 		assetKey = "EnemyStrong_N3",
 		weaponKey = "WeaponSakuraStaff_N7",
 		weaponScale = 1.28,
@@ -144,14 +149,17 @@ CombatConfig.ENEMIES = {
 		respawnTime = 24,
 		essenceReward = 45,
 		vfxColor = Color3.fromRGB(242, 92, 178),
-		-- Esfera de Petalas: projetil legivel -> explosao -> zona persistente de chuva de petalas
-		petalOrb = { cooldown = 7.5, windup = 0.7, speed = 44, maxRange = 72, minRange = 14, impactDamage = 14,
-			zoneRadiusMeters = 2.5, zoneDuration = 4.2, zoneTickDamage = 5, zoneTickInterval = 0.5 },
+		-- 14/12 Flor Predatoria (substitui a Esfera de Petalas): invoca uma flor carnivora que cospe 3 esferas de nectar
+		-- acido. impactDmg multiplica 'damage'; acido/poca em dano por segundo.
+		predatorBloom = { cooldown = 11, castT = 0.7, emergeT = 0.95, shots = 3, shotGap = 0.55, height = 8, orbSpeed = 44,
+			gravity = 26, orbR = 1.5, splashR = 4, impactDmg = 0.6, acidDur = 4, acidDps = 4, puddleR = 4.8, puddleLife = 5,
+			puddleDps = 3, minRange = 11, maxRange = 58 },
 		sidestep = { cooldown = 3.2, chance = 0.55, speed = 46, duration = 0.28 },
 	},
 	MiniBoss_N4 = {
 		tier = 4,
 		displayName = "Espirito das Raizes — Mini Boss (N.4)",
+		level = 9,
 		assetKey = "MiniBoss_N4",
 		weaponKey = "WeaponSakuraScythe",
 		weaponScale = 1.15,
@@ -182,6 +190,7 @@ CombatConfig.ENEMIES = {
 	FinalBoss_N5 = {
 		tier = 5,
 		displayName = "Rei Sakura",
+		level = 12,
 		assetKey = "FinalBoss_N5",
 		weaponKey = "WeaponTriBladeHalberd_N8",
 		weaponScale = 1.32,
@@ -367,6 +376,8 @@ for key, v in pairs(CombatConfig.ENEMY_VARIANTS) do
 		spec.bodyTint = v.bodyTint
 		spec.biome = v.biome
 		spec.variantOf = v.base
+		local baseLv = ({ Lava = 14, Inferno = 26, Sky = 40 })[v.biome] or 1
+		spec.level = baseLv + ({ [2] = 0, [3] = 3, [4] = 7, [5] = 10 })[spec.tier] + (if string.sub(key, -1) == "b" then 1 else 0)
 		CombatConfig.ENEMIES[key] = spec
 	end
 end

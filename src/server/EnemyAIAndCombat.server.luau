@@ -16,6 +16,7 @@ local Progression = require(script.Parent:WaitForChild("Progression"))
 local Evolutions = require(ReplicatedStorage:WaitForChild("Evolutions"))
 local EnemyMoves = require(ReplicatedStorage:WaitForChild("EnemyMoves"))
 local EvoAbilityServer = require(script.Parent:WaitForChild("EvoAbilityServer"))
+local EnemyAbilities = require(script.Parent:WaitForChild("EnemyAbilities"))
 
 local remotes = ReplicatedStorage:WaitForChild("RPGRemotes", 20)
 local CombatAction = remotes:WaitForChild("CombatAction")
@@ -35,9 +36,7 @@ local playerCooldowns = {}
 local playerAudioState = {}
 local activeEnemies = {}
 local playerCombat = {} -- estado observavel por jogador (ultimo ataque, cadeia de combo, arremesso em curso)
-local projectiles = {}
-local zoneSpinUntil = {}
-local petalZones = {}
+local zoneSpinUntil = {} -- um Broto girando por vez em cada clareira
 
 local EVT = CombatConfig.AURORA_EVENT
 local function auroraActive()
@@ -402,34 +401,79 @@ local function createEnemyModel(specKey, homePos, zoneName, arenaIdx)
 		grad.Rotation = 90
 		grad.Parent = t2
 	end
-	-- Barra de vida discreta acima de inimigos comuns (Mini Boss e Boss Final usam Boss Bar no topo da UI)
+	-- 14/12 Placa de identificacao dos inimigos comuns: nivel + nome + vida com rastro de dano (rastro animado no
+	-- cliente). Pequena, sem fundo pesado, some de longe (Mini Boss e Boss usam a barra do topo da tela).
 	if spec.tier <= 3 then
+		local accent = spec.vfxColor or Color3.fromRGB(255, 160, 210)
 		local bb = Instance.new("BillboardGui")
-		bb.Size = UDim2.fromOffset(156, 36)
-		bb.StudsOffset = Vector3.new(0, (if rigData then rigData.highestY else rootSize.Y * 0.5) + 1.6, 0)
-		bb.MaxDistance = 95
+		bb.Name = "EnemyPlate"
+		bb.Size = UDim2.fromOffset(176, 40)
+		bb.StudsOffset = Vector3.new(0, (if rigData then rigData.highestY else rootSize.Y * 0.5) + 1.9, 0)
+		bb.MaxDistance = 90
+		bb.LightInfluence = 0
 		bb.Parent = root
+		local badge = Instance.new("Frame")
+		badge.Name = "Level"
+		badge.Size = UDim2.fromOffset(22, 22)
+		badge.Position = UDim2.fromOffset(4, 1)
+		badge.BackgroundColor3 = Color3.fromRGB(22, 14, 24)
+		badge.BackgroundTransparency = 0.1
+		badge.Parent = bb
+		Instance.new("UICorner", badge).CornerRadius = UDim.new(1, 0)
+		local bst = Instance.new("UIStroke")
+		bst.Color = accent
+		bst.Thickness = 1.5
+		bst.Parent = badge
+		local lv = Instance.new("TextLabel")
+		lv.BackgroundTransparency = 1
+		lv.Size = UDim2.fromScale(1, 1)
+		lv.Font = Enum.Font.GothamBlack
+		lv.TextSize = 11
+		lv.Text = tostring(spec.level or 1)
+		lv.TextColor3 = Color3.fromRGB(255, 246, 236)
+		lv.Parent = badge
 		local title = Instance.new("TextLabel")
-		title.Size = UDim2.fromScale(1, 0.55)
+		title.Name = "Name"
 		title.BackgroundTransparency = 1
-		title.Text = if style then style.name else spec.displayName
+		title.Position = UDim2.fromOffset(31, 0)
+		title.Size = UDim2.new(1, -34, 0, 24)
+		title.Text = if style then (styleName or style.name) else spec.displayName
 		title.Font = Enum.Font.GothamBold
-		title.TextSize = 12
-		title.TextColor3 = Color3.fromRGB(255, 224, 240)
-		title.TextStrokeTransparency = 0.25
+		title.TextSize = 13
+		title.TextXAlignment = Enum.TextXAlignment.Left
+		title.TextColor3 = Color3.fromRGB(255, 244, 248)
+		title.TextStrokeTransparency = 0.35
+		title.TextStrokeColor3 = accent:Lerp(Color3.new(0, 0, 0), 0.75)
 		title.Parent = bb
 		local barBg = Instance.new("Frame")
-		barBg.Position = UDim2.fromScale(0.08, 0.62)
-		barBg.Size = UDim2.fromScale(0.84, 0.26)
-		barBg.BackgroundColor3 = Color3.fromRGB(34, 20, 40)
+		barBg.Name = "Bar"
+		barBg.Position = UDim2.fromOffset(31, 27)
+		barBg.Size = UDim2.new(1, -38, 0, 6)
+		barBg.BackgroundColor3 = Color3.fromRGB(28, 18, 30)
+		barBg.BackgroundTransparency = 0.15
 		barBg.BorderSizePixel = 0
+		barBg.ClipsDescendants = true
 		barBg.Parent = bb
+		Instance.new("UICorner", barBg).CornerRadius = UDim.new(1, 0)
+		local lag = Instance.new("Frame")
+		lag.Name = "Lag"
+		lag.Size = UDim2.fromScale(1, 1)
+		lag.BackgroundColor3 = Color3.fromRGB(255, 250, 240)
+		lag.BackgroundTransparency = 0.2
+		lag.BorderSizePixel = 0
+		lag.Parent = barBg
+		Instance.new("UICorner", lag).CornerRadius = UDim.new(1, 0)
 		local fill = Instance.new("Frame")
 		fill.Name = "Fill"
 		fill.Size = UDim2.fromScale(1, 1)
-		fill.BackgroundColor3 = spec.vfxColor
+		fill.BackgroundColor3 = Color3.new(1, 1, 1)
 		fill.BorderSizePixel = 0
+		fill.ZIndex = 2
 		fill.Parent = barBg
+		Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
+		local grad = Instance.new("UIGradient")
+		grad.Color = ColorSequence.new(accent:Lerp(Color3.new(1, 1, 1), 0.35), accent)
+		grad.Parent = fill
 	end
 
 	model.Parent = enemiesFolder
@@ -679,6 +723,7 @@ local function applyHitToEnemy(player, e, rawDmg, isCrit, heavyHit, pushDir, per
 	if e.health <= 0 then
 		e.alive = false
 		releaseGrab(e)
+		EnemyAbilities.cancel(e, "dead")
 		e.respawnAt = os.clock() + e.spec.respawnTime
 		e.model:SetAttribute("ActionState", "Defeated")
 		e.model:SetAttribute("TailAction", "")
@@ -1176,65 +1221,6 @@ local function playersNear(pos, radius, maxDy)
 	return list
 end
 
-local worldRayParams = RaycastParams.new()
-worldRayParams.FilterType = Enum.RaycastFilterType.Include
-
-local function explodePetalOrb(proj, pos)
-	local cfg = proj.cfg
-	local radius = cfg.zoneRadiusMeters * CombatConfig.STUDS_PER_METER
-	local gy = groundYAt(pos.X, pos.Z)
-	local center = Vector3.new(pos.X, gy, pos.Z)
-	CombatVFXEvent:FireAllClients("PetalOrbExplode", center, proj.color, radius, Vector3.new(cfg.zoneDuration, 0, 0))
-	for _, info in ipairs(playersNear(center, radius + 1.5, 9)) do
-		local dir = Vector3.new(info.root.Position.X - center.X, 0, info.root.Position.Z - center.Z)
-		damagePlayer(info.player, cfg.impactDamage * proj.dmgMult, if dir.Magnitude > 0.1 then dir.Unit else nil, false)
-	end
-	table.insert(petalZones, { pos = center, radius = radius, untilT = os.clock() + cfg.zoneDuration, nextTick = os.clock() + cfg.zoneTickInterval, cfg = cfg, dmgMult = proj.dmgMult })
-end
-
-local function stepProjectilesAndZones(dt, now)
-	local worldFolder = Workspace:FindFirstChild("DreamcoreGenerated")
-	worldRayParams.FilterDescendantsInstances = if worldFolder then { Workspace.Terrain, worldFolder } else { Workspace.Terrain }
-	for i = #projectiles, 1, -1 do
-		local proj = projectiles[i]
-		local step = proj.dir * proj.cfg.speed * dt
-		local hit = Workspace:Raycast(proj.pos, step, worldRayParams)
-		local nextPos = proj.pos + step
-		proj.travel += step.Magnitude
-		local exploded = false
-		if hit then
-			explodePetalOrb(proj, hit.Position)
-			exploded = true
-		else
-			for _, info in ipairs(playersNear(nextPos, 3.4, 4.5)) do
-				explodePetalOrb(proj, info.root.Position)
-				exploded = true
-				break
-			end
-		end
-		if not exploded and proj.travel >= proj.cfg.maxRange then
-			explodePetalOrb(proj, nextPos)
-			exploded = true
-		end
-		if exploded then
-			table.remove(projectiles, i)
-		else
-			proj.pos = nextPos
-		end
-	end
-	for i = #petalZones, 1, -1 do
-		local z = petalZones[i]
-		if now >= z.untilT then
-			table.remove(petalZones, i) -- nenhum hitbox permanece apos o fim
-		elseif now >= z.nextTick then
-			z.nextTick = now + z.cfg.zoneTickInterval
-			for _, info in ipairs(playersNear(z.pos, z.radius, 8)) do
-				damagePlayer(info.player, z.cfg.zoneTickDamage * z.dmgMult, nil, false)
-			end
-		end
-	end
-end
-
 -- Arremesso validado pelo servidor: confere desaceleracao brusca junto a tronco/obstaculo solido real
 local function watchThrowImpact(player, throwDir, bonus, color)
 	task.spawn(function()
@@ -1358,6 +1344,12 @@ local function stepEnemy(e, dt, now, clock)
 		SkinnedAI.step(e, dt, now)
 		return
 	end
+	-- habilidade especial em andamento: ela guia posicao/orientacao; a IA comum espera
+	if e.abil then
+		EnemyAbilities.tickEnemy(e, dt)
+		updateEnemyTransform(e, dt)
+		return
+	end
 
 	local spec = e.spec
 	local cdm = enemyCooldownMult(e)
@@ -1416,56 +1408,6 @@ local function stepEnemy(e, dt, now, clock)
 		e.stateTimer -= dt
 		if e.stateTimer <= 0 then
 			setEnemyState(e, "Chase", 0)
-		end
-
-	elseif e.state == "SpinWindup" then
-		e.stateTimer -= dt
-		faceTarget()
-		if e.stateTimer <= 0 then
-			setEnemyState(e, "Spin", spec.spin.duration)
-			e.spinTickAt = now
-			CombatVFXEvent:FireAllClients("EnemySpin", e.root.Position, spec.vfxColor, spec.spin.radius, Vector3.new(spec.spin.duration, 0, 0))
-		end
-
-	elseif e.state == "Spin" then
-		e.stateTimer -= dt
-		if targetRoot then
-			moveWithObstacleAvoidance(e, flatDir, spec.spin.moveSpeed * spd, dt)
-		end
-		e.moveSpeedNorm = 0.4
-		if now >= e.spinTickAt then
-			e.spinTickAt = now + spec.spin.tickInterval
-			for _, info in ipairs(playersNear(e.root.Position, spec.spin.radius, 7)) do
-				local dir = Vector3.new(info.root.Position.X - e.pos.X, 0, info.root.Position.Z - e.pos.Z)
-				damagePlayer(info.player, spec.spin.tickDamage * enemyDamageMult(e), if dir.Magnitude > 0.1 then dir.Unit else nil, false)
-			end
-		end
-		if e.stateTimer <= 0 then
-			setEnemyState(e, "Dizzy", spec.spin.recover)
-			e.nextAbilityAt = now + spec.spin.cooldown * cdm
-			e.nextAttackAt = now + spec.spin.recover + 0.3
-		end
-
-	elseif e.state == "Dizzy" then
-		e.stateTimer -= dt
-		if e.stateTimer <= 0 then
-			setEnemyState(e, "Chase", 0)
-		end
-
-	elseif e.state == "Cast" then
-		e.stateTimer -= dt
-		faceTarget()
-		if e.stateTimer <= 0 then
-			local cfg = spec.petalOrb
-			local origin = e.root.Position + Vector3.new(0, 1.8, 0) + flatDir * 2.2
-			local aimPos = if targetRoot then targetRoot.Position + targetRoot.AssemblyLinearVelocity * Vector3.new(1, 0, 1) * 0.35 else origin + flatDir * 30
-			local dir = (aimPos - origin)
-			dir = if dir.Magnitude > 0.1 then dir.Unit else flatDir
-			table.insert(projectiles, { pos = origin, dir = dir, travel = 0, cfg = cfg, color = spec.vfxColor, dmgMult = enemyDamageMult(e) })
-			CombatVFXEvent:FireAllClients("PetalOrbLaunch", origin, spec.vfxColor, cfg.speed, dir * cfg.maxRange)
-			setEnemyState(e, "Recover", 0.5)
-			e.nextAbilityAt = now + cfg.cooldown * cdm
-			e.nextAttackAt = math.max(e.nextAttackAt, now + 0.9)
 		end
 
 	elseif e.state == "TailWindup" then
@@ -1646,18 +1588,20 @@ local function stepEnemy(e, dt, now, clock)
 
 		local abilityReady = now >= e.nextAbilityAt
 		local acted = false
-		-- N.2: Ciclone de Galhos quando o jogador esta perto
-		if spec.spin and abilityReady and targetDist <= spec.spin.triggerRange and (zoneSpinUntil[e.zoneName] or 0) < now then
-			-- so um Broto gira por vez em cada clareira (pressao legivel, sem tres ciclones sincronizados)
-			zoneSpinUntil[e.zoneName] = now + spec.spin.windup + spec.spin.duration + spec.spin.recover + 1.5
-			setEnemyState(e, "SpinWindup", spec.spin.windup)
-			CombatVFXEvent:FireAllClients("EnemySpinTelegraph", Vector3.new(e.pos.X, groundYAt(e.pos.X, e.pos.Z) + 0.3, e.pos.Z), spec.vfxColor, spec.spin.radius, Vector3.new(spec.spin.windup, 0, 0))
-			acted = true
-		-- N.3: Esfera de Petalas a meia distancia
-		elseif spec.petalOrb and abilityReady and targetDist >= spec.petalOrb.minRange and targetDist <= spec.petalOrb.maxRange * 0.8 then
-			setEnemyState(e, "Cast", spec.petalOrb.windup)
-			CombatVFXEvent:FireAllClients("PetalOrbCharge", e.root.Position + Vector3.new(0, 1.8, 0), spec.vfxColor, spec.petalOrb.windup, flatDir)
-			acted = true
+		local tinfo = { player = targetPlayer, root = targetRoot, dist = targetDist, now = now }
+		local hpFrac = e.health / math.max(1, enemyMaxHealth(e))
+		-- N.2: Giro de Petalas quando o jogador esta perto (um Broto girando por vez em cada clareira)
+		if spec.petalWhirl and abilityReady and EnemyAbilities.ready(e, "PetalWhirl") and targetDist <= spec.petalWhirl.triggerRange
+			and (zoneSpinUntil[e.zoneName] or 0) < now and (targetDist > spec.attackRange * 0.6 or math.random() < 0.5) then
+			local w = spec.petalWhirl
+			zoneSpinUntil[e.zoneName] = now + w.windup + w.duration + w.recover + 1.5
+			e.nextAbilityAt = now + w.cooldown * cdm
+			acted = EnemyAbilities.start(e, "PetalWhirl", tinfo)
+		-- N.3: Flor Predatoria a meia distancia (ou para cobrir a retirada quando esta ferido)
+		elseif spec.predatorBloom and abilityReady and EnemyAbilities.ready(e, "PredatorBloom")
+			and targetDist >= spec.predatorBloom.minRange * (if hpFrac < 0.35 then 0.6 else 1) and targetDist <= spec.predatorBloom.maxRange then
+			e.nextAbilityAt = now + spec.predatorBloom.cooldown * cdm
+			acted = EnemyAbilities.start(e, "PredatorBloom", tinfo)
 		-- N.4: caudas — chicote ou agarrao, sempre com preparacao interrompivel
 		elseif spec.tails and abilityReady and targetDist <= spec.tails.grabRange then
 			e.tailSide = -e.tailSide
@@ -1694,6 +1638,20 @@ local function stepEnemy(e, dt, now, clock)
 					end
 				end
 			end
+		end
+
+		-- ferido (comuns): recua com dash para ganhar espaco; o Guardiao usa a distancia para invocar a flor
+		if not acted and spec.tier <= 3 and hpFrac < 0.3 and targetDist < spec.attackRange * 1.3 and now >= e.nextDashAt and math.random() < 0.55 then
+			e.nextDashAt = now + spec.dashCooldown * cdm
+			e.avoidDir = (-flatDir * 0.9 + Vector3.new(-flatDir.Z, 0, flatDir.X) * e.strafeSign * 0.4).Unit
+			e.strafeSign = -e.strafeSign
+			e.dashStrike = false
+			setEnemyState(e, "Dash", 0.28)
+			CombatVFXEvent:FireAllClients("EnemyDash", e.root.Position, spec.vfxColor, spec.tier, e.avoidDir)
+			if spec.predatorBloom then
+				e.nextAbilityAt = math.min(e.nextAbilityAt, now + 0.6)
+			end
+			acted = true
 		end
 
 		if not acted then
@@ -1772,6 +1730,25 @@ local function stepEnemy(e, dt, now, clock)
 
 	updateEnemyTransform(e, dt)
 end
+
+EnemyAbilities.init({
+	damagePlayer = damagePlayer,
+	groundYAt = groundYAt,
+	enemyDamageMult = enemyDamageMult,
+	enemyCooldownMult = enemyCooldownMult,
+	enemySpeedMult = enemySpeedMult,
+	moveWithObstacleAvoidance = moveWithObstacleAvoidance,
+	getPlayerCombat = getPlayerCombat,
+	vfx = function(...)
+		CombatVFXEvent:FireAllClients(...)
+	end,
+})
+require(script.Parent:WaitForChild("EnemyAbilitiesSakura"))({
+	groundYAt = groundYAt,
+	moveWithObstacleAvoidance = moveWithObstacleAvoidance,
+	enemySpeedMult = enemySpeedMult,
+	enemyDamageMult = enemyDamageMult,
+})
 
 SkinnedAI.init({
 	checkObstacleAhead = checkObstacleAhead,
@@ -2079,7 +2056,7 @@ task.spawn(function()
 					e.stateTimer = 0.5
 				end
 			end
-			stepProjectilesAndZones(tickDt, now)
+			EnemyAbilities.step(tickDt)
 		end
 		if audioAcc >= 0.6 then
 			audioAcc = 0

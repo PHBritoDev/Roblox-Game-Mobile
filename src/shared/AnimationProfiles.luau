@@ -470,6 +470,22 @@ function AnimationProfiles.evaluatePose(profileKey, state, clock, phaseSeed, mov
 		rLegT = CFrame.Angles(0.30 * gather - 0.45 * throw, 0, math.rad(8))
 		wpnRT = CFrame.Angles(math.rad(-20 * gather), 0, 0)
 
+	elseif state == "Summon" then
+		-- 14/12 N.3 Flor Predatoria: ergue o bastao com as duas maos e o crava no chao num agachamento pesado; segura
+		-- cravado (a flor brota pela forca das raizes)
+		local lift = math.sin(math.clamp(a / 0.55, 0, 1) * math.pi * 0.5)
+		local drive = math.clamp((a - 0.55) / 0.18, 0, 1)
+		drive = 1 - (1 - drive) ^ 3
+		local hold = math.clamp((a - 0.73) / 0.27, 0, 1)
+		local pulse = math.sin(t * 22) * 0.02 * hold
+		rootT = CFrame.new(0, 0.12 * lift - 0.75 * drive, 0.1 * lift - 0.15 * drive) * CFrame.Angles(-0.12 * lift + 0.5 * drive + pulse, 0, 0)
+		neckT = CFrame.Angles(0.25 * lift - 0.35 * drive + headP, headY, 0)
+		rArmT = CFrame.Angles(math.rad(170 * lift - 120 * drive), math.rad(-14), math.rad(12))
+		lArmT = CFrame.Angles(math.rad(165 * lift - 115 * drive), math.rad(14), math.rad(-12))
+		lLegT = CFrame.Angles(-0.1 * lift + 0.85 * drive, 0, math.rad(-10 - 6 * drive))
+		rLegT = CFrame.Angles(0.05 * lift - 0.55 * drive, 0, math.rad(10 + 6 * drive))
+		wpnRT = CFrame.Angles(math.rad(-90 * drive), 0, 0)
+
 	elseif state == "TailWindup" or state == "TailStrike" or state == "Grabbing" then
 		-- Corpo acompanha a cauda: abaixa o centro de gravidade e gira o quadril para o lado da cauda ativa
 		local coil = if state == "TailWindup" then math.sin(math.clamp(a, 0, 1) * math.pi * 0.5) else 1 - a * 0.6

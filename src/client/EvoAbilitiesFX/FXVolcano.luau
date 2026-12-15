@@ -224,6 +224,7 @@ return function(E)
 			v = (if v.Magnitude > 0.01 then v.Unit else V3(1, 0, 0)) * (R * (0.9 + rand() * 1.2)) + V3(0, R * (1.2 + rand() * 0.8), 0)
 			local spin = V3(rand() * 12 - 6, rand() * 12 - 6, rand() * 12 - 6)
 			local pos, vel, landed, rest = p0, v, false, nil
+			local gyCache, nextGroundAt = nil, 0
 			local c0 = os.clock()
 			local cc
 			cc = RunService.Heartbeat:Connect(function(dt)
@@ -238,7 +239,11 @@ return function(E)
 				if not landed then
 					vel += V3(0, -70 * dt, 0)
 					pos += vel * dt
-					local gy3 = groundInfo(pos, opts.ignore)
+					if vel.Y < 0 and t >= (nextGroundAt or 0) then
+						nextGroundAt = t + 0.06
+						gyCache = groundInfo(pos, opts.ignore)
+					end
+					local gy3 = gyCache or -math.huge
 					if pos.Y <= gy3 + s * 0.4 and vel.Y < 0 then
 						if math.abs(vel.Y) > 14 then
 							vel = V3(vel.X * 0.45, -vel.Y * 0.32, vel.Z * 0.45) -- quica
@@ -582,6 +587,7 @@ return function(E)
 		sm.Parent = dp
 		local pos, v = from, vel
 		local c0 = os.clock()
+		local gyCache, nextGroundAt = nil, 0
 		local cc
 		cc = RunService.Heartbeat:Connect(function(dt)
 			if os.clock() - c0 > 1.6 or not dp.Parent then
@@ -596,7 +602,11 @@ return function(E)
 			local sp = v.Magnitude
 			sm.Scale = V3(0.8, 0.8 + math.min(1.4, sp / 40), 0.8)
 			dp.CFrame = CFrame.lookAt(pos, pos + v) * CFrame.Angles(math.pi / 2, 0, 0)
-			local gy3 = groundInfo(pos, ignore)
+			if v.Y < 0 and os.clock() >= nextGroundAt then
+				nextGroundAt = os.clock() + 0.06
+				gyCache = groundInfo(pos, ignore)
+			end
+			local gy3 = gyCache or -math.huge
 			if pos.Y <= gy3 + 0.2 and v.Y < 0 then
 				cc:Disconnect()
 				dp:Destroy()
@@ -713,6 +723,14 @@ return function(E)
 		local O = c.data.orb or moltenOrb(token, 3.2, low)
 		c.data.orb = O
 		c.data.thrown = true
+		-- 14/12: o voo pode terminar depois da trava (alvo a mais de ~42 studs). Sem keep, o fim da trava apagava a
+		-- esfera no ar e a explosao nao tinha crosta para estilhacar. Se a explosao nao chegar, limpa sozinha.
+		c.keep = true
+		task.delay(travel + 1.5, function()
+			if casts[token] == c and not c.data.blasted then
+				cleanup(token, true)
+			end
+		end)
 		local from = O.pos or (if typeof(d.from) == "Vector3" then d.from else goal + V3(0, 10, 0))
 		local ctrl = from:Lerp(goal, 0.5) + V3(0, 5 + (goal - from).Magnitude * 0.08, 0)
 		-- rastro de magma e fumaca
@@ -755,6 +773,7 @@ return function(E)
 		end
 		local c = castOf(token)
 		c.keep = true
+		c.data.blasted = true
 		local life = tonumber(d.life) or 4.5
 		local r = tonumber(d.r) or 6
 		task.delay(life + 1, function()
@@ -852,7 +871,10 @@ return function(E)
 					Lb.rim.Transparency = clamp((a - 0.88) / 0.12, 0, 1)
 				end
 				L.Brightness = 1.8 * grow * (1 - cool) * (0.85 + 0.15 * sin(lt * 9))
-				heat.Rate = (if low then 1.5 else 4) * (1 - cool)
+				local hr = math.floor((if low then 1.5 else 4) * (1 - cool) * 2 + 0.5) / 2
+				if heat.Rate ~= hr then
+					heat.Rate = hr
+				end
 				bubAcc += dt
 				if cool < 0.6 and bubAcc > (if low then 0.5 else 0.25) then
 					bubAcc = 0
@@ -1047,6 +1069,13 @@ return function(E)
 			return
 		end
 		c.data.thrown = true
+		-- 14/12: a ruptura chega junto com o fim da trava; sem keep a esfera podia sumir antes de estourar
+		c.keep = true
+		task.delay(dur + 1.5, function()
+			if casts[token] == c and not c.data.burst then
+				cleanup(token, true)
+			end
+		end)
 		local low = lowQv()
 		local O = c.data.orb or moltenOrb(token, 2.6, low)
 		c.data.orb = O
@@ -1081,6 +1110,7 @@ return function(E)
 	FX["MeteorShower:burst"] = function(d, token)
 		local c = castOf(token)
 		c.keep = true
+		c.data.burst = true
 		local spots = d.spots or {}
 		local gap = tonumber(d.gap) or 0.17
 		task.delay(1.2 + #spots * gap + 3, function()

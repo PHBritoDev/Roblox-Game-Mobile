@@ -615,7 +615,7 @@ RunService.RenderStepped:Connect(function(dt)
 			local lookPitch = tonumber(model:GetAttribute("LookPitch")) or 0
 
 			local animState = "Idle"
-			local passthrough = { SpinWindup = true, Spin = true, Dizzy = true, Cast = true, TailWindup = true, TailStrike = true, Grabbing = true, Stunned = true, FuryTransform = true }
+			local passthrough = { SpinWindup = true, Spin = true, Dizzy = true, Cast = true, Summon = true, TailWindup = true, TailStrike = true, Grabbing = true, Stunned = true, FuryTransform = true }
 			if rawState == "Defeated" then
 				animState = "Defeated"
 			elseif passthrough[rawState] then
@@ -652,6 +652,8 @@ RunService.RenderStepped:Connect(function(dt)
 			local dur = if animState == "Defeated" then 1.05
 				elseif animState == "SpinWindup" then 0.75
 				elseif animState == "Cast" then 0.7
+				elseif animState == "Summon" then (tonumber(model:GetAttribute("WindupDur")) or 0.7) * 1.4
+				elseif animState == "SpinWindup" or animState == "Spin" or animState == "Dizzy" then (tonumber(model:GetAttribute("WindupDur")) or 0.75)
 				elseif animState == "TailWindup" then (if rigKey == "FinalBoss_N5" then 1.0 else 0.9)
 				elseif animState == "FuryTransform" then 1.6
 				elseif animState == "Stunned" then 1.4
