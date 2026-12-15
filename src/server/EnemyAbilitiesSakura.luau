@@ -516,4 +516,300 @@ return function(api)
 			ctx:at(cfg.windup + CARVE + 0.5 + (if hpFrac < 0.5 then CARVE + 0.4 else 0))
 		end,
 	})
+
+	-- =================================================================================
+	-- BOSS N.5 (REI SAKURA) — utilitarios de territorio
+	-- =================================================================================
+	local function territory(e, pos, margin)
+		-- mantem qualquer ponto (do chefe ou do jogador) dentro do territorio do chefe
+		local home = e.homePos
+		local maxR = (e.spec.leashRange or 90) - (margin or 10)
+		local d = flat(pos - home)
+		if d.Magnitude > maxR then
+			d = d.Unit * maxR
+		end
+		return V3(home.X + d.X, pos.Y, home.Z + d.Z)
+	end
+	local function setBossAt(e, pos, airH)
+		local p = territory(e, pos, 6)
+		local gy = api.groundYAt(p.X, p.Z)
+		e.pos = V3(p.X, gy, p.Z)
+		e.airHeight = airH or 0
+		e.targetAirHeight = airH or 0
+		e.airVelY = 0
+		-- aplica ja (o efeito de reaparecer usa a posicao nova neste mesmo quadro)
+		e.root.CFrame = CFrame.new(p.X, gy + (e.hipOffset or 3) + e.airHeight, p.Z) * CFrame.Angles(0, e.yaw or 0, 0)
+	end
+
+	-- =================================================================================
+	-- BOSS N.5 — TORNADO DE PETALAS ("Vortice do Rei")
+	-- O Rei crava a alabarda e gira: o chao em volta do jogador comeca a girar (aviso), o tornado nasce ali e anda
+	-- devagar atras dele, puxando em espiral (correr ou dar dash escapa). Quem entra no nucleo e erguido e girado
+	-- dentro do funil, levando cortes; no fim o tornado EXPLODE em petalas e arremessa para fora. Furia (<50%):
+	-- o tornado anda mais rapido, dura mais e o Rei avanca junto com ele.
+	-- =================================================================================
+	EA.register({
+		id = "PetalTornado",
+		cooldown = 13,
+		maxTime = 9,
+		run = function(ctx)
+			local e = ctx.e
+			local cfg = e.spec.petalTornado
+			local fury = e.fury == true
+			local dur = cfg.duration + (if fury then 0.8 else 0)
+			local move = cfg.moveSpeed * (if fury then 1.45 else 1)
+			-- nasce entre o Rei e o jogador, mais perto do jogador (nunca colado nele: da tempo de reagir)
+			local tp = ctx:targetPos()
+			local toP = flat(tp - e.pos)
+			local c = e.pos + (if toP.Magnitude > 0.1 then toP.Unit else unitFlat(e.root.CFrame.LookVector)) * math.max(4, toP.Magnitude - cfg.spawnGap)
+			c = territory(e, c, 12)
+			c = V3(c.X, api.groundYAt(c.X, c.Z), c.Z)
+			EA.faceTo(e, tp)
+			ctx:pose("Cast", cfg.windup)
+			ctx:fx("windup", { pos = c, dur = cfg.windup, r = cfg.coreR, pullR = cfg.pullR })
+			if not ctx:at(cfg.windup) then
+				return
+			end
+			-- o tornado existe no mundo: posicao publicada no modelo (os clientes puxam e desenham a partir dela)
+			local untilT = Workspace:GetServerTimeNow() + dur
+			e.model:SetAttribute("VortexPos", c)
+			e.model:SetAttribute("VortexUntil", untilT)
+			e.model:SetAttribute("VortexPullR", cfg.pullR)
+			e.model:SetAttribute("VortexPull", cfg.pullSpeed)
+			e.model:SetAttribute("VortexCoreR", cfg.coreR)
+			e.model:SetAttribute("VortexLift", cfg.liftH)
+			ctx:fx("spawn", { pos = c, dur = dur, r = cfg.coreR, h = cfg.height })
+			ctx:pose("Spin", dur)
+			local carried = {}
+			local function clearVortex()
+				e.model:SetAttribute("VortexUntil", 0)
+				e.model:SetAttribute("VortexPos", nil)
+				for pl in pairs(carried) do
+					if pl.Character then
+						pl.Character:SetAttribute("VortexCarry", nil)
+					end
+				end
+			end
+			ctx.onEnd = function()
+				clearVortex()
+			end
+			local tickAt, tickN = 0, 0
+			local pubAcc = 0
+			ctx.onTick = function(dt, t)
+				local lt = t - cfg.windup
+				-- anda atras do alvo (curva limitada) e nunca sai do territorio
+				local want = flat(ctx:targetPos() - c)
+				if want.Magnitude > 1 then
+					c += want.Unit * math.min(want.Magnitude, move * dt)
+				end
+				c = territory(e, c, 12)
+				c = V3(c.X, api.groundYAt(c.X, c.Z), c.Z)
+				pubAcc += dt
+				if pubAcc > 0.06 then
+					pubAcc = 0
+					e.model:SetAttribute("VortexPos", c)
+				end
+				-- o Rei acompanha de longe girando (na furia, avanca junto)
+				EA.faceTo(e, c, dt * 6)
+				if fury then
+					local tb = flat(c - e.pos)
+					if tb.Magnitude > 12 then
+						api.moveWithObstacleAvoidance(e, tb.Unit, e.spec.walkSpeed * 0.9, dt)
+					end
+				end
+				-- captura: quem chega ao nucleo e erguido (o cliente faz o giro; o servidor confere a distancia)
+				for _, info in ipairs(EA.playersInSphere(c + V3(0, 3, 0), cfg.coreR)) do
+					local pl = info.player
+					if not carried[pl] and pl.Character and not (api.isIFrame and api.isIFrame(pl)) then
+						carried[pl] = true
+						pl.Character:SetAttribute("VortexCarry", e.model.Name)
+						local pc = api.getPlayerCombat(pl)
+						pc.thrownUntil = os.clock() + dur + 1
+						ctx:fx("catch", { target = pl.Character })
+					end
+				end
+				-- cortes das petalas: em quem esta sendo carregado e em quem raspa a borda
+				if lt >= tickAt then
+					tickAt = lt + cfg.tick
+					tickN += 1
+					for pl in pairs(carried) do
+						ctx:hitPlayer(pl, cfg.tickDmg, "tk" .. tickN, nil, false)
+					end
+					for _, info in ipairs(EA.playersInSphere(c + V3(0, 3, 0), cfg.coreR + 3)) do
+						if not carried[info.player] then
+							ctx:hitPlayer(info.player, cfg.tickDmg * 0.5, "tk" .. tickN, nil, false)
+						end
+					end
+				end
+			end
+			if not ctx:at(cfg.windup + dur) then
+				return
+			end
+			ctx.onTick = nil
+			-- explosao: as petalas estouram para fora e arremessam quem estava dentro
+			ctx:fx("burst", { pos = c, r = cfg.burstR, fury = fury })
+			for pl in pairs(carried) do
+				local r = pl.Character and pl.Character:FindFirstChild("HumanoidRootPart")
+				if r then
+					pl.Character:SetAttribute("VortexCarry", nil)
+					ctx:hitPlayer(pl, cfg.burstDmg, "burst", nil, true)
+					local out = unitFlat(r.Position - c, unitFlat(r.Position - e.pos))
+					-- o arremesso nunca leva para fora do territorio: encurta se a borda estiver perto
+					local room = (e.spec.leashRange or 90) - 8 - flat(r.Position - e.homePos).Magnitude
+					local sp = math.clamp(room * 2.2, 20, cfg.flingSpeed)
+					api.vfxTo(pl, "GrabThrow", c, e.spec.vfxColor, sp, out * 10 + V3(0, cfg.flingUp, 0), 0.12)
+				end
+			end
+			ctx:hitSphere(c + V3(0, 2, 0), cfg.burstR, cfg.burstDmg * 0.6, "burst", { push = true, heavy = true })
+			clearVortex()
+			ctx:pose("Recover", 0.7)
+			ctx:at(cfg.windup + dur + 0.7)
+			ctx.recover = 0.3
+		end,
+	})
+
+	-- =================================================================================
+	-- BOSS N.5 — EXECUCAO AEREA ("Queda do Rei")
+	-- 1) o Rei se desfaz em petalas e reaparece ATRAS do jogador (janela curta: dash escapa);
+	-- 2) golpe ascendente: o jogador sobe ~14 studs; 3) no alto, o Rei reaparece ACIMA dele e o crava no chao;
+	-- 4) o chao quebra (cratera, placas que se levantam, lascas), arvores proximas podem cair. Nunca sai do
+	-- territorio. Jogador ja voando alto: pula direto para a queda. Errou o ascendente: o Rei fica exposto.
+	-- Furia: a cratera solta uma segunda onda de lascas em anel.
+	-- =================================================================================
+	EA.register({
+		id = "AerialExecution",
+		cooldown = 15,
+		maxTime = 7,
+		run = function(ctx)
+			local e = ctx.e
+			local cfg = e.spec.aerialExec
+			local p, root = ctx.player, ctx.targetRoot
+			if not (p and root and root.Parent) then
+				return
+			end
+			local gyP = api.groundYAt(root.Position.X, root.Position.Z)
+			local inAir = root.Position.Y - gyP > cfg.airSkip
+			-- some em petalas
+			ctx:pose("Dash", cfg.vanish)
+			ctx:fx("vanish", { from = e.root.Position, dur = cfg.vanish })
+			if not ctx:at(cfg.vanish) then
+				return
+			end
+			local t = cfg.vanish
+			if not inAir then
+				-- reaparece nas costas do jogador
+				local back = unitFlat(-root.CFrame.LookVector, unitFlat(root.Position - e.pos))
+				local behind = root.Position + back * cfg.behindDist
+				setBossAt(e, behind, 0)
+				EA.faceTo(e, root.Position)
+				e.yaw = e.targetYaw
+				ctx:fx("appear", { pos = e.root.Position, look = -back, kind = "behind" })
+				ctx:pose("Windup", cfg.reaction)
+				if not ctx:at(t + cfg.reaction) then
+					return
+				end
+				t += cfg.reaction
+				-- golpe ascendente
+				ctx:pose("Strike", 0.36)
+				root = ctx.targetRoot
+				local ok = false
+				if root and root.Parent then
+					local d = root.Position - e.root.Position
+					ok = flat(d).Magnitude <= cfg.uppercutRange and math.abs(d.Y) < 6 and not (api.isIFrame and api.isIFrame(p))
+				end
+				ctx:fx("uppercut", { pos = e.root.Position + unitFlat(e.root.CFrame.LookVector) * 3, hit = ok, target = if ok then p.Character else nil })
+				if not ok then
+					-- errou: fica exposto (janela de punicao)
+					ctx:pose("Recover", cfg.missRecover)
+					ctx:at(t + cfg.missRecover)
+					return
+				end
+				ctx:hitPlayer(p, cfg.launchDmg, "launch", nil, false)
+				local pc = api.getPlayerCombat(p)
+				pc.thrownUntil = os.clock() + 2.5
+				api.vfxTo(p, "AirLaunch", root.Position, e.spec.vfxColor, cfg.launchUp, nil)
+				-- o Rei sobe um pouco junto (pulo) e some de novo antes do topo
+				e.airVelY = 30
+				if not ctx:at(t + cfg.riseT) then
+					return
+				end
+				t += cfg.riseT
+			end
+			-- reaparece ACIMA do jogador e crava no chao
+			root = ctx.targetRoot
+			if not (root and root.Parent) then
+				return
+			end
+			local above = root.Position
+			local gyA = api.groundYAt(above.X, above.Z)
+			setBossAt(e, above + unitFlat(-root.CFrame.LookVector) * 1.5, math.max(2, above.Y - gyA + cfg.aboveH))
+			ctx:fx("appear", { pos = e.root.Position, look = V3(0, -1, 0), kind = "above", target = p.Character })
+			ctx:pose("Windup", cfg.slamWind)
+			if not ctx:at(t + cfg.slamWind) then
+				return
+			end
+			t += cfg.slamWind
+			ctx:pose("Strike", 0.4)
+			root = ctx.targetRoot
+			local caught = false
+			if root and root.Parent then
+				local d = root.Position - e.root.Position
+				caught = d.Magnitude < cfg.slamCatch and not (api.isIFrame and api.isIFrame(p))
+			end
+			local slamAt = if root and root.Parent then root.Position else e.root.Position
+			slamAt = territory(e, slamAt, 8)
+			local gyS = api.groundYAt(slamAt.X, slamAt.Z)
+			if caught then
+				api.vfxTo(p, "AirSlam", V3(slamAt.X, gyS, slamAt.Z), e.spec.vfxColor, cfg.slamSpeed, nil)
+				local pc = api.getPlayerCombat(p)
+				pc.thrownUntil = os.clock() + 1.6
+			end
+			ctx:fx("slamStart", { from = e.root.Position, to = V3(slamAt.X, gyS, slamAt.Z), caught = caught })
+			-- o Rei desce junto com o golpe
+			e.targetAirHeight = 0
+			e.airVelY = -cfg.slamSpeed * 0.6
+			e.pos = V3(slamAt.X, gyS, slamAt.Z) + unitFlat(e.root.CFrame.LookVector, V3(0, 0, 1)) * -3
+			-- espera o corpo chegar ao chao (ou um limite curto)
+			local t0 = os.clock()
+			while os.clock() - t0 < 0.45 do
+				if not ctx:valid() then
+					return
+				end
+				local r = ctx.targetRoot
+				if not caught or not (r and r.Parent) or r.Position.Y - api.groundYAt(r.Position.X, r.Position.Z) < 4.5 then
+					break
+				end
+				task.wait(0.03)
+			end
+			local impactPos = V3(slamAt.X, gyS, slamAt.Z)
+			if caught then
+				ctx:hitPlayer(p, cfg.slamDmg, "slam", nil, true)
+			end
+			ctx:hitSphere(impactPos + V3(0, 2, 0), cfg.quakeR, cfg.quakeDmg, "quake", { push = true })
+			-- arvores perto da cratera tombam para fora
+			local felled = 0
+			for _, tr in ipairs(trunkList()) do
+				if felled < 2 and tr.part.Parent and not fallen[tr.model] then
+					local dd = flat(tr.part.Position - impactPos).Magnitude
+					if dd < cfg.fellR then
+						felled += 1
+						fellTree(tr, unitFlat(tr.part.Position - impactPos), ctx)
+					end
+				end
+			end
+			ctx:fx("slam", { pos = impactPos, r = cfg.quakeR, caught = caught, target = if caught then p.Character else nil, fury = e.fury == true })
+			if e.fury then
+				-- furia: segunda onda de lascas em anel
+				task.delay(0.45, function()
+					if ctx.e.alive then
+						ctx:fx("aftershock", { pos = impactPos, r = cfg.quakeR * 1.6 })
+						ctx:hitSphere(impactPos + V3(0, 1.5, 0), cfg.quakeR * 1.6, cfg.quakeDmg * 0.8, "quake2", { push = true })
+					end
+				end)
+			end
+			ctx:pose("Recover", cfg.recover)
+			ctx:at(t + 0.45 + cfg.recover)
+			ctx.recover = 0.25
+		end,
+	})
 end

@@ -99,6 +99,8 @@ local thrownUntil = 0
 local throwFx = nil -- { t0, untilT, blur }
 local splat = nil -- { t0, dur, pin, n, floorY, slideFrom }
 local fovKick = 0
+local airFx = nil -- Execucao Aerea do Rei Sakura (subida e queda)
+local vortex = { t = 0, ang = 0, scanAt = 0, list = {} } -- Tornado de Petalas: puxao e giro dentro do funil
 local splatRay = RaycastParams.new()
 splatRay.FilterType = Enum.RaycastFilterType.Exclude
 
@@ -952,6 +954,30 @@ CombatVFXEvent.OnClientEvent:Connect(function(kind, pos, color, arg1, arg2, arg3
 		blur.Parent = Workspace.CurrentCamera
 		throwFx = { t0 = os.clock(), untilT = os.clock() + flightT + 0.3, flightT = flightT, blur = blur, nextLines = 0 }
 		VFXKit.shake(0.8, 8)
+	elseif kind == "AirLaunch" then
+		-- Execucao Aerea: sobe reto com o golpe; perto do topo o corpo "flutua" um instante (tempo para o Rei aparecer)
+		hum.PlatformStand = true
+		thrownUntil = os.clock() + 1.6
+		char:SetAttribute("ClientThrown", true)
+		local up = tonumber(arg1) or 74
+		root.AssemblyLinearVelocity = Vector3.new(0, up, 0)
+		root.AssemblyAngularVelocity = root.CFrame.RightVector * 6
+		airFx = { mode = "launch", t0 = os.clock() }
+		VFXKit.speedLines(Color3.fromRGB(255, 236, 246), 0.3, 0.55)
+		VFXKit.shake(1.2, 7)
+	elseif kind == "AirSlam" then
+		-- cravado no chao: desce em linha reta ate o ponto do golpe e fica no chao ate levantar
+		local target = if typeof(pos) == "Vector3" then pos else root.Position - Vector3.new(0, 12, 0)
+		local sp = tonumber(arg1) or 150
+		local d = target + Vector3.new(0, 2.5, 0) - root.Position
+		hum.PlatformStand = true
+		thrownUntil = os.clock() + 2.2
+		char:SetAttribute("ClientThrown", true)
+		root.AssemblyAngularVelocity = Vector3.zero
+		root.AssemblyLinearVelocity = if d.Magnitude > 0.1 then d.Unit * sp else Vector3.new(0, -sp, 0)
+		airFx = { mode = "slam", t0 = os.clock(), target = target, sp = sp }
+		fovKick = 14
+		VFXKit.speedLines(Color3.fromRGB(255, 220, 236), 0.25, 0.6)
 	elseif kind == "WallSplat" then
 		-- confirmacao do servidor: se o cliente ja previu a batida, so ajusta a duracao (arvore que cai solta antes)
 		local dur = tonumber(arg1) or 1.1
@@ -973,6 +999,8 @@ local function bindCharacter(character)
 	thrownUntil = 0
 	splat = nil
 	fovKick = 0
+	airFx = nil
+	vortex.t = 0
 	pcall(function()
 		RunService:UnbindFromRenderStep("SplatCam")
 	end)
@@ -1135,6 +1163,107 @@ RunService.RenderStepped:Connect(function(dt)
 		if t >= splat.dur then
 			splat = nil
 			thrownUntil = 0
+		end
+	end
+	-- Execucao Aerea: pausa no topo da subida; queda cravada ate o chao e corpo largado no impacto
+	if airFx then
+		local t = now - airFx.t0
+		if airFx.mode == "launch" then
+			local vy = root.AssemblyLinearVelocity.Y
+			if vy < 10 and t < 0.9 then
+				-- flutua no topo (gravidade quase anulada): o golpe de cima chega com o corpo ainda no ar
+				root.AssemblyLinearVelocity += Vector3.new(0, Workspace.Gravity * stepDt * 0.85, 0)
+			end
+			if t > 1.2 then
+				airFx = nil
+			end
+		elseif airFx.mode == "slam" then
+			local tg = airFx.target
+			local d = tg + Vector3.new(0, 2.5, 0) - root.Position
+			if not airFx.landed and (d.Y > -0.5 or t > 0.6) then
+				-- chegou: corpo largado de bruços no fundo da cratera
+				airFx.landed = now
+				root.AssemblyLinearVelocity = Vector3.zero
+				thrownUntil = now + 0.85
+			elseif not airFx.landed then
+				root.AssemblyLinearVelocity = if d.Magnitude > 0.1 then d.Unit * airFx.sp else Vector3.zero
+			end
+			if airFx.landed then
+				local lt = now - airFx.landed
+				local lay = CFrame.new(root.Position.X, tg.Y + 1.1, root.Position.Z) * CFrame.Angles(0, select(2, root.CFrame:ToOrientation()), 0) * CFrame.Angles(-math.rad(85), 0, 0)
+				if lt < 0.7 then
+					root.CFrame = lay
+					root.AssemblyLinearVelocity = Vector3.zero
+					root.AssemblyAngularVelocity = Vector3.zero
+				end
+				fovKick = 0
+				if lt > 0.9 then
+					airFx = nil
+				end
+			end
+		end
+	end
+	-- Tornado de Petalas: puxao em espiral (correr/dash escapa); quem foi capturado gira dentro do funil
+	if now > vortex.scanAt then
+		vortex.scanAt = now + 0.2
+		table.clear(vortex.list)
+		local ef = Workspace:FindFirstChild("DreamcoreRPGEnemies")
+		local sNow = Workspace:GetServerTimeNow()
+		if ef then
+			for _, m in ipairs(ef:GetChildren()) do
+				if (tonumber(m:GetAttribute("VortexUntil")) or 0) > sNow and typeof(m:GetAttribute("VortexPos")) == "Vector3" then
+					table.insert(vortex.list, m)
+				end
+			end
+		end
+	end
+	local carryBy = char:GetAttribute("VortexCarry")
+	if carryBy and #vortex.list > 0 then
+		local best, bd = nil, math.huge
+		for _, m in ipairs(vortex.list) do
+			local c = m:GetAttribute("VortexPos")
+			if typeof(c) == "Vector3" and m.Name == carryBy and (c - root.Position).Magnitude < bd then
+				best, bd = m, (c - root.Position).Magnitude
+			end
+		end
+		if best then
+			local c = best:GetAttribute("VortexPos")
+			local lift = tonumber(best:GetAttribute("VortexLift")) or 10
+			vortex.t += stepDt
+			local vt = vortex.t
+			vortex.ang += stepDt * (4.2 + 2.2 * math.min(1, vt))
+			local h = lift * (1 - (1 - math.min(1, vt / 0.9)) ^ 2) + 1.2 * math.sin(vt * 3.1)
+			local rr = 2.6 + 0.7 * math.sin(vt * 2.3)
+			local a = vortex.ang
+			local P = c + Vector3.new(math.cos(a) * rr, 3 + h, math.sin(a) * rr)
+			root.CFrame = CFrame.new(P) * CFrame.Angles(0, -a * 1.6, 0) * CFrame.Angles(math.rad(22) * math.sin(vt * 5), 0, math.rad(38))
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.AssemblyAngularVelocity = Vector3.zero
+			hum.PlatformStand = true
+			thrownUntil = math.max(thrownUntil, now + 0.35)
+			fovKick = 9
+			if math.floor(vt * 8) ~= math.floor((vt - stepDt) * 8) then
+				VFXKit.shake(0.35, 10)
+			end
+		end
+	else
+		vortex.t = 0
+		if not splat and not airFx and now >= grabHoldUntil then
+			for _, m in ipairs(vortex.list) do
+				local c = m:GetAttribute("VortexPos")
+				local pr = tonumber(m:GetAttribute("VortexPullR")) or 30
+				local ps = tonumber(m:GetAttribute("VortexPull")) or 13
+				if typeof(c) == "Vector3" then
+					local to = Vector3.new(c.X - root.Position.X, 0, c.Z - root.Position.Z)
+					local dd = to.Magnitude
+					if dd < pr and dd > 0.5 then
+						local k = (1 - dd / pr) ^ 0.45
+						local inward = to.Unit
+						local tang = Vector3.new(-inward.Z, 0, inward.X)
+						root.CFrame += (inward * ps * k + tang * ps * 0.55 * k) * stepDt
+					end
+				end
+			end
 		end
 	end
 	-- Preso: acompanha a cauda/garra do inimigo ate o arremesso

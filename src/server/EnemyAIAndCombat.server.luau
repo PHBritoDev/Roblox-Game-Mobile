@@ -25,7 +25,8 @@ local AudioStateEvent = remotes:WaitForChild("AudioStateEvent")
 
 -- teste no Studio: forca uma habilidade pelo atributo Workspace.DebugForceAbility (nunca roda no jogo publicado)
 local IS_STUDIO = game:GetService("RunService"):IsStudio()
-local DEBUG_ABILITY_KEY = { PetalWhirl = "petalWhirl", PredatorBloom = "predatorBloom", TailTreeThrow = "tailThrow", PetalCrossCut = "crossCut" }
+local DEBUG_ABILITY_KEY = { PetalWhirl = "petalWhirl", PredatorBloom = "predatorBloom", TailTreeThrow = "tailThrow", PetalCrossCut = "crossCut",
+	PetalTornado = "petalTornado", AerialExecution = "aerialExec" }
 local enemiesFolder = Workspace:FindFirstChild("DreamcoreRPGEnemies")
 if enemiesFolder then
 	enemiesFolder:Destroy()
@@ -1645,6 +1646,17 @@ local function stepEnemy(e, dt, now, clock)
 			setEnemyState(e, "TailWindup", spec.tails.windup)
 			CombatVFXEvent:FireAllClients("TailTelegraph", e.root.Position, spec.vfxColor, e.tailSide, Vector3.new(spec.tails.windup, if e.tailAction == "Grab" then 1 else 0, 0))
 			acted = true
+		-- N.5 (15/12): Rei Sakura le a posicao do jogador. No ar/voando: Execucao Aerea (derruba quem foge pelo ceu).
+		-- Mantendo distancia: Tornado de Petalas (fecha o espaco e puxa). Perto e no chao: Execucao. Nunca repete a mesma
+		-- habilidade em seguida e intercala com combos normais (pausa curta entre habilidades).
+		elseif spec.aerialExec and abilityReady and EnemyAbilities.ready(e, "AerialExecution") and e.lastAbility ~= "AerialExecution"
+			and targetDist <= spec.aerialExec.range and (playerHeight > spec.aerialExec.airSkip or targetDist <= spec.attackRange * 1.2 or hpFrac < 0.5) then
+			e.nextAbilityAt = now + 2.4 * cdm
+			acted = EnemyAbilities.start(e, "AerialExecution", tinfo)
+		elseif spec.petalTornado and abilityReady and EnemyAbilities.ready(e, "PetalTornado") and e.lastAbility ~= "PetalTornado"
+			and targetDist >= spec.petalTornado.minRange and targetDist <= spec.petalTornado.maxRange then
+			e.nextAbilityAt = now + 2.8 * cdm
+			acted = EnemyAbilities.start(e, "PetalTornado", tinfo)
 		-- N.5: agarrao com aviso claro
 		elseif spec.grab and now >= e.nextGrabAt and targetDist <= spec.grab.range and targetDist > 6 and e.airHeight < 4 then
 			e.nextGrabAt = now + spec.grab.cooldown * cdm

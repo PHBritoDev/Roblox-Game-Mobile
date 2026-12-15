@@ -217,6 +217,12 @@ CombatConfig.ENEMIES = {
 		grab = { cooldown = 16, range = 19, windup = 1.0, hold = 0.9, damage = 30, throwSpeed = 96, throwUp = 40, impactBonusDamage = 20 },
 		aerial = { followThreshold = 10, maxAir = 34, climbRate = 4.2, cooldown = 5 },
 		fury = { threshold = 0.5, damageMult = 1.3, cooldownMult = 0.75, speedMult = 1.15, transformTime = 1.6 },
+		-- 15/12: habilidades proprias do Rei (Tornado de Petalas e Execucao Aerea)
+		petalTornado = { cooldown = 13, windup = 0.9, duration = 3.4, moveSpeed = 9, spawnGap = 9, pullR = 30, pullSpeed = 13, coreR = 4.5,
+			liftH = 10, height = 26, tick = 0.3, tickDmg = 0.12, burstDmg = 0.9, burstR = 13, flingSpeed = 70, flingUp = 42, minRange = 10, maxRange = 42 },
+		aerialExec = { cooldown = 15, range = 24, vanish = 0.3, behindDist = 4.5, reaction = 0.32, uppercutRange = 8, missRecover = 1.1, launchDmg = 0.45,
+			launchUp = 74, riseT = 0.36, aboveH = 4.5, slamWind = 0.16, slamCatch = 12, slamSpeed = 150, slamDmg = 1.25, quakeR = 14, quakeDmg = 0.5,
+			fellR = 16, recover = 0.8, airSkip = 8 },
 	},
 }
 
@@ -377,6 +383,9 @@ for key, v in pairs(CombatConfig.ENEMY_VARIANTS) do
 		spec.bodyTint = v.bodyTint
 		spec.biome = v.biome
 		spec.variantOf = v.base
+		-- poderes proprios do Rei Sakura nao passam para as variantes de outros mundos (cada chefe tem o seu)
+		spec.petalTornado = nil
+		spec.aerialExec = nil
 		local baseLv = ({ Lava = 14, Inferno = 26, Sky = 40 })[v.biome] or 1
 		spec.level = baseLv + ({ [2] = 0, [3] = 3, [4] = 7, [5] = 10 })[spec.tier] + (if string.sub(key, -1) == "b" then 1 else 0)
 		CombatConfig.ENEMIES[key] = spec

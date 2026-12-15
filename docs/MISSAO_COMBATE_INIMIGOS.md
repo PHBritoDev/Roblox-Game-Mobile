@@ -27,12 +27,15 @@ Branch: `v45-combate-inimigos`. Base comum: `src/server/EnemyAbilities.luau`. Ha
 - Sakura N.2 "Broto Rodopiante": Giro de Pétalas e placa com nível.
 - Sakura N.3 "Guardião de Casca": Flor Predatória. Ácido refeito em 15/12: gota viscosa, contaminação no chão e placas no corpo.
 - Mini boss N.4: chicote da cauda removido. Agarrão com cauda contra árvore (derruba e a árvore renasce) e Corte Duplo em X.
-- **Aguardando avaliação do criador**: ácido refeito + as 2 habilidades do mini boss.
+- 15/12 (v2, após avaliação "feio/genérico"): ácido no corpo com camada de seiva no formato de cada parte, cavidades com borda incandescente que esfriam, bolhas que estouram, gotas que caem e chiam no chão, fios de baba; tela suja nas bordas. Acerto: gotas envolvem o corpo e respingam na lente.
+- Corte em X v2: o mini boss RISCA o X no ar (dois traços) e o lança; envergadura ~22 studs, hitbox 6.5; lâminas sólidas com gume branco, contorno de raiz e fluxo; braços de baixo cavam sulcos contínuos; acerto = tesoura fecha, linhas cruzam a tela, corte atrasado abre em X.
+- Agarrão v2: três apertos com pulso de câmera; arremesso em linha reta (mira a partir do corpo preso, gravidade anulada no voo); "wall splat" previsto no cliente (prega no tronco, câmera enquadra de frente, escorrega e cai); casca rachada, veios de energia, pedaços de casca que quicam, copa despeja pétalas; detecção no servidor por freada/ricochete.
+- Rei Sakura (N.5): **Tornado de Pétalas** (funil com faixas de vento empilhadas, pétalas em ciclo chão→funil→topo, puxa em espiral, captura no núcleo e gira o jogador, explode e arremessa sem sair do território) e **Execução Aérea** (some em pétalas, aparece atrás, ascendente, aparece acima, crava no chão: cratera com placas, torrões, árvores próximas caem; fúria = segunda onda). IA: ar/voo → Execução; distância → Tornado; nunca repete em seguida. Poderes exclusivos do Rei (variantes de outros mundos não herdam).
+- Teste no Studio: Workspace.DebugForceAbility = "Id" força a habilidade (só no Studio).
+- **Aguardando avaliação do criador**: refação do mini boss + Tornado e Execução do Rei.
 
 ## Próximas etapas (na ordem; parar a cada 2 habilidades)
-### Sakura — Boss final (Rei Sakura, FinalBoss_N5, rig clássico)
-1. **Tornado de Pétalas:** volume, puxa e carrega o jogador com força e rotação reais e explode em pétalas.
-2. **Execução aérea:** teleporta atrás e lança o jogador para cima. A 12–15 studs, teleporta acima e o arremessa ao chão: chão quebra, fragmentos, árvores podem cair. Sem sair do território. IA muito melhor.
+### Sakura — Boss final: FEITO (aguardando avaliação)
 
 ### Vulcão (rigados E01–E04, `SkinnedEnemyAI` + `EnemyMoves`)
 3. **Fraco (E01):** investigar a animação lenta. **Espinhos de Magma**, com aviso justo antes de surgirem (inclusive debaixo do jogador).
