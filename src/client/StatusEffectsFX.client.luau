@@ -126,8 +126,19 @@ builders.Acid = function(char, root, def)
 	-- 1) camada de nectar: casca translucida com a FORMA de cada parte do corpo (clone da malha, um pouco maior),
 	-- como se o corpo estivesse banhado em seiva; cada parte com espessura e tom proprios (manchado, nao uniforme).
 	local shells = {}
-	for i, host in ipairs(parts) do
-		if i > (if Q > 0.6 then 9 else 5) then
+	-- so membros do corpo (nada de asas, capas, armas ou pecas decorativas das evolucoes: viravam uma copia verde
+	-- inteira do personagem); a camada e fina e translucida, um brilho molhado por cima da pele
+	local LIMBS = { Head = true, UpperTorso = true, LowerTorso = true, Torso = true, LeftUpperArm = true, LeftLowerArm = true,
+		RightUpperArm = true, RightLowerArm = true, LeftUpperLeg = true, LeftLowerLeg = true, RightUpperLeg = true, RightLowerLeg = true,
+		["Left Arm"] = true, ["Right Arm"] = true, ["Left Leg"] = true, ["Right Leg"] = true }
+	local limbParts = {}
+	for _, p in ipairs(parts) do
+		if LIMBS[p.Name] and p.Parent == char and p.Transparency < 0.5 and p.Size.Magnitude < 6 then
+			table.insert(limbParts, p)
+		end
+	end
+	for i, host in ipairs(limbParts) do
+		if i > (if Q > 0.6 then 7 else 4) then
 			break
 		end
 		local ok, sh = pcall(function()
@@ -148,14 +159,15 @@ builders.Acid = function(char, root, def)
 				end)
 			end
 			sh.Parent = folder
-			table.insert(shells, { p = sh, host = host, size = host.Size, k = 1.05 + math.random() * 0.05, tr = 0.55 + math.random() * 0.18, delay = (i - 1) * 0.04, ph = math.random() * 6 })
+			table.insert(shells, { p = sh, host = host, size = host.Size, k = 1.03 + math.random() * 0.03, tr = 0.68 + math.random() * 0.14, delay = (i - 1) * 0.04, ph = math.random() * 6 })
 		end
 	end
 	-- pontos de superficie (onde nascem bolhas, gotas e cavidades) + gotas grossas pousadas na camada
 	local patches = {}
 	local nPatch = math.floor(5 + 4 * Q)
 	for i = 1, nPatch do
-		local host = parts[((i - 1) % math.min(#parts, 7)) + 1]
+		local src = if #limbParts > 0 then limbParts else parts
+		local host = src[((i - 1) % math.min(#src, 7)) + 1]
 		local off, n = surfacePoint(host)
 		local blobs = {}
 		local b = fxPart(folder, "ball", def.color:Lerp(def.dark, 0.2 + math.random() * 0.3), Enum.Material.Glass, 0.2)

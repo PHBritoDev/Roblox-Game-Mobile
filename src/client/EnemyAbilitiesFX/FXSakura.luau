@@ -896,7 +896,7 @@ return function(E)
 		-- gotas que envolvem: saem do ponto de contato e grudam NA SUPERFICIE das partes do corpo
 		local bodyParts = {}
 		for _, bp in ipairs(target:GetDescendants()) do
-			if bp:IsA("BasePart") and bp.Name ~= "HumanoidRootPart" and bp.Transparency < 0.9 and bp.Size.Magnitude > 0.9
+			if bp:IsA("BasePart") and bp.Name ~= "HumanoidRootPart" and bp.Transparency < 0.9 and bp.Size.Magnitude > 0.9 and bp.Size.Magnitude < 6
 				and not bp:FindFirstAncestorWhichIsA("Accessory") then
 				table.insert(bodyParts, bp)
 			end
