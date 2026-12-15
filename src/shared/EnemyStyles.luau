@@ -244,6 +244,11 @@ S.E02.combos = {
 }
 S.E02.ai.feint, S.E02.ai.punish = 0.2, 0.5
 S.E02.fx.sig = "lava_quake"
+-- poderes proprios (EnemyAbilitiesLava): recarga propria; a IA decide pela distancia
+S.E01.power = { id = "MagmaSpikes", cd = 11, minD = 7, maxD = 30, chance = 0.45 }
+S.E02.power = { id = "BlueCombustion", cd = 20, minD = 0, maxD = 18, chance = 0.55 }
+-- E01: animacao estava lenta (relato do criador 14/12): golpes e passo mais vivos
+S.E01.ai.tempo, S.E01.ai.speed = 1.22, 1.1
 -- Lava mini boss — Colosso da Erupcao: investida e corte carregado, salto anti-voo
 S.E03.combos = {
 	{ "M_E03_Investida", "Cleave", "M_E03_CorteCarregado" }, { "Overhead", "Rising", "M_E03_CorteCarregado" }, { "JumpSlash", "Backhand", "Spin" },
@@ -405,7 +410,7 @@ S.HANDS.TT8 = { R = { -0.03, -0.055, 0.01 }, L = { 0.03, -0.055, 0.01 } }
 -- a = eixo do cabo; quadro do modelo X dir, Y cima, Z tras; fracoes da altura da malha)
 S.FIST = S.FIST or {}
 S.FIST.E01 = { R = { G = { -0.0289, 0.0732, 0.0056 }, a = { -0.2716, 0.2433, -0.9311 } } }
-S.FIST.E02 = { R = { G = { -0.0113, -0.0352, 0.0134 }, a = { -0.8964, 0.1256, -0.4251 } } }
+-- E02 removido (15/12): eixo medido quase lateral deixava o cabo atravessado e a arma saia da mao; usa HANDS.E02
 S.FIST.E03 = { R = { G = { 0.0186, -0.065, -0.0255 }, a = { 0.8454, 0.387, -0.3683 } } }
 S.FIST.E04 = { R = { G = { -0.0225, -0.0767, -0.0254 }, a = { -0.3776, 0.3887, -0.8404 } } }
 S.FIST.E05 = { R = { G = { 0.0109, -0.0571, 0.0093 }, a = { -0.7415, -0.243, -0.6254 } }, L = { G = { -0.0085, -0.0577, 0.0103 }, a = { -0.6791, 0.225, 0.6987 } } }

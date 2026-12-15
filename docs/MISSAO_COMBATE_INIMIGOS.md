@@ -79,10 +79,8 @@ Branch: `v45-combate-inimigos`. Base comum: `src/server/EnemyAbilities.luau`. Ha
 ## Exigências técnicas
 Arquitetura compartilhada (já iniciada em EnemyAbilities), diagnóstico, testes, chefes que mudam de estratégia (não só de números), validação técnica, visual e de gameplay, limpeza de efeitos, limites de arena e cliente/servidor corretos.
 
-## Retomar aqui (15/12, fim de sessão)
-- Ácido: casca verde duplicada nas evoluções corrigida (só membros visíveis). Já sincronizado no lugar do criador (versão 185).
-- Vulcão: base para poderes nos rigados feita em `SkinnedEnemyAI` (commit 95104dc), ainda sem nenhum poder ligado. Falta:
-  1. Em `EnemyAIAndCombat` (SkinnedAI.init): passar `tickAbility = EnemyAbilities.tickEnemy`, `startPower` (EnemyAbilities.start) e `onEnemyHit`.
-  2. Criar `EnemyAbilitiesLava.luau` (servidor) e `FXLava.luau` (cliente): Espinhos de Magma (E01; rachaduras de aviso, inclusive sob o jogador) e Combustão Azul (E02; fogo azul no corpo/machado, queima ao acertar, passa por proximidade, rastro no chão; status novo "BlueBurn").
-  3. Em `EnemyStyles`: `power = { id, cd, minD, maxD, chance }` para E01/E02.
-  4. E02 "arma sai da mão": hipótese = medida `FIST.E02`/`HANDS.E02` errada (cabo fica atravessado na frente do peito); testar removendo as duas. E01 "animação lenta": não confirmado no teste; testar `ai.tempo`/`ai.speed` maiores.
+## Retomar aqui (15/12, sessão 2)
+- Vulcão E01 **Espinhos de Magma** e E02 **Combustão Azul** feitos (`EnemyAbilitiesLava.luau`, `FXLava.luau`, estado `BlueBurn`). Poderes dos rigados ligados em `EnemyAIAndCombat` (tickAbility/startPower/onEnemyHit). Studio: `Workspace.DebugForceAbility` vale também para rigados.
+- E01: tempo 1.22 / velocidade 1.1 (animação lenta). E02: `FIST.E02` removido (arma saindo da mão) — não confirmado em captura de golpe.
+- Testado no Studio (versão 188 salva): espinhos acertam (diagnóstico), fogo azul no corpo, rastro e transmissão por proximidade vistos em captura.
+- **Aguardando avaliação do criador** dessas duas. Próximo: E02 Parede de Fogo, depois E03.

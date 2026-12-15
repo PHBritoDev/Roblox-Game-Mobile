@@ -14,6 +14,7 @@ local lp = Players.LocalPlayer
 local KINDS = {
 	Acid = { label = "ÁCIDO", color = Color3.fromRGB(196, 255, 60), dark = Color3.fromRGB(70, 110, 20) },
 	Burn = { label = "QUEIMANDO", color = Color3.fromRGB(255, 140, 40), dark = Color3.fromRGB(120, 30, 0) },
+	BlueBurn = { label = "CHAMA AZUL", color = Color3.fromRGB(90, 170, 255), dark = Color3.fromRGB(40, 36, 170) },
 	Curse = { label = "MALDIÇÃO", color = Color3.fromRGB(170, 70, 255), dark = Color3.fromRGB(30, 0, 50) },
 }
 
@@ -608,6 +609,61 @@ builders.Burn = function(char, root, def)
 		Acceleration = Vector3.new(0, 6, 0),
 	})
 	return { att = att }
+end
+-- Chama Azul (Combustao Azul do Vulcao): fogo azul-branco lambendo varias partes do corpo, nao so o tronco
+builders.BlueBurn = function(char, root, def)
+	local atts = {}
+	for _, n in ipairs({ "UpperTorso", "LeftUpperArm", "RightUpperArm", "LeftLowerLeg", "RightLowerLeg", "Head" }) do
+		local p = char:FindFirstChild(n)
+		if p and p:IsA("BasePart") then
+			local att = Instance.new("Attachment")
+			att.Name = "St_BlueBurnFX"
+			att.Parent = p
+			local big = n == "UpperTorso"
+			local pe = emitter(att, {
+				Texture = TEX.AuraFlame or TEX.Flame, LightEmission = 1, Brightness = 2,
+				Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, Color3.fromRGB(235, 250, 255)), ColorSequenceKeypoint.new(0.45, def.color), ColorSequenceKeypoint.new(1, def.dark) }),
+				Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, if big then 1.3 else 0.8), NumberSequenceKeypoint.new(1, 0) }),
+				Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(1, 1) }),
+				Lifetime = NumberRange.new(0.25, 0.45), Speed = NumberRange.new(1, 3), Rate = if big then 18 else 8, SpreadAngle = Vector2.new(20, 20),
+				Acceleration = Vector3.new(0, 9, 0), Rotation = NumberRange.new(-20, 20),
+			})
+			if TEX.AuraFlame then
+				pe.FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4
+				pe.FlipbookMode = Enum.ParticleFlipbookMode.Loop
+				pe.FlipbookFramerate = NumberRange.new(22, 30)
+				pe.FlipbookStartRandom = true
+			end
+			table.insert(atts, att)
+		end
+	end
+	local lt = Instance.new("PointLight")
+	lt.Color = def.color
+	lt.Range = 10
+	lt.Brightness = 1.6
+	lt.Parent = root
+	local fx = {}
+	fx.destroy = function()
+		for _, a in ipairs(atts) do
+			a:Destroy()
+		end
+		lt:Destroy()
+	end
+	fx.stop = function()
+		fx.dead = true
+		lt:Destroy()
+		for _, a in ipairs(atts) do
+			for _, e in ipairs(a:GetChildren()) do
+				e.Enabled = false
+			end
+		end
+		task.delay(0.6, function()
+			for _, a in ipairs(atts) do
+				a:Destroy()
+			end
+		end)
+	end
+	return fx
 end
 builders.Curse = function(char, root, def)
 	local att = Instance.new("Attachment")

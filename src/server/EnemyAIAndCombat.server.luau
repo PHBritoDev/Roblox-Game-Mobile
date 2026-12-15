@@ -1803,7 +1803,28 @@ require(script.Parent:WaitForChild("EnemyAbilitiesSakura"))({
 	enemyDamageMult = enemyDamageMult,
 })
 
+local LavaAbilities = require(script.Parent:WaitForChild("EnemyAbilitiesLava"))({
+	groundYAt = groundYAt,
+	enemyDamageMult = enemyDamageMult,
+	playAnim = function(e, name, ts, noHit)
+		return SkinnedAI.playExternal(e, name, ts, noHit)
+	end,
+	vfxAll = function(...)
+		CombatVFXEvent:FireAllClients(...)
+	end,
+})
+
 SkinnedAI.init({
+	-- poderes dos rigados (EnemyAbilities): o passo da habilidade guia o inimigo; o golpe comum pode aplicar estado
+	tickAbility = EnemyAbilities.tickEnemy,
+	startPower = function(e, id, player, root, dist)
+		local def = EnemyAbilities.DEFS[id]
+		if not def or EnemyAbilities.isBusy(e) or (def.canStart and not def.canStart(e, root, dist)) then
+			return false
+		end
+		return EnemyAbilities.start(e, id, { player = player, root = root, dist = dist })
+	end,
+	onEnemyHit = LavaAbilities.onEnemyHit,
 	checkObstacleAhead = checkObstacleAhead,
 	groundYAt = groundYAt,
 	playersNear = playersNear,

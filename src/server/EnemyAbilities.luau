@@ -58,6 +58,9 @@ function EA.applyStatus(player, kind, dur, dps, color)
 	else
 		list[kind] = { untilT = now + dur, dps = dps, nextTick = now + STATUS_TICK }
 	end
+	if color then
+		list[kind].color = color
+	end
 	char:SetAttribute("St_" .. kind, Workspace:GetServerTimeNow() + (list[kind].untilT - now))
 	if color then
 		char:SetAttribute("St_" .. kind .. "_C", color)
@@ -97,7 +100,7 @@ local function stepStatus(now)
 				hum:TakeDamage(amount)
 				local root = char:FindFirstChild("HumanoidRootPart")
 				if root then
-					api.vfx("DamageNumber", root.Position + Vector3.new(0, 3.2, 0), Color3.fromRGB(190, 255, 90), amount, false)
+					api.vfx("DamageNumber", root.Position + Vector3.new(0, 3.2, 0), s.color or Color3.fromRGB(190, 255, 90), amount, false)
 				end
 			end
 		end

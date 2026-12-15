@@ -765,8 +765,9 @@ function AI.step(e, dt, now)
 					play(e, table.remove(sk.chain, 1), 1.08)
 					claimAttack(target, e, now, 1.5)
 				-- 4b) poder proprio do inimigo (Espinhos de Magma, Combustao Azul...): recarga propria, nunca no ar
-				elseif style.power and api.startPower and not sk.flying and now >= (sk.powerReadyAt or (sk.powerReadyAt0 or 0))
-					and dist >= (style.power.minD or 0) and dist <= (style.power.maxD or 30) and r < (style.power.chance or 0.5)
+				elseif style.power and api.startPower and not sk.flying and ((now >= (sk.powerReadyAt or 0) and r < (style.power.chance or 0.5))
+					or (game:GetService("RunService"):IsStudio() and Workspace:GetAttribute("DebugForceAbility") == style.power.id))
+					and dist >= (style.power.minD or 0) and dist <= (style.power.maxD or 30)
 					and (not style.power.ready or style.power.ready(e, now)) and api.startPower(e, style.power.id, target, targetRoot, dist) then
 					sk.powerReadyAt = now + (style.power.cd or 10) * api.enemyCooldownMult(e)
 					table.clear(sk.chain)
