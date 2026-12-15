@@ -274,7 +274,15 @@ S.E03.powers = {
 	{ id = "FirePhoenix", cd = 16, minD = 14, maxD = 120, chance = 0.5 },
 }
 S.E03.furyFire = true -- furia: cabeca e espada em chamas, erros deixam fogo, acertos queimam
-S.E03.airChase = true -- controle de arena: alvo fugindo pelo ar => poderes aereos voltam mais rapido
+S.E03.airChase = true
+-- Ignivar (boss): Sol Cruel e Dragao Serpentino de Fogo (EnemyAbilitiesLava)
+S.E04.powers = {
+	{ id = "CruelSun", cd = 16, minD = 10, maxD = 140, chance = 0.5 },
+	{ id = "SerpentDragon", cd = 13, minD = 0, maxD = 55, chance = 0.55 },
+}
+S.E04.airChase = true
+S.E04.flyPowers = true
+S.E04.ai.sight = 2.2 -- controle de arena: alvo fugindo pelo ar => poderes aereos voltam mais rapido
 S.E03.ai.sight = 2.8 -- enxerga voadores longe (alcance dos poderes aereos)
 -- Lava boss — Ignivar: foice (ceifa longa, giro), cauda (chicote invertido, martelo) e asas
 S.E04.combos = {

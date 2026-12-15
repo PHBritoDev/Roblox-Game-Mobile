@@ -765,7 +765,7 @@ function AI.step(e, dt, now)
 					end
 					sk.nextThink = now + (ai.comboGap or 0.1) * (if sk.fury then 0.5 else 1)
 				-- 2-) alvo no ar: poderes anti-aereos do proprio inimigo tem prioridade (Meteoro, Execucao do Colosso)
-				elseif targetAir and style.powers and api.startPower and not sk.flying and AI.tryPower(e, sk, style, now, dist, r, target, targetRoot) then
+				elseif targetAir and style.powers and api.startPower and (not sk.flying or style.flyPowers) and AI.tryPower(e, sk, style, now, dist, r, target, targetRoot) then
 					table.clear(sk.chain)
 				-- 2a) anti-voo (Garra do Abismo, Colosso): salto alto que rasga no ar e esmaga o chao ao descer
 				elseif targetAir and style.antiAir and not sk.flying and dist < reach * 2.4 and now >= (sk.antiAirAt or 0) and r < 0.7 then
@@ -814,7 +814,7 @@ function AI.step(e, dt, now)
 					play(e, table.remove(sk.chain, 1), 1.08)
 					claimAttack(target, e, now, 1.5)
 				-- 4b) poder proprio do inimigo (Espinhos de Magma, Combustao Azul...): recarga propria, nunca no ar
-				elseif style.powers and api.startPower and not sk.flying and AI.tryPower(e, sk, style, now, dist, r, target, targetRoot) then
+				elseif style.powers and api.startPower and (not sk.flying or style.flyPowers) and AI.tryPower(e, sk, style, now, dist, r, target, targetRoot) then
 					table.clear(sk.chain)
 				-- 5) combo normal quando em alcance (respeita a fila de atacantes)
 				elseif not sk.flying and dist <= reach * 1.0 and now >= sk.attackReadyAt and crowd < maxCrowd then

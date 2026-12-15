@@ -749,6 +749,292 @@ return function(api)
 		end,
 	})
 
+	-- =================================================================================
+	-- E04 Ignivar (boss) — SOL CRUEL. Texto do criador: investida voando em alta velocidade ate altitude
+	-- consideravel; no alto invoca um Sol Cruel (esfera de energia extremamente intensa, brilho, calor, distorcao,
+	-- presenca imponente) e o lanca contra o jogador. No ar: explosao colossal com ondas de choque, expansao de
+	-- energia, distorcao e vento. No chao: a mesma explosao + solo bem quebrado + grande regiao em chamas.
+	-- Referencias: superficie solar (granulacao, escurecimento da borda, proeminencias em arco, coroa, erupcoes).
+	-- =================================================================================
+	local SUN = { rise = 0.9, alt = 58, charge = 1.6, radius = 10, speed = 62, homing = 0.9, life = 4.5, blast = 42, dmg = 2.3, fireR = 34, fireLife = 7 }
+	local function hover(ctx, e, goalH, dur, toward)
+		local sk = e.sk
+		local h0 = sk.jumpH or 0
+		local t0 = ctx:elapsed()
+		ctx.onTick = function(dt, t)
+			local f = math.clamp((t - t0) / dur, 0, 1)
+			local k = 1 - (1 - f) ^ 3
+			sk.jumpH = h0 + (goalH - h0) * k
+			if toward then
+				local d = flat(toward() - e.pos)
+				if d.Magnitude > 6 then
+					e.pos += d.Unit * math.min(d.Magnitude - 6, 90 * dt)
+				end
+			end
+			EA.faceTo(e, ctx:targetPos(), dt * 6)
+		end
+	end
+	local function descend(ctx, e, dur)
+		hover(ctx, e, 0, dur, nil)
+	end
+	-- poder comecado em pleno voo: a altura do voo vira altura controlada pela habilidade (sem tranco)
+	local function takeOverFlight(e)
+		local sk = e.sk
+		if sk.flying or (sk.flyH or 0) > 0 then
+			sk.jumpH = (sk.jumpH or 0) + (sk.flyH or 0)
+			sk.flyH = 0
+			sk.flying = false
+			sk.flyTarget = 0
+			e.model:SetAttribute("Flying", false)
+		end
+	end
+
+	EA.register({
+		id = "CruelSun",
+		cooldown = 0,
+		maxTime = 12,
+		canStart = function(e, root)
+			return root ~= nil
+		end,
+		run = function(ctx)
+			local e = ctx.e
+			local sk = e.sk
+			ctx.onEnd = function()
+				sk.jumpH = nil
+			end
+			takeOverFlight(e)
+			-- investida para o alto (posicao a ~35 studs do jogador, para o sol ter trajetoria legivel)
+			api.playAnim(e, "TakeOff", 1.2, true)
+			ctx:fx("rise", { dur = SUN.rise })
+			hover(ctx, e, SUN.alt, SUN.rise, function()
+				local tp = ctx:targetPos()
+				return tp + unitFlat(e.pos - tp, V3(1, 0, 0)) * 35
+			end)
+			if not ctx:at(SUN.rise) then
+				return
+			end
+			hover(ctx, e, SUN.alt, 0.01, nil)
+			api.playAnim(e, "Roar", 1.3 / (SUN.charge + 0.2), true)
+			local sunPos = e.root.Position + V3(0, e.H * 0.9 + SUN.radius, 0)
+			ctx:fx("charge", { pos = sunPos, dur = SUN.charge, r = SUN.radius })
+			if not ctx:at(SUN.rise + SUN.charge) then
+				return
+			end
+			-- lanca: lento, imponente, corrige pouco a rota (da para fugir lateralmente)
+			local tp = ctx:targetPos()
+			local v = (tp - sunPos).Unit * SUN.speed
+			ctx:fx("launch", { from = sunPos, vel = v, homing = SUN.homing, target = if ctx.targetRoot then ctx.targetRoot.Parent else nil, r = SUN.radius })
+			local done = false
+			local function boom(pos, air)
+				done = true
+				ctx:fx("boom", { pos = pos, air = air, r = SUN.blast })
+				for _, info in ipairs(EA.playersInSphere(pos, SUN.blast)) do
+					local kd = unitFlat(info.root.Position - pos)
+					if ctx:hitPlayer(info.player, SUN.dmg, "sun", kd, true) then
+						EA.applyStatus(info.player, "Burn", 5, e.spec.damage * 0.12 * api.enemyDamageMult(e), BURN)
+					end
+				end
+				task.delay(0.25, function()
+					for _, info in ipairs(EA.playersInSphere(pos, SUN.blast * 2.2)) do
+						if info.dist > SUN.blast * 0.8 then
+							ctx:hitPlayer(info.player, 0.3, "sunwave", unitFlat(info.root.Position - pos), true)
+						end
+					end
+				end)
+				if not air then
+					local g = EA.groundAt(pos + V3(0, 3, 0), api.groundYAt(pos.X, pos.Z))
+					carveCrater(g, SUN.blast * 0.45, 16)
+					-- grande regiao em chamas
+					EA.addHazard({ pos = g, r = SUN.fireR, h = 6, dur = SUN.fireLife, tick = 0.5, dps = 0,
+						status = { kind = "Burn", dur = 2.5, dps = e.spec.damage * 0.12 * api.enemyDamageMult(e), color = BURN } })
+				end
+			end
+			EA.spawnProjectile({
+				pos = sunPos, vel = v, radius = SUN.radius, life = SUN.life,
+				homing = { target = ctx.targetRoot, rate = SUN.homing },
+				onPlayer = function(info, pos)
+					local gy = api.groundYAt(pos.X, pos.Z)
+					boom(pos, pos.Y - gy > 10)
+				end,
+				onWorld = function(hit)
+					boom(hit.Position, false)
+				end,
+				onExpire = function(pos)
+					boom(pos, pos.Y - api.groundYAt(pos.X, pos.Z) > 10)
+				end,
+			})
+			-- desce enquanto o sol voa
+			descend(ctx, e, 1.4)
+			ctx:at(SUN.rise + SUN.charge + 1.5)
+			ctx.onTick = nil
+			sk.jumpH = nil
+			ctx.recover = 0.4
+		end,
+	})
+
+	-- =================================================================================
+	-- E04 — DRAGAO SERPENTINO DE FOGO. Agarra o jogador pela cauda e o arremessa para o alto; enquanto ele sobe,
+	-- 50%: (A) dragao predador serpentino (chifres, dentes) voa de boca aberta deixando rastro e ENGOLE o jogador
+	-- => explosao colossal; (B) o boss abre a boca, forma uma esfera de fogo extremamente brilhante e giratoria,
+	-- avanca voando ate perto e lanca => explosao colossal. Apresentacoes visuais diferentes.
+	-- =================================================================================
+	local DR = { dash = 0.45, grabR = 13, fling = 150, dSpeed = 105, dTurn = 4.2, dLife = 3, catchR = 10, blast = 34, dmg = 2.1,
+		orbForm = 1.3, orbSpeed = 120, orbBlast = 32 }
+	EA.register({
+		id = "SerpentDragon",
+		cooldown = 0,
+		maxTime = 9,
+		canStart = function(e, root)
+			return root ~= nil and flat(root.Position - e.pos).Magnitude < 60
+		end,
+		run = function(ctx)
+			local e = ctx.e
+			local sk = e.sk
+			ctx.onEnd = function()
+				sk.jumpH = nil
+			end
+			takeOverFlight(e)
+			-- avanco rapido ate o jogador e chicote da cauda que o prende
+			EA.faceTo(e, ctx:targetPos())
+			api.playAnim(e, "DashF", 1, true)
+			ctx.onTick = function(dt)
+				local tp = ctx:targetPos()
+				local d = flat(tp - e.pos)
+				if d.Magnitude > 7 then
+					api.moveWithObstacleAvoidance(e, d.Unit, 85, dt)
+				end
+				EA.faceTo(e, tp)
+			end
+			if not ctx:at(DR.dash) then
+				return
+			end
+			ctx.onTick = nil
+			api.playAnim(e, "TailLash", 1.4, true)
+			ctx:fx("tail", {})
+			if not ctx:at(DR.dash + 0.32) then
+				return
+			end
+			local victim
+			for _, info in ipairs(EA.playersInSphere(e.root.Position, DR.grabR)) do
+				victim = info
+				break
+			end
+			if not victim then
+				ctx:fx("miss", {})
+				ctx.recover = 0.4
+				return
+			end
+			ctx:hitPlayer(victim.player, 0.6, "grab", nil, false)
+			pcall(Progression.setFlying, victim.player, false, "Agarrado")
+			victim.root.AssemblyLinearVelocity = V3(0, DR.fling, 0)
+			ctx:fx("fling", { victim = victim.player.Character, speed = DR.fling })
+			local target = victim.root
+			if math.random() < 0.5 then
+				-- (A) dragao predador
+				local anchor = Instance.new("Part")
+				anchor.Name = "DragonAnchor"
+				anchor.Anchored, anchor.CanCollide, anchor.CanQuery, anchor.CanTouch = true, false, false, false
+				anchor.Transparency = 1
+				anchor.Size = V3(1, 1, 1)
+				local pos = e.root.Position + V3(0, e.H * 0.6, 0) - unitFlat(e.root.CFrame.LookVector) * 8
+				anchor.CFrame = CFrame.lookAt(pos, target.Position)
+				anchor.Parent = fxFolder
+				ctx:fx("dragon", { anchor = anchor, life = DR.dLife })
+				local vel = (target.Position - pos).Unit * DR.dSpeed + V3(0, 30, 0)
+				local t0 = os.clock()
+				local caught = false
+				while os.clock() - t0 < DR.dLife do
+					if not ctx:at(ctx:elapsed() + 0.04) then
+						anchor:Destroy()
+						return
+					end
+					local dt = 0.04
+					if not target.Parent then
+						break
+					end
+					local want = target.Position - pos
+					local cur = vel.Unit
+					local ang = math.acos(math.clamp(cur:Dot(want.Unit), -1, 1))
+					local k = if ang > 1e-3 then math.min(1, DR.dTurn * dt / ang) else 1
+					vel = cur:Lerp(want.Unit, k).Unit * DR.dSpeed
+					pos += vel * dt
+					anchor.CFrame = CFrame.lookAt(pos, pos + vel)
+					if (target.Position - pos).Magnitude < DR.catchR then
+						caught = true
+						break
+					end
+				end
+				if caught then
+					ctx:fx("swallow", { pos = pos, victim = victim.player.Character })
+					if not ctx:at(ctx:elapsed() + 0.45) then
+						anchor:Destroy()
+						return
+					end
+					local p = target.Parent and target.Position or pos
+					ctx:fx("dboom", { pos = p, r = DR.blast, air = p.Y - api.groundYAt(p.X, p.Z) > 10 })
+					for _, info in ipairs(EA.playersInSphere(p, DR.blast)) do
+						if ctx:hitPlayer(info.player, DR.dmg, "dragon", unitFlat(info.root.Position - p), true) then
+							EA.applyStatus(info.player, "Burn", 5, e.spec.damage * 0.12 * api.enemyDamageMult(e), BURN)
+						end
+					end
+				else
+					ctx:fx("dfade", {})
+				end
+				anchor:Destroy()
+				ctx.recover = 0.4
+				return
+			end
+			-- (B) esfera de fogo da boca, avancando em voo
+			api.playAnim(e, "Roar", 0.9, true)
+			ctx:fx("mouthorb", { dur = DR.orbForm })
+			local tB = ctx:elapsed()
+			ctx.onTick = function(dt, t)
+				local tp = target.Parent and target.Position or ctx:targetPos()
+				local gy = api.groundYAt(e.pos.X, e.pos.Z)
+				local goal = math.clamp(tp.Y - gy - e.H * 0.4, 0, 70)
+				sk.jumpH = (sk.jumpH or 0) + (goal - (sk.jumpH or 0)) * math.clamp(dt * 3, 0, 1)
+				local d = flat(tp - e.pos)
+				if d.Magnitude > 26 then
+					e.pos += d.Unit * math.min(d.Magnitude - 26, 70 * dt)
+				end
+				EA.faceTo(e, tp)
+			end
+			if not ctx:at(tB + DR.orbForm) then
+				return
+			end
+			local mouth = e.root.Position + e.root.CFrame.LookVector * (e.H * 0.35) + V3(0, e.H * 0.35, 0)
+			local tp = target.Parent and target.Position or ctx:targetPos()
+			local v = (tp - mouth).Unit * DR.orbSpeed
+			ctx:fx("orbshot", { from = mouth, vel = v })
+			EA.spawnProjectile({
+				pos = mouth, vel = v, radius = 4, life = 2.5, homing = { target = target, rate = 1.5 },
+				onPlayer = function(info, p)
+					ctx:fx("oboom", { pos = p, r = DR.orbBlast, air = p.Y - api.groundYAt(p.X, p.Z) > 10 })
+					for _, inf in ipairs(EA.playersInSphere(p, DR.orbBlast)) do
+						if ctx:hitPlayer(inf.player, DR.dmg, "orb", unitFlat(inf.root.Position - p), true) then
+							EA.applyStatus(inf.player, "Burn", 5, e.spec.damage * 0.12 * api.enemyDamageMult(e), BURN)
+						end
+					end
+				end,
+				onWorld = function(hit)
+					ctx:fx("oboom", { pos = hit.Position, r = DR.orbBlast, air = false })
+					carveCrater(hit.Position, DR.orbBlast * 0.35, 12)
+					for _, inf in ipairs(EA.playersInSphere(hit.Position, DR.orbBlast)) do
+						ctx:hitPlayer(inf.player, DR.dmg * 0.8, "orb", unitFlat(inf.root.Position - hit.Position), true)
+					end
+				end,
+				onExpire = function(p)
+					ctx:fx("oboom", { pos = p, r = DR.orbBlast * 0.7, air = true })
+				end,
+			})
+			descend(ctx, e, 1.2)
+			ctx:at(ctx:elapsed() + 1.3)
+			ctx.onTick = nil
+			sk.jumpH = nil
+			ctx.recover = 0.4
+		end,
+	})
+
 	-- FURIA do Colosso (<50%): cabeca e espada em chamas; golpes errados deixam fogo onde bateram; acertos queimam
 	local function onFury(e)
 		if e.style and e.style.furyFire then

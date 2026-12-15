@@ -79,8 +79,7 @@ Branch: `v45-combate-inimigos`. Base comum: `src/server/EnemyAbilities.luau`. Ha
 ## Exigências técnicas
 Arquitetura compartilhada (já iniciada em EnemyAbilities), diagnóstico, testes, chefes que mudam de estratégia (não só de números), validação técnica, visual e de gameplay, limpeza de efeitos, limites de arena e cliente/servidor corretos.
 
-## Retomar aqui (15/12, sessão 2e)
-- REGRA: reler o texto original (grep -a no transcript c2b4b911) + pesquisar referências (impacto, câmera, tela) antes de cada poder. Escala grande. Ao fim: salvar, Play aberto com o personagem perto dos inimigos com poderes.
-- Execução: corta o voo no servidor (Progression.setFlying) e o cliente do jogador empurra para baixo a cada quadro até o chão. Meteoro/impactos: clarão branco + soco de FOV, cortina de ejeção, onda de ar atrasada que empurra, cratera REAL no terreno (restaurada em 12-14 s).
-- E03 Fênix de Fogo completa (arco, fênix 6 s, esfera giratória, 10 flechas). Fúria <50% (cabeça e espada em chamas, erros deixam fogo, acertos queimam). Controle de arena: alvo fugindo pelo ar => poderes aéreos voltam 55% mais rápido.
-- Lugar salvo (versão 195). **Aguardando avaliação.** Próximo: E04 (ler "3.4. Boss final do Vulcão" no transcript: corrigir IA aérea antes, Sol Cruel, Dragão Serpentino).
+## Retomar aqui (15/12, sessão 2f)
+- REGRA: reler texto original + pesquisar referências; explosões colossais e efeitos de câmera. Ao fim: Play aberto com o personagem AO LADO do inimigo que ganhou poder. Studio: `Workspace.QARespawnAt` (Vector3) faz o personagem renascer ali (só no Studio; evita voltar ao início ao morrer).
+- E04 Ignivar: **Sol Cruel** (sobe em investida, sol com núcleo/limbo/granulação/proeminências/coroa/distorção de vidro, lançado; explosão estelar com 3 cascas de choque, cratera real e campo em chamas) e **Dragão Serpentino** (agarra com a cauda e arremessa; 50% dragão predador que engole + explosão; 50% esfera da boca enquanto avança + explosão). Poderes também em voo (`flyPowers`).
+- Lugar salvo (versão 196). **Aguardando avaliação.** Próximo: Inferno 4.1 (ler "4.1. Primeiro inimigo do Inferno" no transcript).

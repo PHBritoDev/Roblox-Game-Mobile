@@ -1898,6 +1898,36 @@ if RunService:IsStudio() then
 		return false
 	end
 	qf.Parent = game:GetService("ServerStorage")
+	-- QA (so Studio): Workspace.QARespawnAt (Vector3) faz o personagem renascer ao lado do inimigo em teste
+	-- (sem isso, morrer no teste devolvia o criador ao inicio do mapa)
+	local function qaPlace(char)
+		local at = Workspace:GetAttribute("QARespawnAt")
+		if typeof(at) ~= "Vector3" then
+			return
+		end
+		local hrp = char:WaitForChild("HumanoidRootPart", 10)
+		if not hrp then
+			return
+		end
+		for _ = 1, 30 do
+			if not char.Parent then
+				return
+			end
+			if (hrp.Position - at).Magnitude > 25 then
+				char:PivotTo(CFrame.new(at))
+			end
+			task.wait(0.1)
+		end
+	end
+	local function qaHook(p)
+		p.CharacterAdded:Connect(function(char)
+			task.delay(1, qaPlace, char)
+		end)
+	end
+	Players.PlayerAdded:Connect(qaHook)
+	for _, p in ipairs(Players:GetPlayers()) do
+		qaHook(p)
+	end
 end
 
 -- Atualiza estado musical dinamico por proximidade de combate / Mini Boss / Boss Final
