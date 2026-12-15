@@ -613,7 +613,8 @@ end
 -- Chama Azul (Combustao Azul do Vulcao): fogo azul-branco lambendo varias partes do corpo, nao so o tronco
 builders.BlueBurn = function(char, root, def)
 	local atts = {}
-	for _, n in ipairs({ "UpperTorso", "LeftUpperArm", "RightUpperArm", "LeftLowerLeg", "RightLowerLeg", "Head" }) do
+	-- 15/12: o criador mal via o fogo no proprio corpo: chamas maiores, mais partes, azul saturado e luz forte
+	for _, n in ipairs({ "UpperTorso", "LowerTorso", "LeftUpperArm", "RightUpperArm", "LeftLowerArm", "RightLowerArm", "LeftUpperLeg", "RightUpperLeg", "LeftLowerLeg", "RightLowerLeg", "Head" }) do
 		local p = char:FindFirstChild(n)
 		if p and p:IsA("BasePart") then
 			local att = Instance.new("Attachment")
@@ -621,11 +622,11 @@ builders.BlueBurn = function(char, root, def)
 			att.Parent = p
 			local big = n == "UpperTorso"
 			local pe = emitter(att, {
-				Texture = TEX.AuraFlame or TEX.Flame, LightEmission = 1, Brightness = 2,
-				Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, Color3.fromRGB(235, 250, 255)), ColorSequenceKeypoint.new(0.45, def.color), ColorSequenceKeypoint.new(1, def.dark) }),
-				Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, if big then 1.3 else 0.8), NumberSequenceKeypoint.new(1, 0) }),
-				Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(1, 1) }),
-				Lifetime = NumberRange.new(0.25, 0.45), Speed = NumberRange.new(1, 3), Rate = if big then 18 else 8, SpreadAngle = Vector2.new(20, 20),
+				Texture = TEX.AuraFlame or TEX.Flame, LightEmission = 0.45, Brightness = 1.8, ZOffset = 0.4,
+				Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, Color3.fromRGB(225, 245, 255)), ColorSequenceKeypoint.new(0.18, def.color), ColorSequenceKeypoint.new(0.65, Color3.fromRGB(40, 70, 235)), ColorSequenceKeypoint.new(1, def.dark) }),
+				Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, if big then 1.6 else 1.0), NumberSequenceKeypoint.new(0.4, if big then 2.4 else 1.5), NumberSequenceKeypoint.new(1, 0.2) }),
+				Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.05), NumberSequenceKeypoint.new(0.6, 0.25), NumberSequenceKeypoint.new(1, 1) }),
+				Lifetime = NumberRange.new(0.3, 0.55), Speed = NumberRange.new(1, 3), Rate = if big then 26 else 12, SpreadAngle = Vector2.new(20, 20),
 				Acceleration = Vector3.new(0, 9, 0), Rotation = NumberRange.new(-20, 20),
 			})
 			if TEX.AuraFlame then
@@ -639,8 +640,8 @@ builders.BlueBurn = function(char, root, def)
 	end
 	local lt = Instance.new("PointLight")
 	lt.Color = def.color
-	lt.Range = 10
-	lt.Brightness = 1.6
+	lt.Range = 16
+	lt.Brightness = 3
 	lt.Parent = root
 	local fx = {}
 	fx.destroy = function()

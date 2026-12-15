@@ -79,8 +79,8 @@ Branch: `v45-combate-inimigos`. Base comum: `src/server/EnemyAbilities.luau`. Ha
 ## Exigências técnicas
 Arquitetura compartilhada (já iniciada em EnemyAbilities), diagnóstico, testes, chefes que mudam de estratégia (não só de números), validação técnica, visual e de gameplay, limpeza de efeitos, limites de arena e cliente/servidor corretos.
 
-## Retomar aqui (15/12, sessão 2)
-- Vulcão E01 **Espinhos de Magma** e E02 **Combustão Azul** feitos (`EnemyAbilitiesLava.luau`, `FXLava.luau`, estado `BlueBurn`). Poderes dos rigados ligados em `EnemyAIAndCombat` (tickAbility/startPower/onEnemyHit). Studio: `Workspace.DebugForceAbility` vale também para rigados.
-- E01: tempo 1.22 / velocidade 1.1 (animação lenta). E02: `FIST.E02` removido (arma saindo da mão) — não confirmado em captura de golpe.
-- Testado no Studio (versão 188 salva): espinhos acertam (diagnóstico), fogo azul no corpo, rastro e transmissão por proximidade vistos em captura.
-- **Aguardando avaliação do criador** dessas duas. Próximo: E02 Parede de Fogo, depois E03.
+## Retomar aqui (15/12, sessão 2b)
+- Vulcão E01: Espinhos de Magma (3x maiores) + **Raspão de Brasas** (2ª habilidade). E02: Combustão Azul (rastro refeito: faixa de chama + fenda azul; Chama Azul no jogador maior) + **Parede de Fogo**.
+- E02 "arma saindo da mão": causa real = malha sem pesos nos braços (braços colados em Head/Hips). Repesada no Blender (auto weights) e reenviada: asset 125140812588204, MeshId 118293859521155 (`EnemySkins/E02.model.json`, `assets/enemies/reweight/`).
+- Esgrima própria: `EnemyMoves` E01_Jab/Sweep/Hook/Popper e E02_Drag/Shoulder/Wheel; combos novos em `EnemyStyles`. Vários poderes por inimigo: `style.powers` + `SkinnedEnemyAI.tryPower`.
+- Lugar salvo (versão 190). **Aguardando avaliação do criador.** Próximo: E03 (mini boss).

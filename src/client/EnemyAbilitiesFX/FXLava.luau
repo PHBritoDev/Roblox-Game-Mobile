@@ -119,7 +119,8 @@ return function(E)
 				local tip = V3(0, ph * (0.55 + rand() * 0.25), 0)
 				local mid = base0:Lerp(tip, 0.5)
 				local len = (tip - base0).Magnitude
-				local v = own(token, part({ Size = V3(0.16, 0.16, len), Color = MAGMA, Material = Enum.Material.Neon }))
+				local vt = math.max(0.16, a * 0.14)
+				local v = own(token, part({ Size = V3(vt, vt, len), Color = MAGMA, Material = Enum.Material.Neon }))
 				table.insert(pieces, { p = v, rel = rel0 * CFrame.lookAt(mid, tip) })
 				table.insert(veins, v)
 			end
@@ -368,21 +369,22 @@ return function(E)
 		for i, s in ipairs(d.spikes or {}) do
 			local a, b = prev, s.pos
 			prev = s.pos
-			local w = 1.35 + i * 0.06
+			local w = s.w or (1.35 + i * 0.06)
+			local k = w / 1.4
 			after(t0 + s.warn - now(), function()
 				if not R.casts[token] then
 					return
 				end
-				fissure(token, a, b, 0.32, 0.12, s.erupt - s.warn + 1.2)
-				warnSpot(token, b, 1.9, s.erupt - s.warn)
+				fissure(token, a, b, 0.32 * k, 0.12, s.erupt - s.warn + 1.6)
+				warnSpot(token, b, 1.9 * k, s.erupt - s.warn)
 			end)
 			after(t0 + s.erupt - now(), function()
 				if not R.casts[token] then
 					return
 				end
 				local lean = (d.dir or V3()) * 0.18 + V3(rand() - 0.5, 0, rand() - 0.5) * 0.25
-				spike(token, s.pos, s.h, w, lean, 1.5, false)
-				shake(s.pos, 0.18)
+				spike(token, s.pos, s.h, w, lean, 2.1, k > 1.8)
+				shake(s.pos, 0.22 * math.min(k, 2.5))
 			end)
 		end
 		after(6, function()
@@ -397,24 +399,25 @@ return function(E)
 		local pos = d.pos
 		local t0 = d.t0 or now()
 		local warnT = d.warn or 0.7
+		local k = d.k or 1
 		-- estrela de fissuras sob o jogador, crescendo durante o aviso
 		for i = 1, 6 do
 			local a = (i / 6) * TAU + rand() * 0.4
-			fissure(token, pos, pos + V3(math.cos(a), 0, math.sin(a)) * (3.2 + rand() * 1.2), 0.3, warnT * 0.6, warnT * 0.4 + 0.9)
+			fissure(token, pos, pos + V3(math.cos(a), 0, math.sin(a)) * (3.2 + rand() * 1.2) * k, 0.3 * k, warnT * 0.6, warnT * 0.4 + 1.4)
 		end
-		warnSpot(token, pos, 3.4, warnT)
+		warnSpot(token, pos, 3.4 * k, warnT)
 		after(t0 + d.at - now(), function()
 			if not R.casts[token] then
 				return
 			end
 			local h = d.h or 7.5
-			spike(token, pos, h, 2.7, V3(), 1.9, true)
+			spike(token, pos, h, 2.7 * k, V3(), 2.4, true)
 			for i = 1, 4 do
 				local a = (i / 4) * TAU + rand() * 0.5
 				local off = V3(math.cos(a), 0, math.sin(a))
-				spike(token, pos + off * 2.4, h * (0.5 + rand() * 0.15), 1.4, off * 0.45, 1.7, false)
+				spike(token, pos + off * 2.4 * k, h * (0.5 + rand() * 0.15), 1.4 * k, off * 0.45, 2.2, false)
 			end
-			shake(pos, 0.7)
+			shake(pos, 0.9)
 		end)
 		after(6, function()
 			cleanup(token)
@@ -568,25 +571,401 @@ return function(E)
 		end
 	end
 
+	-- rastro: uma faixa baixa de chama azul corre de pegada a pegada (Beam com textura de chama rolando, virada
+	-- para a camera = parede baixa de fogo vista de qualquer lado), chao rachado brilhando azul por baixo,
+	-- linguas de fogo isoladas e brasas subindo. Apaga de tras para frente: a faixa encolhe e a fenda esfria.
 	FX["BlueCombustion:trail"] = function(d, token)
 		local pos = d.pos
-		if not R.near(pos, 160) then
+		if not R.near(pos, 170) then
 			return
 		end
 		local life = d.life or 3.5
-		local host = own(token, part({ Transparency = 1, Size = V3(2.6, 0.3, 2.6), CFrame = CF(pos + V3(0, 0.2, 0)) }))
-		local fl = blueFlame(host, 1.1, 14, { Shape = Enum.ParticleEmitterShape.Box, Lifetime = NumberRange.new(0.3, 0.55), Acceleration = V3(0, 6, 0) })
-		local scorch = own(token, part({ Shape = Enum.PartType.Cylinder, Size = V3(0.04, 3.4, 2.6), Color = Color3.fromRGB(18, 16, 24), Transparency = 0.35,
-			Material = Enum.Material.Slate, CFrame = CF(pos + V3(0, 0.03, 0)) * CFrame.Angles(0, rand() * TAU, math.pi / 2) }))
-		local ember = own(token, part({ Shape = Enum.PartType.Cylinder, Size = V3(0.05, 1.8, 1.4), Color = B_MID, Material = Enum.Material.Neon, Transparency = 0.4,
-			CFrame = scorch.CFrame + V3(0, 0.01, 0) }))
+		local prev = d.prev
+		if prev and (prev - pos).Magnitude > 9 then
+			prev = nil
+		end
+		local hi = R.detail(pos) > 0.5
+		local objs = {}
+		local a1 = anchor(token, pos + V3(0, 0.9, 0))
+		local beam
+		if prev then
+			local a0p = anchor(token, prev + V3(0, 0.9, 0))
+			local at0, at1 = Instance.new("Attachment"), Instance.new("Attachment")
+			at0.Parent, at1.Parent = a0p, a1
+			beam = Instance.new("Beam")
+			beam.Attachment0, beam.Attachment1 = at0, at1
+			beam.Texture = TEX.Flame
+			beam.TextureMode = Enum.TextureMode.Wrap
+			beam.TextureLength = 1.6
+			beam.TextureSpeed = 1.6
+			beam.FaceCamera = true
+			beam.LightEmission = 0.3
+			beam.LightInfluence = 0
+			beam.Brightness = 1.4
+			beam.Width0, beam.Width1 = 1.4, 2.2
+			beam.Segments = 6
+			beam.Color = cs(Color3.fromRGB(40, 90, 255), B_MID)
+			beam.Transparency = ns(0.15, 0.05)
+			beam.Parent = a1
+		end
+		-- fenda azul no chao (mesma linguagem das rachaduras do Vulcao, outra temperatura)
+		local plate = own(token, part({ Transparency = 1, Size = V3(3.4, 0.05, 3.4), CFrame = CF(pos + V3(0, 0.07, 0)) * CFrame.Angles(0, rand() * TAU, 0) }))
+		local sg = Instance.new("SurfaceGui")
+		sg.Face = Enum.NormalId.Top
+		sg.LightInfluence = 0
+		sg.Brightness = 2.5
+		sg.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		sg.PixelsPerStud = 40
+		sg.Parent = plate
+		local img = Instance.new("ImageLabel")
+		img.BackgroundTransparency = 1
+		img.Size = UDim2.fromScale(1, 1)
+		img.Image = TEX.Crack
+		img.ImageColor3 = B_MID
+		img.Parent = sg
+		-- linguas de fogo espalhadas na pegada (alturas diferentes) e brasas
+		local host = own(token, part({ Transparency = 1, Size = V3(2.2, 0.2, 2.2), CFrame = CF(pos + V3(0, 0.3, 0)) }))
+		local fl = blueFlame(host, 1.7, if hi then 16 else 9, { Shape = Enum.ParticleEmitterShape.Box, Lifetime = NumberRange.new(0.35, 0.65),
+			Acceleration = V3(0, 8, 0), EmissionDirection = Enum.NormalId.Top })
+		local em = emitter(host, {
+			Texture = TEX.Spark, Color = cs(B_CORE, B_MID), Size = ns(0.18, 0), Lifetime = NumberRange.new(0.6, 1.1), Speed = NumberRange.new(2, 5),
+			SpreadAngle = Vector2.new(30, 30), Acceleration = V3(0, 6, 0), Rate = if hi then 6 else 3, Brightness = 2, EmissionDirection = Enum.NormalId.Top,
+			Shape = Enum.ParticleEmitterShape.Box,
+		})
 		every(token, life, function(a)
-			fl.Rate = 14 * (1 - a)
-			ember.Transparency = 0.4 + 0.6 * a
-			scorch.Transparency = 0.35 + 0.65 * clamp((a - 0.6) / 0.4, 0, 1)
+			local fade = smooth(clamp((a - 0.55) / 0.45, 0, 1))
+			fl.Rate = (if hi then 16 else 9) * (1 - fade)
+			em.Rate = (if hi then 6 else 3) * (1 - fade)
+			if beam then
+				beam.Width0 = 1.4 * (1 - fade)
+				beam.Width1 = 2.2 * (1 - fade * 0.8)
+				beam.Transparency = ns(0.15 + 0.85 * fade, 0.05 + 0.6 * fade)
+			end
+			img.ImageTransparency = 0.1 + 0.9 * fade
+			img.ImageColor3 = B_MID:Lerp(Color3.fromRGB(30, 30, 60), fade)
 		end, function()
 			cleanup(token)
 		end)
+	end
+
+	-- =====================================================================================
+	-- RASPAO DE BRASAS (E01): carvao em brasa arrancado do chao, voa baixo e estoura em fagulhas
+	-- =====================================================================================
+	local function orangeFlame(parent, size, rate, extra, blue)
+		local props = {
+			Texture = TEX.AuraFlame or TEX.Flame,
+			Color = if blue then cs(B_CORE, B_MID, Color3.fromRGB(40, 70, 235), B_EDGE)
+				else cs(Color3.fromRGB(255, 226, 150), Color3.fromRGB(255, 120, 30), Color3.fromRGB(200, 46, 10), Color3.fromRGB(70, 16, 8)),
+			Size = ns(size * 0.7, size * 1.2, size * 0.25), Transparency = ns(0.05, 0.2, 1), Lifetime = NumberRange.new(0.35, 0.6),
+			Speed = NumberRange.new(2, 5), Acceleration = V3(0, 14, 0), Rate = rate, Brightness = 1.3, LightEmission = 0.3,
+			Rotation = NumberRange.new(-25, 25), ZOffset = 0.2,
+		}
+		for k, v in pairs(extra or {}) do
+			props[k] = v
+		end
+		local pe = emitter(parent, props)
+		if TEX.AuraFlame then
+			pe.FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4
+			pe.FlipbookMode = Enum.ParticleFlipbookMode.Loop
+			pe.FlipbookFramerate = NumberRange.new(20, 28)
+			pe.FlipbookStartRandom = true
+		end
+		return pe
+	end
+
+	FX["EmberScrape:scrape"] = function(d, token)
+		local c = castOf(token)
+		c.keep = true
+		c.maxLife = 6
+		c.data.shots = c.data.shots or {}
+		local pos, dir = d.pos, d.dir or V3(0, 0, -1)
+		local side = V3(-dir.Z, 0, dir.X)
+		local hi = R.detail(pos) > 0.5
+		sfx(SFX.Swing, pos, 0.5, 0.7 + rand() * 0.1)
+		-- sulco incandescente do raspao e leque de fagulhas rente ao chao
+		fissure(token, pos - side * 1.8, pos + side * 1.8, 0.28, 0.06, 0.9)
+		local at = anchor(token, pos + V3(0, 0.3, 0))
+		at.CFrame = CFrame.lookAt(at.Position, at.Position + dir + V3(0, 0.35, 0))
+		local sp = emitter(at, {
+			Texture = TEX.Spark, Color = cs(MAGMA_W, MAGMA), Size = ns(0.4, 0), Lifetime = NumberRange.new(0.25, 0.5), Speed = NumberRange.new(20, 40),
+			SpreadAngle = Vector2.new(35, 12), Acceleration = V3(0, -30, 0), Drag = 2, Brightness = 3, EmissionDirection = Enum.NormalId.Front,
+		})
+		sp:Emit(if hi then 22 else 10)
+		local dust = emitter(at, {
+			Texture = TEX.Smoke, Color = cs(Color3.fromRGB(90, 70, 60), Color3.fromRGB(40, 32, 30)), LightEmission = 0, Size = ns(1.2, 3),
+			Transparency = ns(0.4, 1), Lifetime = NumberRange.new(0.5, 0.8), Speed = NumberRange.new(6, 10), SpreadAngle = Vector2.new(40, 20),
+			Drag = 4, EmissionDirection = Enum.NormalId.Front, Rotation = NumberRange.new(0, 360),
+		})
+		dust:Emit(3)
+		task.delay(1, function()
+			at:Destroy()
+		end)
+		-- brasas: carvao anguloso com nucleo vivo e rastro curto (mesma balistica do servidor)
+		local g = d.grav or 26
+		local items = {}
+		for _, s in ipairs(d.shots or {}) do
+			local sz = 0.45 + rand() * 0.25
+			local p = own(token, part({ Size = V3(sz, sz * 0.8, sz * 1.1), Color = Color3.fromRGB(40, 24, 18), Material = Enum.Material.Basalt,
+				CFrame = CF(s.pos) }))
+			local core = own(token, part({ Size = V3(sz * 0.7, sz * 0.9, sz * 0.6), Color = MAGMA, Material = Enum.Material.Neon, CFrame = CF(s.pos) }))
+			local tr = R.trail(p, sz * 0.8, { Color = cs(MAGMA_W, MAGMA, MAGMA_D), Transparency = ns(0.1, 1), Lifetime = 0.16, LightEmission = 1,
+				FaceCamera = true, WidthScale = ns(1, 0.2) })
+			local it = { p = p, core = core, pos = s.pos, vel = s.vel, spin = CFrame.Angles(rand() * 6, rand() * 6, 0), tr = tr }
+			c.data.shots[s.id] = it
+			table.insert(items, it)
+		end
+		every(token, 1.0, function(_, dt)
+			local parts, cfs = {}, {}
+			for _, it in ipairs(items) do
+				if not it.dead then
+					it.vel += V3(0, -g * dt, 0)
+					it.pos += it.vel * dt
+					it.spin *= CFrame.Angles(dt * 9, dt * 7, 0)
+					local cf = CF(it.pos) * it.spin
+					table.insert(parts, it.p)
+					table.insert(cfs, cf)
+					table.insert(parts, it.core)
+					table.insert(cfs, cf * CFrame.Angles(0.6, 0.4, 0))
+				end
+			end
+			if #parts > 0 then
+				Workspace:BulkMoveTo(parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
+			end
+		end, function()
+			for _, it in ipairs(items) do
+				it.p:Destroy()
+				it.core:Destroy()
+			end
+		end)
+		if d.i == 3 then
+			after(2.5, function()
+				cleanup(token)
+			end)
+		end
+	end
+
+	FX["EmberScrape:pop"] = function(d, token)
+		local c = R.casts[token]
+		local it = c and c.data.shots and c.data.shots[d.id]
+		if it and not it.dead then
+			it.dead = true
+			it.p.Transparency = 1
+			it.core.Transparency = 1
+			it.tr.Enabled = false
+		end
+		if not R.near(d.pos, 150) then
+			return
+		end
+		local tk = "ESP" .. tostring(token) .. "_" .. tostring(d.id)
+		local at = anchor(tk, d.pos)
+		if d.n then
+			at.CFrame = CFrame.lookAt(d.pos, d.pos + d.n)
+		end
+		local sp = emitter(at, {
+			Texture = TEX.Spark, Color = cs(MAGMA_W, MAGMA), Size = ns(0.3, 0), Lifetime = NumberRange.new(0.2, 0.45), Speed = NumberRange.new(8, 20),
+			SpreadAngle = Vector2.new(70, 70), Acceleration = V3(0, -30, 0), Brightness = 3, EmissionDirection = Enum.NormalId.Front,
+		})
+		sp:Emit(if d.fizzle then 4 else (if d.player then 14 else 9))
+		if not d.fizzle then
+			local fl = own(tk, (ellipsoid({ Size = V3(0.6, 0.6, 0.6), Color = MAGMA_W, Material = Enum.Material.Neon, CFrame = CF(d.pos) })))
+			every(tk, 0.18, function(a)
+				fl.Size = V3(1, 1, 1) * (0.6 + 2.2 * a)
+				fl.Transparency = a
+				fl.Color = MAGMA_W:Lerp(MAGMA, a)
+			end)
+			if d.player then
+				shake(d.pos, 0.15)
+			end
+		end
+		every(tk, 0.8, function() end, function()
+			cleanup(tk)
+		end)
+	end
+
+	-- =====================================================================================
+	-- PAREDE DE FOGO (E02): fogo acumula no machado; a onda e um paredao de colunas de chama com crista rolando
+	-- =====================================================================================
+	FX["FireWall:charge"] = function(d, token)
+		local w = weaponOf(d.enemy)
+		local root = rootOf(d.enemy)
+		if not root then
+			return
+		end
+		local dur = d.dur or 0.9
+		local blue = d.blue
+		local col = if blue then B_MID else MAGMA
+		local gpos = V3(root.Position.X, E.groundY(root.Position), root.Position.Z)
+		local fl = w and own(token, orangeFlame(w, 1.2, 0, { Shape = Enum.ParticleEmitterShape.Box, ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume }, blue))
+		local lt = w and own(token, light(w, col, 18, 0))
+		-- o calor sobe do chao para a lamina (correntes de fagulha convergindo)
+		local at = anchor(token, gpos + V3(0, 0.3, 0))
+		local suck = emitter(at, {
+			Texture = TEX.Spark, Color = cs(if blue then B_CORE else MAGMA_W, col), Size = ns(0.25, 0), Lifetime = NumberRange.new(0.5, 0.8),
+			Speed = NumberRange.new(4, 8), SpreadAngle = Vector2.new(60, 60), Acceleration = V3(0, 16, 0), Rate = 0, Brightness = 2,
+			EmissionDirection = Enum.NormalId.Top, Shape = Enum.ParticleEmitterShape.Disc,
+		})
+		local glow = own(token, part({ Shape = Enum.PartType.Cylinder, Size = V3(0.06, 9, 9), Color = col, Material = Enum.Material.Neon, Transparency = 1,
+			CFrame = CF(gpos + V3(0, 0.05, 0)) * CFrame.Angles(0, 0, math.pi / 2) }))
+		every(token, dur, function(a)
+			if fl then
+				fl.Rate = 60 * a
+				fl.Size = ns(1.2 + 1.6 * a, 2 + 2 * a, 0.3)
+			end
+			if lt then
+				lt.Brightness = 5 * a
+			end
+			suck.Rate = 40 * a
+			glow.Transparency = 1 - 0.35 * a * a
+		end, function()
+			if fl then
+				fl.Rate = 0
+			end
+			suck.Enabled = false
+			glow:Destroy()
+			task.delay(0.8, function()
+				at:Destroy()
+			end)
+		end)
+	end
+
+	FX["FireWall:wave"] = function(d, token)
+		local c = castOf(token)
+		c.keep = true
+		c.maxLife = 6
+		local blue = d.blue
+		local dir, start = d.dir, d.pos
+		local side = V3(-dir.Z, 0, dir.X)
+		local W, H, speed, life = d.w or 15, d.h or 11, d.speed or 38, d.life or 1.35
+		local hi = R.detail(start) > 0.5
+		shake(start, 0.6)
+		sfx(SFX.HeavyImpact, start, 0.9, 0.55)
+		local n = if hi then 7 else 4
+		local cols = {}
+		for i = 1, n do
+			local off = ((i - 1) / (n - 1) - 0.5) * W
+			-- colunas mais altas no centro (silhueta de onda), cada uma com altura propria
+			local hk = 0.65 + 0.35 * math.cos(((i - 1) / (n - 1) - 0.5) * math.pi) + (rand() - 0.5) * 0.15
+			local p = own(token, part({ Transparency = 1, Size = V3(W / n, H * 0.6 * hk, 1.6), CFrame = CF(start) }))
+			local fe = orangeFlame(p, 5.2 * hk, if hi then 34 else 18, { Shape = Enum.ParticleEmitterShape.Box,
+				ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume, Lifetime = NumberRange.new(0.5, 0.75), Acceleration = V3(0, 18, 0),
+				Speed = NumberRange.new(6, 10), EmissionDirection = Enum.NormalId.Top }, blue)
+			table.insert(cols, { p = p, off = off, hk = hk, fe = fe })
+		end
+		-- crista que rola no topo (faixa de chama com textura correndo) e base incandescente
+		local aL = own(token, part({ Transparency = 1, Size = V3(0.2, 0.2, 0.2), CFrame = CF(start) }))
+		local aR = own(token, part({ Transparency = 1, Size = V3(0.2, 0.2, 0.2), CFrame = CF(start) }))
+		local at0, at1 = Instance.new("Attachment"), Instance.new("Attachment")
+		at0.Parent, at1.Parent = aL, aR
+		local crest = Instance.new("Beam")
+		crest.Attachment0, crest.Attachment1 = at0, at1
+		crest.Texture = TEX.Flame
+		crest.TextureMode = Enum.TextureMode.Wrap
+		crest.TextureLength = 3
+		crest.TextureSpeed = 2.5
+		crest.FaceCamera = true
+		crest.Width0, crest.Width1 = H * 0.55, H * 0.55
+		crest.CurveSize0, crest.CurveSize1 = H * 0.25, -H * 0.25
+		crest.Segments = 12
+		crest.LightEmission = 0.6
+		crest.LightInfluence = 0
+		crest.Brightness = 2
+		crest.Color = if blue then cs(B_CORE, B_MID) else cs(Color3.fromRGB(255, 236, 170), Color3.fromRGB(255, 120, 30))
+		crest.Transparency = ns(0.35, 0.1, 0.35)
+		crest.Parent = aL
+		local base = own(token, part({ Size = V3(W * 0.9, 0.06, 1.4), Color = if blue then B_EDGE else MAGMA_D, Material = Enum.Material.Neon, Transparency = 0.55 }))
+		local lt = light(base, if blue then B_MID else MAGMA, 28, 4)
+		local front = anchor(token, start)
+		local embers = emitter(front, {
+			Texture = TEX.Spark, Color = cs(if blue then B_CORE else MAGMA_W, if blue then B_MID else MAGMA), Size = ns(0.35, 0),
+			Lifetime = NumberRange.new(0.5, 0.9), Speed = NumberRange.new(6, 14), SpreadAngle = Vector2.new(50, 50), Acceleration = V3(0, 10, 0),
+			Rate = if hi then 50 else 20, Brightness = 2, EmissionDirection = Enum.NormalId.Top,
+		})
+		-- rastro: o chao por onde a onda passou fica queimando (faixa baixa de chama que apaga devagar)
+		local tail0 = anchor(token, start + V3(0, 0.8, 0))
+		local tailA = Instance.new("Attachment")
+		tailA.Parent = tail0
+		local tb = Instance.new("Attachment")
+		tb.Parent = front
+		local tail = Instance.new("Beam")
+		tail.Attachment0, tail.Attachment1 = tailA, tb
+		tail.Texture = TEX.Flame
+		tail.TextureMode = Enum.TextureMode.Wrap
+		tail.TextureLength = 2
+		tail.TextureSpeed = 1.5
+		tail.FaceCamera = true
+		tail.Width0, tail.Width1 = 1.2, 2.6
+		tail.LightEmission = 0.5
+		tail.LightInfluence = 0
+		tail.Color = if blue then cs(B_MID) else cs(Color3.fromRGB(255, 150, 50))
+		tail.Transparency = ns(0.6, 0.15)
+		tail.Parent = front
+		c.data.stop = false
+		local dist = 0
+		local tEnd = life
+		every(token, life + 1.6, function(_, dt, t)
+			if not c.data.stop and t < life then
+				dist = speed * t
+			elseif t < life and c.data.stop then
+				tEnd = math.min(tEnd, t)
+			end
+			local fadeT = clamp((t - tEnd) / 0.6, 0, 1)
+			local center = start + dir * dist
+			local gy = E.groundY(center + V3(0, 4, 0))
+			center = V3(center.X, gy, center.Z)
+			local parts, cfs = {}, {}
+			local look = CFrame.lookAt(center, center + dir)
+			for _, cl in ipairs(cols) do
+				table.insert(parts, cl.p)
+				table.insert(cfs, look * CF(cl.off, H * 0.3 * cl.hk, 0))
+				cl.fe.Rate = (if fadeT > 0 then 0 else (if hi then 34 else 18))
+			end
+			table.insert(parts, aL)
+			table.insert(cfs, look * CF(-W * 0.5, H * 0.75, 0.6))
+			table.insert(parts, aR)
+			table.insert(cfs, look * CF(W * 0.5, H * 0.75, 0.6))
+			table.insert(parts, base)
+			table.insert(cfs, look * CF(0, 0.08, 0))
+			table.insert(parts, front)
+			table.insert(cfs, look * CF(0, 1, -0.8))
+			Workspace:BulkMoveTo(parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
+			crest.Transparency = ns(0.35 + 0.65 * fadeT, 0.1 + 0.9 * fadeT, 0.35 + 0.65 * fadeT)
+			base.Transparency = 0.55 + 0.45 * fadeT
+			lt.Brightness = 4 * (1 - fadeT)
+			embers.Rate = if fadeT > 0 then 0 else (if hi then 50 else 20)
+			local tf = clamp((t - tEnd) / 1.4, 0, 1)
+			tail.Transparency = ns(0.6 + 0.4 * tf, 0.15 + 0.85 * tf)
+		end, function()
+			cleanup(token)
+		end)
+	end
+
+	FX["FireWall:crash"] = function(d, token)
+		local c = R.casts[token]
+		if c then
+			c.data.stop = true
+		end
+		local pos = d.pos
+		local blue = d.blue
+		shake(pos, 0.7)
+		sfx(SFX.HeavyImpact, pos, 0.8, 0.7)
+		local at = anchor(token, pos)
+		at.CFrame = CFrame.lookAt(pos, pos - (d.dir or V3(0, 0, -1)))
+		local fl = orangeFlame(at, 4, 0, { SpreadAngle = Vector2.new(60, 60), Speed = NumberRange.new(10, 20), EmissionDirection = Enum.NormalId.Front,
+			Lifetime = NumberRange.new(0.4, 0.7) }, blue)
+		fl:Emit(18)
+		local sm = emitter(at, {
+			Texture = TEX.Smoke, Color = cs(Color3.fromRGB(60, 46, 40), Color3.fromRGB(26, 22, 22)), LightEmission = 0, Size = ns(3, 7),
+			Transparency = ns(0.4, 1), Lifetime = NumberRange.new(1, 1.5), Speed = NumberRange.new(4, 9), SpreadAngle = Vector2.new(70, 70),
+			Rotation = NumberRange.new(0, 360), Drag = 2, EmissionDirection = Enum.NormalId.Front,
+		})
+		sm:Emit(6)
+	end
+
+	FX["FireWall:fade"] = function(d, token)
+		local c = R.casts[token]
+		if c then
+			c.data.stop = true
+		end
 	end
 
 	-- corpo e machado em chama azul enquanto o atributo BlueFire (tempo do servidor) estiver valendo

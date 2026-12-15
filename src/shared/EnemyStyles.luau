@@ -232,21 +232,33 @@ S.FURY = {
 -- ao sincronizar). airCombos = combos em voo; antiAir = salto que alcanca quem voa.
 -- =====================================================================================
 -- Lava 1 — Ticao Rachado: clava, marretada dupla do Meshy
+-- 15/12: esgrima propria (EnemyMoves E01_*): cutucadas e rasteiras rapidas que abrem para o tranco ou a marretada
 S.E01.combos = {
-	{ "Cleave", "Backhand", "M_E01_Marreta" }, { "Bash", "M_E01_Marreta" }, { "Rising", "Overhead", "Bash" },
-	{ "Feint", "Cleave", "M_E01_Marreta" }, { "Cleave", "Backhand", "Overhead" },
+	{ "E01_Jab", "E01_Jab", "E01_Sweep", "E01_Popper" }, { "E01_Sweep", "E01_Hook", "M_E01_Marreta" },
+	{ "E01_Jab", "E01_Hook", "E01_Jab", "Overhead" }, { "E01_Hook", "E01_Sweep", "E01_Popper" },
+	{ "Feint", "E01_Jab", "E01_Sweep", "M_E01_Marreta" },
 }
-S.E01.ai.think, S.E01.ai.evade, S.E01.ai.punish, S.E01.ai.feint, S.E01.ai.comboGap = 0.34, 0.26, 0.45, 0.12, 0.09
+S.E01.ai.think, S.E01.ai.evade, S.E01.ai.punish, S.E01.ai.feint, S.E01.ai.comboGap = 0.2, 0.26, 0.5, 0.1, 0.03
+S.E01.ai.cancel, S.E01.ai.gapCloser = 0.05, "E01_Jab"
 -- Lava 2 — Brutamontes de Magma: terremoto (tres pancadas no chao) e machadada carregada
+-- 15/12: peso e impulso (EnemyMoves E02_*): arrasto -> ombrada -> roda -> machadada; o machado nunca para
 S.E02.combos = {
-	{ "Overhead", "Bash", "M_E02_Terremoto" }, { "Cleave", "Backhand", "M_E02_Machadada" }, { "M_E02_Machadada", "Bash" },
-	{ "Feint", "Overhead", "M_E02_Terremoto" }, { "Bash", "Cleave", "LeapSlam" },
+	{ "E02_Drag", "E02_Shoulder", "M_E02_Machadada" }, { "E02_Shoulder", "E02_Wheel" },
+	{ "E02_Drag", "E02_Wheel", "M_E02_Terremoto" }, { "Feint", "E02_Shoulder", "M_E02_Machadada" },
+	{ "E02_Wheel", "E02_Drag", "M_E02_Machadada" },
 }
 S.E02.ai.feint, S.E02.ai.punish = 0.2, 0.5
+S.E02.ai.tempo, S.E02.ai.comboGap, S.E02.ai.think, S.E02.ai.cancel, S.E02.ai.gapCloser = 1.08, 0.06, 0.36, 0.08, "E02_Shoulder"
 S.E02.fx.sig = "lava_quake"
 -- poderes proprios (EnemyAbilitiesLava): recarga propria; a IA decide pela distancia
-S.E01.power = { id = "MagmaSpikes", cd = 11, minD = 7, maxD = 30, chance = 0.45 }
-S.E02.power = { id = "BlueCombustion", cd = 20, minD = 0, maxD = 18, chance = 0.55 }
+S.E01.powers = {
+	{ id = "MagmaSpikes", cd = 11, minD = 12, maxD = 40, chance = 0.5 },
+	{ id = "EmberScrape", cd = 9, minD = 7, maxD = 26, chance = 0.45 },
+}
+S.E02.powers = {
+	{ id = "BlueCombustion", cd = 20, minD = 0, maxD = 18, chance = 0.55 },
+	{ id = "FireWall", cd = 10, minD = 9, maxD = 40, chance = 0.5 },
+}
 -- E01: animacao estava lenta (relato do criador 14/12): golpes e passo mais vivos
 S.E01.ai.tempo, S.E01.ai.speed = 1.22, 1.1
 -- Lava mini boss — Colosso da Erupcao: investida e corte carregado, salto anti-voo

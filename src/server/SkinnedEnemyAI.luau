@@ -420,6 +420,39 @@ local function runMove(e, dt, targetRoot)
 	return true
 end
 
+-- 15/12: escolhe um poder pronto (recarga propria de cada um, intervalo minimo entre poderes, nunca repete
+-- o ultimo se houver outro pronto). Studio: Workspace.DebugForceAbility forca pelo id.
+function AI.tryPower(e, sk, style, now, dist, r, target, targetRoot)
+	sk.powerCd = sk.powerCd or {}
+	local forced = game:GetService("RunService"):IsStudio() and Workspace:GetAttribute("DebugForceAbility") or nil
+	if not forced and now < (sk.powerReadyAt or 0) then
+		return false
+	end
+	local list = {}
+	for _, pw in ipairs(style.powers) do
+		local ok = if forced then pw.id == forced else (now >= (sk.powerCd[pw.id] or 0) and r < (pw.chance or 0.5))
+		if ok and dist >= (pw.minD or 0) and dist <= (pw.maxD or 30) then
+			table.insert(list, pw)
+		end
+	end
+	if #list > 1 then
+		for i = #list, 1, -1 do
+			if list[i].id == sk.lastPower then
+				table.remove(list, i)
+			end
+		end
+	end
+	local pw = list[math.random(1, math.max(1, #list))]
+	if not pw or not api.startPower(e, pw.id, target, targetRoot, dist) then
+		return false
+	end
+	local m = api.enemyCooldownMult(e)
+	sk.powerCd[pw.id] = now + (pw.cd or 10) * m
+	sk.powerReadyAt = now + 3.5 * m
+	sk.lastPower = pw.id
+	return true
+end
+
 -- 15/12: poderes (EnemyAbilities) tocam golpes do proprio repertorio como animacao; noHit = sem dano do golpe
 function AI.playExternal(e, name, ts, noHit)
 	local ok = play(e, name, ts or 1)
@@ -765,11 +798,7 @@ function AI.step(e, dt, now)
 					play(e, table.remove(sk.chain, 1), 1.08)
 					claimAttack(target, e, now, 1.5)
 				-- 4b) poder proprio do inimigo (Espinhos de Magma, Combustao Azul...): recarga propria, nunca no ar
-				elseif style.power and api.startPower and not sk.flying and ((now >= (sk.powerReadyAt or 0) and r < (style.power.chance or 0.5))
-					or (game:GetService("RunService"):IsStudio() and Workspace:GetAttribute("DebugForceAbility") == style.power.id))
-					and dist >= (style.power.minD or 0) and dist <= (style.power.maxD or 30)
-					and (not style.power.ready or style.power.ready(e, now)) and api.startPower(e, style.power.id, target, targetRoot, dist) then
-					sk.powerReadyAt = now + (style.power.cd or 10) * api.enemyCooldownMult(e)
+				elseif style.powers and api.startPower and not sk.flying and AI.tryPower(e, sk, style, now, dist, r, target, targetRoot) then
 					table.clear(sk.chain)
 				-- 5) combo normal quando em alcance (respeita a fila de atacantes)
 				elseif not sk.flying and dist <= reach * 1.0 and now >= sk.attackReadyAt and crowd < maxCrowd then

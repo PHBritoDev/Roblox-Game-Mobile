@@ -1805,6 +1805,8 @@ require(script.Parent:WaitForChild("EnemyAbilitiesSakura"))({
 
 local LavaAbilities = require(script.Parent:WaitForChild("EnemyAbilitiesLava"))({
 	groundYAt = groundYAt,
+	moveWithObstacleAvoidance = moveWithObstacleAvoidance,
+	enemySpeedMult = enemySpeedMult,
 	enemyDamageMult = enemyDamageMult,
 	playAnim = function(e, name, ts, noHit)
 		return SkinnedAI.playExternal(e, name, ts, noHit)
