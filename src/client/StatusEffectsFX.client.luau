@@ -32,34 +32,129 @@ end
 
 -- aparencia no corpo: cada tipo tem materia propria (acido escorre e corroi; nao e uma aura colorida)
 local builders = {}
+-- ACIDO no corpo (15/12): placas de nectar viscoso grudadas no corpo que escorrem, pingam e chiam; pulso de
+-- corrosao a cada tique de dano; contorno discreto (sem lavar as cores). Some escorrendo.
 builders.Acid = function(char, root, def)
-	local att = Instance.new("Attachment")
-	att.Name = "St_AcidFX"
-	att.Position = Vector3.new(0, 0.6, 0)
-	att.Parent = root
-	emitter(att, {
-		Texture = TEX.Glow, Color = ColorSequence.new(def.color, def.dark), LightEmission = 0.5, Size = ns(0.32, 0.12),
-		Lifetime = NumberRange.new(0.4, 0.7), Speed = NumberRange.new(0, 1.5), Acceleration = Vector3.new(0, -35, 0),
-		SpreadAngle = Vector2.new(180, 180), Rate = 16, Orientation = Enum.ParticleOrientation.VelocityParallel,
-		Squash = NumberSequence.new(1.2),
-	})
-	emitter(att, {
-		Texture = TEX.Smoke, Color = ColorSequence.new(Color3.fromRGB(200, 235, 120), Color3.fromRGB(110, 120, 80)),
-		LightEmission = 0.15, Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.8), NumberSequenceKeypoint.new(1, 2.2) }),
-		Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.6), NumberSequenceKeypoint.new(1, 1) }),
-		Lifetime = NumberRange.new(0.6, 1), Speed = NumberRange.new(1.5, 3), Rate = 7, Rotation = NumberRange.new(0, 360),
-		SpreadAngle = Vector2.new(20, 20),
+	local folder = Instance.new("Folder")
+	folder.Name = "St_AcidFX"
+	folder.Parent = workspace
+	local parts = {}
+	for _, p in ipairs(char:GetDescendants()) do
+		if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" and p.Transparency < 0.9 and p.Size.Magnitude > 1 then
+			table.insert(parts, p)
+		end
+	end
+	table.sort(parts, function(a, b)
+		return a.Size.Magnitude > b.Size.Magnitude
+	end)
+	local patches = {}
+	for i = 1, math.min(7, #parts * 2) do
+		local host = parts[((i - 1) % math.min(#parts, 5)) + 1]
+		if host then
+			local s = host.Size
+			-- ponto na superficie: lado aleatorio do bloco do corpo, metade de cima (o acido escorre para baixo)
+			local dir = Vector3.new(math.random() - 0.5, math.random() * 0.6, math.random() - 0.5).Unit
+			local off = dir * (s * 0.5)
+			local gp = Instance.new("Part")
+			gp.Anchored, gp.CanCollide, gp.CanQuery, gp.CanTouch, gp.CastShadow = true, false, false, false, false
+			gp.Material = Enum.Material.Glass
+			gp.Color = def.color:Lerp(def.dark, math.random() * 0.5)
+			gp.Transparency = 0.18
+			gp.Size = Vector3.new(0.1, 0.1, 0.1)
+			local m = Instance.new("SpecialMesh")
+			m.MeshType = Enum.MeshType.Sphere
+			m.Parent = gp
+			gp.Parent = folder
+			local drip = emitter(gp, {
+				Texture = TEX.Glow, Color = ColorSequence.new(def.color, def.dark), LightEmission = 0.45, Size = ns(0.26, 0.1),
+				Orientation = Enum.ParticleOrientation.VelocityParallel, Squash = NumberSequence.new(1.6), Lifetime = NumberRange.new(0.35, 0.6),
+				Speed = NumberRange.new(0, 1), Acceleration = Vector3.new(0, -40, 0), Rate = 3 + math.random(0, 3),
+			})
+			local fz = emitter(gp, {
+				Texture = TEX.Spark, Color = ColorSequence.new(Color3.fromRGB(250, 255, 225), def.color), LightEmission = 0.8, Size = ns(0.2, 0.04),
+				Orientation = Enum.ParticleOrientation.VelocityParallel, Squash = NumberSequence.new(1.3), Lifetime = NumberRange.new(0.1, 0.22),
+				Speed = NumberRange.new(3, 7), SpreadAngle = Vector2.new(70, 70), Rate = 5,
+			})
+			table.insert(patches, { p = gp, host = host, off = off, n = dir, slide = 0, size = 0.5 + math.random() * 0.5, fz = fz, drip = drip })
+		end
+	end
+	local vap = Instance.new("Attachment")
+	vap.Name = "St_AcidVapor"
+	vap.Position = Vector3.new(0, 1, 0)
+	vap.Parent = root
+	local vapor = emitter(vap, {
+		Texture = TEX.Smoke, Color = ColorSequence.new(Color3.fromRGB(226, 240, 150), Color3.fromRGB(140, 150, 110)), LightEmission = 0.1,
+		LightInfluence = 0.7, Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.8), NumberSequenceKeypoint.new(1, 2.4) }),
+		Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.74), NumberSequenceKeypoint.new(1, 1) }),
+		Lifetime = NumberRange.new(0.7, 1.1), Speed = NumberRange.new(1.5, 3), Rate = 6, Rotation = NumberRange.new(0, 360),
+		SpreadAngle = Vector2.new(25, 25),
 	})
 	local hl = Instance.new("Highlight")
 	hl.Name = "St_AcidHL"
 	hl.FillColor = def.color
-	hl.FillTransparency = 0.82
-	hl.OutlineColor = def.dark
-	hl.OutlineTransparency = 0.55
+	hl.FillTransparency = 1
+	hl.OutlineColor = def.color:Lerp(def.dark, 0.4)
+	hl.OutlineTransparency = 0.6
 	hl.DepthMode = Enum.HighlightDepthMode.Occluded
 	hl.Adornee = char
-	hl.Parent = att
-	return { att = att, hl = hl, pulse = true }
+	hl.Parent = folder
+	local t0 = os.clock()
+	local lastHp = (char:FindFirstChildOfClass("Humanoid") or {}).Health
+	local pulse = 0
+	local fx = { att = vap, folder = folder, hl = hl }
+	function fx.update(dt)
+		local t = os.clock() - t0
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		if hum and lastHp and hum.Health < lastHp - 0.5 then
+			pulse = 1 -- tique de corrosao: chiado e brilho rapidos
+			for _, P in ipairs(patches) do
+				P.fz:Emit(4)
+			end
+		end
+		lastHp = hum and hum.Health
+		pulse = math.max(0, pulse - dt * 4)
+		hl.FillTransparency = 0.94 - 0.2 * pulse
+		hl.OutlineTransparency = 0.6 - 0.3 * pulse
+		for _, P in ipairs(patches) do
+			if P.host.Parent then
+				P.slide = math.min(P.slide + dt * 0.25, P.host.Size.Y * 0.8)
+				local grow = math.min(1, t / 0.25)
+				local cf = P.host.CFrame * CFrame.new(P.off - Vector3.new(0, P.slide, 0))
+				local nW = P.host.CFrame:VectorToWorldSpace(P.n)
+				local s = P.size * grow * (1 - 0.3 * math.min(1, P.slide))
+				P.p.CFrame = CFrame.lookAt(cf.Position, cf.Position + nW) * CFrame.Angles(0, 0, t)
+				P.p.Size = Vector3.new(s * 1.6, s * 2.1, 0.22)
+			end
+		end
+	end
+	function fx.stop()
+		vapor.Enabled = false
+		hl:Destroy()
+		for _, P in ipairs(patches) do
+			P.drip.Enabled = false
+			P.fz.Enabled = false
+		end
+		-- escorre e some
+		local t1 = os.clock()
+		local conn
+		conn = RunService.PreRender:Connect(function(dt)
+			local q = (os.clock() - t1) / 0.8
+			for _, P in ipairs(patches) do
+				if P.p.Parent and P.host.Parent then
+					P.slide += dt * 1.2
+					local cf = P.host.CFrame * CFrame.new(P.off - Vector3.new(0, P.slide, 0))
+					P.p.CFrame = CFrame.new(cf.Position) * (P.p.CFrame - P.p.Position)
+				end
+				P.p.Transparency = 0.18 + 0.82 * math.min(1, q)
+			end
+			if q >= 1 then
+				conn:Disconnect()
+				folder:Destroy()
+				vap:Destroy()
+			end
+		end)
+	end
+	return fx
 end
 builders.Burn = function(char, root, def)
 	local att = Instance.new("Attachment")
@@ -146,8 +241,8 @@ RunService.PreRender:Connect(function(dt)
 	-- pulso suave dos destaques (corrosao)
 	for _, kinds in pairs(live) do
 		for _, fx in pairs(kinds) do
-			if fx.hl and fx.pulse then
-				fx.hl.FillTransparency = 0.8 + 0.08 * math.sin(os.clock() * 7)
+			if fx.update then
+				fx.update(dt)
 			end
 		end
 	end
@@ -173,6 +268,9 @@ RunService.PreRender:Connect(function(dt)
 					if ok then
 						live[char][kind] = res
 					end
+				elseif not on and fx and fx.stop then
+					live[char][kind] = nil
+					fx.stop()
 				elseif not on and fx then
 					live[char][kind] = nil
 					for _, e in ipairs(fx.att:GetChildren()) do
@@ -208,6 +306,9 @@ RunService.PreRender:Connect(function(dt)
 			for _, fx in pairs(kinds) do
 				if fx.att.Parent then
 					fx.att:Destroy()
+				end
+				if fx.folder then
+					fx.folder:Destroy()
 				end
 			end
 			live[char] = nil

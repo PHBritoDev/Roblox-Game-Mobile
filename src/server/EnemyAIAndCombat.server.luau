@@ -655,6 +655,14 @@ local function applyHitToEnemy(player, e, rawDmg, isCrit, heavyHit, pushDir, per
 		end
 	end
 	local dmg = rawDmg
+	-- golpe no preparo de uma habilidade interrompivel (agarrao da cauda): cancela e atordoa
+	if e.abil and e.abil.interruptible and not e.skin and not periodic then
+		local st = (e.spec.tailThrow and e.spec.tailThrow.interruptStun) or 1.2
+		EnemyAbilities.cancel(e, "interrupt")
+		e.model:SetAttribute("TailAction", "")
+		setEnemyState(e, "Stunned", st)
+		CombatVFXEvent:FireAllClients("TailInterrupt", e.root.Position, e.spec.vfxColor, e.tailSide, e.root.CFrame.LookVector)
+	end
 	-- Interromper a cauda em preparacao: dano reduzido + atordoamento curto (contra-ataque legivel)
 	if e.state == "TailWindup" and e.spec.tails then
 		dmg = math.floor(rawDmg * e.spec.tails.interruptDamageMult + 0.5)
@@ -1602,8 +1610,16 @@ local function stepEnemy(e, dt, now, clock)
 			and targetDist >= spec.predatorBloom.minRange * (if hpFrac < 0.35 then 0.6 else 1) and targetDist <= spec.predatorBloom.maxRange then
 			e.nextAbilityAt = now + spec.predatorBloom.cooldown * cdm
 			acted = EnemyAbilities.start(e, "PredatorBloom", tinfo)
-		-- N.4: caudas — chicote ou agarrao, sempre com preparacao interrompivel
-		elseif spec.tails and abilityReady and targetDist <= spec.tails.grabRange then
+		-- N.4 (15/12): agarrao com a cauda (perto) ou corte em X (meia distancia); evita repetir a mesma habilidade
+		elseif spec.tailThrow and abilityReady and EnemyAbilities.ready(e, "TailTreeThrow") and targetDist <= spec.tailThrow.range - 2
+			and (e.lastAbility ~= "TailTreeThrow" or not EnemyAbilities.ready(e, "PetalCrossCut")) then
+			e.nextAbilityAt = now + 1.6 * cdm
+			acted = EnemyAbilities.start(e, "TailTreeThrow", tinfo)
+		elseif spec.crossCut and abilityReady and EnemyAbilities.ready(e, "PetalCrossCut") and targetDist >= spec.crossCut.minRange
+			and targetDist <= spec.crossCut.maxRange then
+			e.nextAbilityAt = now + (if hpFrac < 0.5 then 1.2 else 2) * cdm
+			acted = EnemyAbilities.start(e, "PetalCrossCut", tinfo)
+		elseif false and spec.tails and abilityReady and targetDist <= spec.tails.grabRange then
 			e.tailSide = -e.tailSide
 			e.tailAction = if now >= e.nextGrabAt and targetDist <= spec.tails.grabRange and targetDist > 8 then "Grab" else "Lash"
 			if e.tailAction == "Grab" then
@@ -1744,6 +1760,16 @@ EnemyAbilities.init({
 	end,
 })
 require(script.Parent:WaitForChild("EnemyAbilitiesSakura"))({
+	isIFrame = function(p)
+		return (playerIFrames[p] or 0) > os.clock()
+	end,
+	vfxTo = function(p, ...)
+		CombatVFXEvent:FireClient(p, ...)
+	end,
+	releaseGrab = function(e)
+		releaseGrab(e)
+	end,
+	getPlayerCombat = getPlayerCombat,
 	groundYAt = groundYAt,
 	moveWithObstacleAvoidance = moveWithObstacleAvoidance,
 	enemySpeedMult = enemySpeedMult,

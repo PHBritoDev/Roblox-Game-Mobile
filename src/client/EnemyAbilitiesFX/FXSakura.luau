@@ -533,7 +533,35 @@ return function(E)
 		end)
 	end
 
-	-- esfera de nectar acido em arco (mesma trajetoria do servidor: from + vel*t + g)
+	-- =================================================================================
+	-- ACIDO (refeito 15/12 apos avaliacao: esfera/poca/corpo genericos). Referencias de efeitos de acido estilizado:
+	-- liquido viscoso com bolhas internas, chiado de corrosao (faiscas e vapor), contaminacao que se espalha em
+	-- dedos, coroa de respingo no impacto e mancha queimada que fica depois que o acido seca.
+	-- Identidade: nectar da flor carnivora = gota viscosa amarelo-esverdeada com uma SEMENTE escura de sakura dentro
+	-- e retalhos de petala sendo dissolvidos na superficie.
+	-- =================================================================================
+	local GOO = Color3.fromRGB(214, 255, 72)
+	local GOO_D = Color3.fromRGB(110, 160, 24)
+	local SCORCH = Color3.fromRGB(38, 30, 22)
+	local function fizzEmitter(parent, rate)
+		-- chiado: faiscas brancas-esverdeadas curtissimas saltando da superficie (corrosao ativa)
+		return emitter(parent, {
+			Texture = TEX.Spark, Color = ColorSequence.new(Color3.fromRGB(250, 255, 220), GOO), LightEmission = 0.8, Size = ns(0.28, 0.05),
+			Orientation = Enum.ParticleOrientation.VelocityParallel, Squash = ns(1.4), Lifetime = NumberRange.new(0.12, 0.25),
+			Speed = NumberRange.new(4, 9), SpreadAngle = Vector2.new(60, 60), Acceleration = V3(0, -20, 0), Rate = rate or 0,
+			EmissionDirection = Enum.NormalId.Top,
+		})
+	end
+	local function vaporEmitter(parent, rate, size)
+		return emitter(parent, {
+			Texture = TEX.Smoke, Color = ColorSequence.new(Color3.fromRGB(226, 240, 150), Color3.fromRGB(140, 150, 110)), LightEmission = 0.1,
+			LightInfluence = 0.7, Size = ns(size or 1, (size or 1) * 2.6), Transparency = ns(0.72, 1), Lifetime = NumberRange.new(0.7, 1.2),
+			Speed = NumberRange.new(1.5, 3.5), SpreadAngle = Vector2.new(18, 18), Rotation = NumberRange.new(0, 360),
+			RotSpeed = NumberRange.new(-40, 40), Rate = rate or 0, EmissionDirection = Enum.NormalId.Top,
+		})
+	end
+
+	-- gota viscosa: estica na direcao do voo e balanca como gelatina; semente escura girando dentro; bolhas internas
 	FX["PredatorBloom:spit"] = function(d, token)
 		local c = castOf(token)
 		local from, vel, g = d.from, d.vel, tonumber(d.g) or 26
@@ -544,104 +572,208 @@ return function(E)
 		c.data.orbs = c.data.orbs or {}
 		local O = {}
 		c.data.orbs[d.i] = O
-		O.core = own(token, part({ Shape = Enum.PartType.Ball, Size = V3(1.2, 1.2, 1.2), Color = ACID, Material = Enum.Material.Neon }))
-		O.skin = own(token, part({ Shape = Enum.PartType.Ball, Size = V3(2.5, 2.5, 2.5), Color = PETAL[4], Material = Enum.Material.ForceField, Transparency = 0.1 }))
-		O.shell = own(token, part({ Shape = Enum.PartType.Ball, Size = V3(2.2, 2.2, 2.2), Color = PINK_D, Transparency = 0.72, Material = Enum.Material.Glass }))
-		light(O.core, ACID, 9, 1.6)
-		R.trail(O.core, 1.3, {
-			Texture = TEX.Trail, LightEmission = 0.6, Brightness = 1.4, Lifetime = 0.28, FaceCamera = true,
-			Color = ColorSequence.new(ACID, PETAL[4]), Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.25), NumberSequenceKeypoint.new(1, 1) }),
-			WidthScale = NumberSequence.new(1, 0.1),
+		O.skin = ellipsoid({ Size = V3(2.2, 2.2, 2.2), Color = GOO, Material = Enum.Material.Glass, Transparency = 0.3 })
+		own(token, O.skin)
+		O.film = ellipsoid({ Size = V3(2.4, 2.4, 2.4), Color = GOO_D, Material = Enum.Material.ForceField, Transparency = 0.25 })
+		own(token, O.film)
+		O.seed = ellipsoid({ Size = V3(0.7, 1.1, 0.7), Color = Color3.fromRGB(70, 10, 40) })
+		own(token, O.seed)
+		O.glow = own(token, part({ Shape = Enum.PartType.Ball, Size = V3(0.9, 0.9, 0.9), Color = GOO, Material = Enum.Material.Neon, Transparency = 0.35 }))
+		light(O.glow, GOO, 9, 1.2)
+		-- rastro: gotas que pingam do corpo da gota + vapor fino (nao uma fita)
+		O.drip = emitter(O.glow, {
+			Texture = TEX.Glow, Color = ColorSequence.new(GOO, GOO_D), LightEmission = 0.4, Size = ns(0.38, 0.14),
+			Orientation = Enum.ParticleOrientation.VelocityParallel, Squash = ns(0.8, 1.6), Lifetime = NumberRange.new(0.35, 0.6),
+			Speed = NumberRange.new(0, 1.5), Acceleration = V3(0, -45, 0), Rate = math.floor(14 + 14 * k),
 		})
-		emitter(O.core, {
-			Texture = TEX.Glow, Color = ColorSequence.new(ACID, ACID_D), Size = ns(0.3, 0.1), LightEmission = 0.7,
-			Lifetime = NumberRange.new(0.4, 0.7), Speed = NumberRange.new(0, 2), Acceleration = V3(0, -40, 0), Rate = math.floor(8 + 10 * k),
-		})
-		O.cards = {}
-		for j = 1, (if k > 0.5 then 3 else 2) do
-			local P = petalCard(token, 0.9, 0.6, PETAL[j], 1.5)
-			O.cards[j] = { P = P, ph = j / 3 * TAU }
+		O.vapor = vaporEmitter(O.glow, math.floor(6 + 6 * k), 0.8)
+		O.bubbles = {}
+		for j = 1, (if k > 0.5 then 4 else 2) do
+			local b = own(token, part({ Shape = Enum.PartType.Ball, Size = V3(0.3, 0.3, 0.3), Color = Color3.fromRGB(245, 255, 210), Material = Enum.Material.Glass, Transparency = 0.2 }))
+			O.bubbles[j] = { p = b, ph = rand() * TAU, sp = 1.5 + rand() }
 		end
-		-- bote: respingo de nectar na boca
-		VFXKit.emit("Sparks", from, math.floor(4 + 6 * k), ACID, vel.Unit)
-		sfx(SFX.Swing, from, 0.55, 0.7)
-		every(token, 3, function(_, _, t)
+		-- retalhos de petala grudados, dissolvendo durante o voo
+		O.cards = {}
+		for j = 1, 2 do
+			local P, L = petalCard(token, 1.0, 0.6, PETAL[j + 1], 1.3)
+			O.cards[j] = { P = P, L = L, ph = j * 2.6 }
+		end
+		-- fio de saliva entre a boca e a gota que estica e arrebenta
+		local a0 = own(token, part({ Transparency = 1, Size = V3(0.2, 0.2, 0.2), CFrame = CF(from) }))
+		local at0, at1 = Instance.new("Attachment"), Instance.new("Attachment")
+		at0.Parent = a0
+		at1.Parent = O.glow
+		local strand = Instance.new("Beam")
+		strand.Attachment0, strand.Attachment1 = at0, at1
+		strand.FaceCamera = true
+		strand.Texture = TEX.Glow
+		strand.Color = ColorSequence.new(GOO)
+		strand.LightEmission = 0.3
+		strand.Width0, strand.Width1 = 0.5, 0.3
+		strand.Segments = 6
+		strand.Parent = a0
+		VFXKit.emit("Sparks", from, math.floor(4 + 6 * k), GOO, vel.Unit)
+		sfx(SFX.Swing, from, 0.5, 0.55)
+		every(token, 3, function(_, dt, t)
 			if O.dead then
 				return
 			end
+			local v = vel + V3(0, -g * t, 0)
 			local p = from + vel * t + V3(0, -0.5 * g * t * t, 0)
 			O.pos = p
-			local pulse = 1 + 0.08 * sin(t * 18)
-			O.core.CFrame = CF(p)
-			O.core.Size = V3(1.2, 1.2, 1.2) * pulse
-			O.skin.CFrame = CF(p) * CFrame.Angles(t * 3, t * 5, 0)
-			O.shell.CFrame = CF(p)
+			local dir = if v.Magnitude > 0.1 then v.Unit else V3(0, -1, 0)
+			-- gelatina: estica com a velocidade e oscila (squash-and-stretch amortecido)
+			local wob = sin(t * 26) * 0.12 * math.exp(-t * 1.5)
+			local stretch = 1.25 + wob
+			local cf = CFrame.lookAt(p, p + dir)
+			O.skin.CFrame = cf
+			O.skin.Size = V3(2.2 / math.sqrt(stretch), 2.2 / math.sqrt(stretch), 2.2 * stretch)
+			O.film.CFrame = cf * CFrame.Angles(0, 0, t * 4)
+			O.film.Size = O.skin.Size * 1.08
+			O.seed.CFrame = cf * CFrame.Angles(t * 5, t * 3, 0)
+			O.glow.CFrame = cf * CF(0, 0, 0.35)
+			for _, B in ipairs(O.bubbles) do
+				local a = B.ph + t * B.sp * 3
+				B.p.CFrame = cf * CF(cos(a) * 0.55, sin(a * 1.3) * 0.55, ((t * B.sp + B.ph) % 1.4) - 0.7)
+			end
 			for _, Cd in ipairs(O.cards) do
-				local a = Cd.ph + t * 9
-				local q = V3(cos(a), sin(a * 0.7) * 0.6, sin(a)) * 1.7
-				Cd.P.CFrame = cardCF(p + q, q.Unit, V3(-sin(a), 0, cos(a)))
+				local q = clamp(t / 0.9, 0, 1)
+				Cd.P.CFrame = cf * CFrame.Angles(0, 0, Cd.ph + t) * CF(0, 1.05, 0) * CFrame.Angles(math.pi / 2, 0, 0)
+				Cd.P.Size = V3(0.6 * (1 - q * 0.7), 0.05, 1.0 * (1 - q * 0.7))
+				setAlpha(Cd.L, q * 0.9)
+			end
+			if t < 0.3 then
+				strand.Width1 = 0.3 * (1 - t / 0.3)
+				strand.Transparency = NumberSequence.new(t / 0.3)
+			elseif strand.Parent then
+				strand:Destroy()
+				VFXKit.emit("Sparks", from:Lerp(p, 0.5), 3, GOO, V3(0, -1, 0))
 			end
 		end)
 	end
 
+	-- mancha de contaminacao no chao: lobos irregulares + dedos que se espalham + queimado por baixo
 	local function puddle(token, pos, r, life, k)
-		-- poca irregular (3 lobos): borda escura, nectar acido, superficie que ferve; dura 'life' e seca
-		local lobes = {}
-		for i = 1, 3 do
-			local ang = rand() * TAU
-			local off = if i == 1 then Vector3.zero else V3(cos(ang), 0, sin(ang)) * r * (0.3 + rand() * 0.25)
-			local sc = if i == 1 then 1 else 0.55 + rand() * 0.2
-			local rim = own(token, part({ Shape = Enum.PartType.Cylinder, Size = V3(0.12, 0.1, 0.1), Color = Color3.fromRGB(50, 58, 22) }))
-			local body = own(token, part({ Shape = Enum.PartType.Cylinder, Size = V3(0.16, 0.1, 0.1), Color = ACID:Lerp(ACID_D, 0.35), Transparency = 0.12 }))
-			local glow = own(token, part({ Shape = Enum.PartType.Cylinder, Size = V3(0.18, 0.1, 0.1), Color = ACID, Material = Enum.Material.Neon, Transparency = 0.5 }))
-			lobes[i] = { rim = rim, body = body, glow = glow, off = off, sc = sc }
+		local folder = {}
+		local scorch = ellipsoid({ Size = V3(0.1, 0.08, 0.1), Color = SCORCH, Transparency = 0.15 })
+		own(token, scorch)
+		local blobs = {}
+		local nb = math.floor(5 + 3 * k)
+		for i = 1, nb do
+			local ang = (i / nb) * TAU + rand() * 0.5
+			local off = if i == 1 then Vector3.zero else V3(cos(ang), 0, sin(ang)) * r * (0.25 + rand() * 0.35)
+			local sc = if i == 1 then 1 else 0.4 + rand() * 0.35
+			local b = ellipsoid({ Size = V3(0.1, 0.1, 0.1), Color = GOO:Lerp(GOO_D, rand() * 0.6), Material = Enum.Material.Glass, Transparency = 0.12 })
+			own(token, b)
+			blobs[i] = { p = b, off = off, sc = sc, ph = rand() * TAU, yaw = rand() * TAU }
 		end
-		local host = own(token, part({ Transparency = 1, Size = V3(r * 1.4, 0.3, r * 1.4), CFrame = CF(pos) }))
-		local vapor = emitter(host, {
-			Texture = TEX.Smoke, Color = ColorSequence.new(Color3.fromRGB(190, 230, 120), Color3.fromRGB(120, 140, 90)), LightEmission = 0.15,
-			LightInfluence = 0.6, Size = ns(1, 2.6), Transparency = ns(0.75, 1), Lifetime = NumberRange.new(0.9, 1.4), Speed = NumberRange.new(1.5, 3),
-			EmissionDirection = Enum.NormalId.Top, SpreadAngle = Vector2.new(15, 15), Rotation = NumberRange.new(0, 360), Rate = math.floor(3 + 4 * k),
-		})
-		local L = light(host, ACID, r * 2.2, 0)
+		-- dedos: o acido rasteja para fora
+		local fingers = {}
+		for i = 1, math.floor(4 + 4 * k) do
+			local f = ellipsoid({ Size = V3(0.1, 0.06, 0.1), Color = GOO_D, Material = Enum.Material.Glass, Transparency = 0.2 })
+			own(token, f)
+			fingers[i] = { p = f, a = rand() * TAU, len = r * (0.5 + rand() * 0.6), w = 0.5 + rand() * 0.6, d = rand() * 0.4 }
+		end
+		local glowHost = own(token, part({ Shape = Enum.PartType.Cylinder, Size = V3(0.05, 0.1, 0.1), Color = GOO, Material = Enum.Material.Neon, Transparency = 0.7 }))
+		local host = own(token, part({ Transparency = 1, Size = V3(r * 1.3, 0.2, r * 1.3), CFrame = CF(pos + V3(0, 0.3, 0)) }))
+		local vapor = vaporEmitter(host, math.floor(4 + 5 * k), 1.2)
+		vapor.Shape = Enum.ParticleEmitterShape.Box
+		local fizz = fizzEmitter(host, math.floor(10 + 16 * k))
+		fizz.Shape = Enum.ParticleEmitterShape.Box
+		local L = light(host, GOO, r * 2.4, 0)
 		local bubAcc = 0
-		local rot = CFrame.Angles(0, 0, math.pi / 2)
-		every(token, life, function(a, dt, t)
-			local grow = 1 - (1 - clamp(t / 0.35, 0, 1)) ^ 3
-			local dry = clamp((a - 0.82) / 0.18, 0, 1)
-			for i, Lb in ipairs(lobes) do
-				local s = r * 2 * Lb.sc * grow * (1 - dry * 0.35)
-				-- acima do tapete de petalas do chao (a poca ficava escondida por baixo dele no teste)
-				local c0 = pos + Lb.off * grow + V3(0, 0.22 + i * 0.012, 0)
-				Lb.rim.Size = V3(0.12, s * 1.1, s * 1.1)
-				Lb.rim.CFrame = CF(c0) * rot
-				Lb.body.Size = V3(0.16, s, s)
-				Lb.body.CFrame = CF(c0 + V3(0, 0.02, 0)) * rot
-				Lb.glow.Size = V3(0.18, s * 0.8, s * 0.8)
-				Lb.glow.CFrame = CF(c0 + V3(0, 0.04, 0)) * CFrame.Angles(0, t * 0.6, 0) * rot
-				Lb.glow.Transparency = 0.45 + 0.15 * sin(t * 5 + i) + dry * 0.55
-				Lb.body.Transparency = 0.12 + dry * 0.88
-				Lb.rim.Transparency = dry
+		local up = pos + V3(0, 0.24, 0)
+		every(token, life + 1.6, function(a, dt, t)
+			local grow = 1 - (1 - clamp(t / 0.45, 0, 1)) ^ 3
+			local spread = clamp(t / life, 0, 1)
+			local dry = clamp((t - life * 0.8) / (life * 0.2), 0, 1)
+			local gone = clamp((t - life) / 1.6, 0, 1)
+			-- queimado: cresce com o acido e fica depois que ele seca (some por ultimo)
+			local ss = r * 2.5 * grow * (1 + 0.15 * spread)
+			scorch.CFrame = CF(pos + V3(0, 0.16, 0))
+			scorch.Size = V3(ss, 0.08, ss)
+			scorch.Transparency = 0.15 + 0.85 * gone
+			for i, B in ipairs(blobs) do
+				local s = r * 2 * B.sc * grow * (1 + 0.12 * spread) * (1 - dry * 0.45)
+				local wob = 1 + 0.05 * sin(t * 3 + B.ph)
+				B.p.CFrame = CF(up + B.off * (grow + spread * 0.25) + V3(0, i * 0.01, 0)) * CFrame.Angles(0, B.yaw, 0)
+				B.p.Size = V3(s * wob, 0.22 * (1 - dry * 0.6), s * (1.15 - 0.1 * wob))
+				B.p.Color = (GOO:Lerp(GOO_D, 0.3 + 0.3 * sin(t * 2 + B.ph))):Lerp(Color3.fromRGB(150, 140, 60), dry)
+				B.p.Transparency = 0.12 + 0.88 * gone
 			end
-			L.Brightness = 1.3 * grow * (1 - dry)
+			for _, Fg in ipairs(fingers) do
+				local q = smooth(clamp((t - Fg.d) / (life * 0.6), 0, 1))
+				local len = Fg.len * q
+				local dirF = V3(cos(Fg.a), 0, sin(Fg.a))
+				Fg.p.CFrame = CFrame.lookAt(up + dirF * (r * 0.6 + len * 0.5), up + dirF * (r + len)) + V3(0, 0.005, 0)
+				Fg.p.Size = V3(Fg.w * (1 - dry * 0.5), 0.16, math.max(0.1, len))
+				Fg.p.Transparency = 0.2 + 0.8 * math.max(gone, 1 - grow)
+			end
+			local gl = r * 1.6 * grow
+			glowHost.Size = V3(0.05, gl, gl)
+			glowHost.CFrame = CF(up + V3(0, 0.12, 0)) * CFrame.Angles(0, 0, math.pi / 2)
+			glowHost.Transparency = 0.62 + 0.12 * sin(t * 6) + 0.38 * dry
+			L.Brightness = 1.2 * grow * (1 - dry)
+			if dry > 0.2 then
+				fizz.Enabled = false
+				vapor.Rate = 2
+			end
 			bubAcc += dt
-			if dry < 0.5 and bubAcc > (0.28 - 0.14 * k) then
+			if dry < 0.5 and bubAcc > (0.2 - 0.1 * k) then
 				bubAcc = 0
 				local ang = rand() * TAU
-				local bp = pos + V3(cos(ang), 0, sin(ang)) * (rand() * r * 0.75) + V3(0, 0.12, 0)
-				local b = part({ Shape = Enum.PartType.Ball, Size = V3(0.2, 0.2, 0.2), Color = ACID:Lerp(PINK_W, 0.15), Material = Enum.Material.Glass, Transparency = 0.25 })
+				local bp = up + V3(cos(ang), 0, sin(ang)) * (rand() * r * 0.8) + V3(0, 0.1, 0)
+				local b = part({ Shape = Enum.PartType.Ball, Size = V3(0.2, 0.2, 0.2), Color = GOO:Lerp(Color3.new(1, 1, 1), 0.3), Material = Enum.Material.Glass, Transparency = 0.15 })
 				own(token, b)
-				local bs = 0.45 + rand() * 0.6
-				every(token, 0.45, function(q)
-					local z = bs * math.sin(q * math.pi * 0.85)
-					b.Size = V3(z, z * 0.7, z)
-					b.CFrame = CF(bp + V3(0, z * 0.2, 0))
+				local bs = 0.45 + rand() * 0.8
+				every(token, 0.5 + rand() * 0.3, function(q)
+					local z = bs * math.sin(q * math.pi * 0.88)
+					b.Size = V3(z, z * 0.75, z)
+					b.CFrame = CF(bp + V3(0, z * 0.25, 0))
 				end, function()
 					b:Destroy()
-					VFXKit.emit("Sparks", bp + V3(0, 0.2, 0), 2, ACID, V3(0, 1, 0))
+					VFXKit.emit("Sparks", bp + V3(0, 0.25, 0), 3, GOO, V3(0, 1, 0))
 				end)
 			end
-		end, function()
-			vapor.Enabled = false
+		end)
+	end
+
+	-- coroa de respingo: anel de espinhos de liquido que sobe e desaba + borrifo direcional + vapor de corrosao
+	local function splash(token, pos, n, k, scale)
+		scale = scale or 1
+		local nn = math.floor(7 + 5 * k)
+		for i = 1, nn do
+			local a = i / nn * TAU + rand() * 0.3
+			local out = V3(cos(a), 0, sin(a))
+			local sp = ellipsoid({ Size = V3(0.3, 0.3, 0.3), Color = GOO:Lerp(GOO_D, rand() * 0.4), Material = Enum.Material.Glass, Transparency = 0.15 })
+			own(token, sp)
+			local h = (1.2 + rand() * 1.6) * scale
+			every(token, 0.55, function(q)
+				local up2 = math.sin(q * math.pi) * h
+				local p = pos + out * (0.6 + q * 1.8) * scale + n * up2
+				sp.CFrame = CFrame.lookAt(p, p + (out * 0.4 + n).Unit)
+				sp.Size = V3(0.32, 0.32, 0.4 + up2 * 0.7) * scale * (1 - q * 0.5)
+				sp.Transparency = 0.15 + 0.85 * q ^ 2
+			end, function()
+				sp:Destroy()
+			end)
+		end
+		local host = own(token, part({ Transparency = 1, Size = V3(0.2, 0.2, 0.2), CFrame = CFrame.lookAt(pos, pos + n) }))
+		local spl = emitter(host, {
+			Texture = TEX.Glow, Color = ColorSequence.new(GOO, GOO_D), LightEmission = 0.4, Size = ns(0.5, 0.18),
+			Orientation = Enum.ParticleOrientation.VelocityParallel, Squash = ns(1.4, 0.4), Lifetime = NumberRange.new(0.4, 0.75),
+			Speed = NumberRange.new(12, 26), SpreadAngle = Vector2.new(70, 70), Acceleration = V3(0, -55, 0), Drag = 1.2,
+			EmissionDirection = Enum.NormalId.Front,
+		})
+		spl:Emit(math.floor(12 + 14 * k))
+		local fz = fizzEmitter(host, 0)
+		fz.EmissionDirection = Enum.NormalId.Front
+		fz:Emit(math.floor(8 + 10 * k))
+		local vp = vaporEmitter(host, 0, 1.6)
+		vp.EmissionDirection = Enum.NormalId.Front
+		vp:Emit(math.floor(3 + 4 * k))
+		task.delay(1.3, function()
+			host:Destroy()
 		end)
 	end
 
@@ -654,66 +786,25 @@ return function(E)
 		local O = c.data.orbs and c.data.orbs[d.i]
 		if O then
 			O.dead = true
-			for _, p in ipairs({ O.core, O.skin, O.shell }) do
+			for _, p in ipairs({ O.skin, O.film, O.seed, O.glow }) do
 				if p.Parent then
 					p:Destroy()
 				end
 			end
+			for _, B in ipairs(O.bubbles) do
+				B.p:Destroy()
+			end
 			for _, Cd in ipairs(O.cards) do
-				-- petalas da membrana viram retalhos que planam
-				local P = Cd.P
-				local v = V3(rand() - 0.5, rand() * 0.6 + 0.3, rand() - 0.5) * 16
-				local spin = V3(rand() * 8 - 4, rand() * 8 - 4, rand() * 8 - 4)
-				local p0 = P.Position
-				every(token, 1.2, function(a, dt, t)
-					v = v * (1 - math.min(1, 2.8 * dt)) + V3(0, -7, 0) * dt
-					p0 += v * dt
-					P.CFrame = CF(p0) * CFrame.Angles(spin.X * t, spin.Y * t, spin.Z * t)
-					for _, g in ipairs(P:GetChildren()) do
-						local img = g:IsA("SurfaceGui") and g:FindFirstChildOfClass("ImageLabel")
-						if img then
-							img.ImageTransparency = clamp((a - 0.5) / 0.5, 0, 1)
-						end
-					end
-				end, function()
-					P:Destroy()
-				end)
+				Cd.P:Destroy()
 			end
 		end
 		local k = R.detail(pos, false)
 		local n = if typeof(d.normal) == "Vector3" then d.normal else V3(0, 1, 0)
-		-- respingo direcional: gotas esticadas saindo pela normal, caindo com peso
-		local host = part({ Transparency = 1, Size = V3(0.2, 0.2, 0.2), CFrame = CFrame.lookAt(pos, pos + n) })
-		own(token, host)
-		local spl = emitter(host, {
-			Texture = TEX.Spark, Color = ColorSequence.new(PINK_W:Lerp(ACID, 0.6), ACID_D), LightEmission = 0.5, Size = ns(0.55, 0.2),
-			Orientation = Enum.ParticleOrientation.VelocityParallel, Squash = ns(1.2, 0.2), Lifetime = NumberRange.new(0.35, 0.7),
-			Speed = NumberRange.new(14, 30), SpreadAngle = Vector2.new(65, 65), Acceleration = V3(0, -55, 0), Drag = 1.5,
-			EmissionDirection = Enum.NormalId.Front,
-		})
-		spl:Emit(math.floor(10 + 14 * k))
-		local fume = emitter(host, {
-			Texture = TEX.Smoke, Color = ColorSequence.new(Color3.fromRGB(210, 240, 130), Color3.fromRGB(110, 120, 80)), LightEmission = 0.2,
-			LightInfluence = 0.5, Size = ns(1.4, 3.6), Transparency = ns(0.45, 1), Lifetime = NumberRange.new(0.6, 1), Speed = NumberRange.new(3, 6),
-			SpreadAngle = Vector2.new(50, 50), Rotation = NumberRange.new(0, 360), EmissionDirection = Enum.NormalId.Front,
-		})
-		fume:Emit(math.floor(3 + 4 * k))
-		-- clarao curto de nectar (1-2 quadros fortes) e luz que cai rapido
-		local fP, fBB, fImg = VFXKit.billboard("AcidPop", pos, 4.5, TEX.Glow, PINK_W:Lerp(ACID, 0.5), 3)
-		own(token, fP)
-		every(token, 0.25, function(a)
-			local s = 2.5 + 4 * (1 - (1 - a) ^ 3)
-			fBB.Size = UDim2.fromScale(s, s)
-			fImg.ImageTransparency = a ^ 0.7
-		end, function()
-			fP:Destroy()
-		end)
-		task.delay(1.2, function()
-			host:Destroy()
-		end)
+		splash(token, pos, n, k, 1)
+		-- semente escura arrebenta em lascas
+		VFXKit.emit("Shards", pos, math.floor(3 + 4 * k), Color3.fromRGB(80, 14, 44))
 		shake(pos, 0.35)
-		sfx(SFX.Hit, pos, 0.55, 0.75 + rand() * 0.1)
-		-- acido escorrendo ate o chao e poca fervente
+		sfx(SFX.Hit, pos, 0.55, 0.6 + rand() * 0.1)
 		local g = d.ground
 		if typeof(g) == "Vector3" then
 			local life = tonumber(d.life) or 5
@@ -721,22 +812,22 @@ return function(E)
 			local drop = pos.Y - g.Y
 			local delay = 0.35
 			if drop > 1.5 then
-				local dh = part({ Transparency = 1, Size = V3(0.6, 0.2, 0.6), CFrame = CF(pos) })
+				-- escorre pela superficie atingida ate o chao (fio de gotas + respingo onde cai)
+				local dh = part({ Transparency = 1, Size = V3(0.6, 0.2, 0.6), CFrame = CF(pos + n * 0.3) })
 				own(token, dh)
-				local drip = emitter(dh, {
-					Texture = TEX.Glow, Color = ColorSequence.new(ACID, ACID_D), LightEmission = 0.6, Size = ns(0.35, 0.18),
-					Lifetime = NumberRange.new(drop / 30, drop / 24), Speed = NumberRange.new(0, 2), Acceleration = V3(0, -60, 0),
-					Orientation = Enum.ParticleOrientation.VelocityParallel, Squash = ns(1.5), Rate = math.floor(25 + 25 * k),
+				emitter(dh, {
+					Texture = TEX.Glow, Color = ColorSequence.new(GOO, GOO_D), LightEmission = 0.5, Size = ns(0.4, 0.2),
+					Lifetime = NumberRange.new(drop / 30, drop / 24), Speed = NumberRange.new(0, 1.5), Acceleration = V3(0, -60, 0),
+					Orientation = Enum.ParticleOrientation.VelocityParallel, Squash = ns(1.8), Rate = math.floor(30 + 25 * k),
 				})
-				task.delay(0.6, function()
-					drip.Enabled = false
+				task.delay(0.7, function()
+					dh:Destroy()
 				end)
-				delay = if d.kind == "air" then 0.5 else 0.35
 			end
 			task.delay(delay, function()
 				if R.casts[token] then
 					puddle(token, g, r, life, k)
-					VFXKit.emit("Sparks", g + V3(0, 0.3, 0), 6, ACID, V3(0, 1, 0))
+					splash(token, g + V3(0, 0.3, 0), V3(0, 1, 0), k * 0.6, 0.7)
 				end
 			end)
 		end

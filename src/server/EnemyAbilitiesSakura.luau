@@ -211,4 +211,261 @@ return function(api)
 			end)
 		end,
 	})
+
+	-- =================================================================================
+	-- MINI BOSS N.4 — AGARRAO COM A CAUDA E ARREMESSO CONTRA ARVORE
+	-- A cauda enrola no jogador (preparo interrompivel), segura, e o arremessa em direcao a arvore mais proxima.
+	-- O impacto e validado aqui (o corpo chega perto do tronco com velocidade): dano proporcional a forca; forca alta
+	-- derruba a arvore (some colisao e visual por um tempo; os clientes animam a queda e ela volta depois).
+	-- =================================================================================
+	local Workspace = game:GetService("Workspace")
+	local trunks = nil
+	local function trunkList()
+		if trunks then
+			return trunks
+		end
+		trunks = {}
+		local gen = Workspace:FindFirstChild("DreamcoreGenerated")
+		if gen then
+			for _, d in ipairs(gen:GetDescendants()) do
+				if d:IsA("BasePart") and d:GetAttribute("CollisionRole") == "Trunk" then
+					local m = d:FindFirstAncestorWhichIsA("Model")
+					if m and m:GetAttribute("TreeBasePos") then
+						table.insert(trunks, { part = d, model = m })
+					end
+				end
+			end
+		end
+		return trunks
+	end
+	local fallen = {} -- [model] = true enquanto caida
+	local function nearestTree(from, maxD, minD)
+		local best, bd = nil, maxD
+		for _, t in ipairs(trunkList()) do
+			if t.part.Parent and not fallen[t.model] then
+				local d = flat(t.part.Position - from).Magnitude
+				if d >= (minD or 0) and d < bd then
+					best, bd = t, d
+				end
+			end
+		end
+		return best, bd
+	end
+
+	local function fellTree(t, dir, ctx)
+		local m = t.model
+		if fallen[m] then
+			return
+		end
+		fallen[m] = true
+		local saved = {}
+		for _, p in ipairs(m:GetDescendants()) do
+			if p:IsA("BasePart") then
+				saved[p] = p.CanCollide
+				p.CanCollide = false
+			end
+		end
+		ctx:fx("fell", { tree = m, base = m:GetAttribute("TreeBasePos"), scale = m:GetAttribute("TreeScale"), dir = dir, back = 13 })
+		task.delay(13, function()
+			for p, cc in pairs(saved) do
+				if p.Parent then
+					p.CanCollide = cc
+				end
+			end
+			fallen[m] = nil
+		end)
+	end
+
+	EA.register({
+		id = "TailTreeThrow",
+		cooldown = 14,
+		maxTime = 9,
+		run = function(ctx)
+			local e = ctx.e
+			local cfg = e.spec.tailThrow
+			e.tailSide = -(e.tailSide or 1)
+			e.model:SetAttribute("TailSide", e.tailSide)
+			e.model:SetAttribute("TailAction", "Grab")
+			EA.faceTo(e, ctx:targetPos())
+			ctx.interruptible = true
+			ctx:pose("TailWindup", cfg.windup)
+			ctx:fx("windup", { dur = cfg.windup, side = e.tailSide })
+			ctx.onTick = function(dt)
+				EA.faceTo(e, ctx:targetPos(), dt * 2.5)
+			end
+			if not ctx:at(cfg.windup) then
+				e.model:SetAttribute("TailAction", "")
+				return
+			end
+			ctx.interruptible = false
+			ctx.onTick = nil
+			local p, root = ctx.player, ctx.targetRoot
+			local ok = false
+			if p and root and root.Parent then
+				local to = root.Position - e.root.Position
+				local d = flat(to).Magnitude
+				local inFront = d < 6 or flat(to).Unit:Dot(flat(e.root.CFrame.LookVector).Unit) > 0.2
+				ok = d <= cfg.range and math.abs(to.Y) < 14 and inFront and not (api.isIFrame and api.isIFrame(p))
+			end
+			if not ok then
+				ctx:fx("miss", {})
+				e.model:SetAttribute("TailAction", "")
+				ctx:pose("Recover", 0.8)
+				ctx:at(cfg.windup + 0.8)
+				return
+			end
+			-- preso: a cauda enrola o corpo (o cliente do jogador fica preso ao ponto da cauda)
+			ctx:hitPlayer(p, cfg.grabDmg, "grab", nil, false)
+			e.grabbedPlayer = p
+			p.Character:SetAttribute("GrabbedByEnemy", e.model.Name)
+			ctx:pose("Grabbing", cfg.hold)
+			api.vfxTo(p, "GrabHold", e.root.Position, e.spec.vfxColor, cfg.hold, e.model)
+			ctx:fx("hold", { target = p.Character, dur = cfg.hold, side = e.tailSide })
+			-- escolhe a arvore: a mais proxima do inimigo em 12..55 studs, preferindo a que fica a frente
+			-- arvores da arena do mini boss ficam a ~60 studs: busca ate 75 (o arremesso nunca passa disso)
+			local tree = nearestTree(e.pos, 75, 12)
+			local dir
+			if tree then
+				dir = unitFlat(tree.part.Position - e.pos)
+				EA.faceTo(e, tree.part.Position)
+			else
+				dir = unitFlat(e.root.CFrame.LookVector)
+			end
+			ctx.onTick = function(dt)
+				if tree then
+					EA.faceTo(e, tree.part.Position, dt * 5)
+				end
+			end
+			if not ctx:at(cfg.windup + cfg.hold) then
+				api.releaseGrab(e)
+				return
+			end
+			ctx.onTick = nil
+			e.grabbedPlayer = nil
+			if p.Character then
+				p.Character:SetAttribute("GrabbedByEnemy", nil)
+			end
+			-- forca: o suficiente para chegar na arvore (com limite: nunca atravessa o mapa)
+			local dist = if tree then flat(tree.part.Position - root.Position).Magnitude else 30
+			local speed = if tree then math.clamp(dist * 2.1 + 18, 55, cfg.maxSpeed) else 65
+			api.vfxTo(p, "GrabThrow", e.root.Position, e.spec.vfxColor, speed, dir * cfg.up + Vector3.new(0, cfg.up, 0))
+			ctx:pose("TailStrike", 0.5)
+			ctx:fx("throw", { target = p.Character, dir = dir, speed = speed })
+			e.model:SetAttribute("TailAction", "")
+			-- impacto validado: perto do tronco escolhido (ou de qualquer tronco) ainda em velocidade
+			local t0 = os.clock()
+			local last = root.Position
+			local lastSpeed = 0
+			local pc = api.getPlayerCombat(p)
+			pc.thrownUntil = os.clock() + 1.6
+			while os.clock() - t0 < 1.5 and root.Parent do
+				task.wait(0.05)
+				local v = (root.Position - last) / 0.05
+				last = root.Position
+				local sp = flat(v).Magnitude
+				-- o tronco desenhado no cliente e mais largo que o colisor do servidor: vale parada brusca perto de um tronco
+				local hitT, hd = nearestTree(root.Position, 14, 0)
+				local stopped = lastSpeed > 40 and sp < lastSpeed * 0.4
+				lastSpeed = sp
+				if hitT and ((hd < hitT.part.Size.X * 0.5 + 3.2 and sp > 12) or stopped) then
+					local force = math.clamp(speed / cfg.maxSpeed, 0.3, 1)
+					ctx:hitPlayer(p, cfg.impactDmg * (0.5 + 0.7 * force), "tree", -dir, true)
+					local hitPos = hitT.part.Position + (root.Position - hitT.part.Position) * Vector3.new(1, 0, 1) * 0.6
+					hitPos = Vector3.new(hitPos.X, root.Position.Y, hitPos.Z)
+					ctx:fx("impact", { pos = hitPos, dir = dir, force = force, tree = hitT.model, base = hitT.model:GetAttribute("TreeBasePos") })
+					if force >= cfg.fellForce then
+						fellTree(hitT, dir, ctx)
+					end
+					break
+				end
+			end
+			pc.thrownUntil = 0
+			ctx:at(cfg.windup + cfg.hold + 0.6)
+		end,
+	})
+
+	-- =================================================================================
+	-- MINI BOSS N.4 — CORTE DUPLO EM X (raiz e petala)
+	-- As duas foices riscam em cruz: uma meia-lua magenta (petala) e uma vinho-escura (raiz) se cruzam e viajam juntas;
+	-- no cruzamento gira um botao de flor. Persegue com curva limitada. Abaixo de 50% de vida ele le para onde o jogador
+	-- costuma fugir e manda um segundo X atrasado mirando esse lado.
+	-- =================================================================================
+	local function launchX(ctx, cfg, from, dir, idx, rot)
+		local e = ctx.e
+		local id = "x" .. idx
+		local root = ctx.targetRoot
+		ctx:fx("launch", { i = idx, from = from, dir = dir, speed = cfg.speed, life = cfg.life, rot = rot, target = root and root.Parent, homing = cfg.homing })
+		local done = false
+		local function finish(kind, pos, extra)
+			if done then
+				return
+			end
+			done = true
+			local data = { i = idx, pos = pos, kind = kind }
+			for k2, v2 in pairs(extra or {}) do
+				data[k2] = v2
+			end
+			ctx:fx("burst", data)
+		end
+		EA.spawnProjectile({
+			pos = from, vel = dir * cfg.speed, radius = cfg.radius, life = cfg.life,
+			homing = if root then { target = root, rate = cfg.homing } else nil,
+			onPlayer = function(info, p)
+				local kd = unitFlat(info.root.Position - p)
+				ctx:hitPlayer(info.player, cfg.dmg, id, kd, true)
+				finish("player", p)
+			end,
+			onWorld = function(hit)
+				finish("world", hit.Position, { normal = hit.Normal })
+			end,
+			onExpire = function(p)
+				finish("air", p)
+			end,
+		})
+	end
+
+	EA.register({
+		id = "PetalCrossCut",
+		cooldown = 9,
+		maxTime = 6,
+		run = function(ctx)
+			local e = ctx.e
+			local cfg = e.spec.crossCut
+			local hpFrac = e.health / math.max(1, e.spec.maxHealth)
+			EA.faceTo(e, ctx:targetPos())
+			e.model:SetAttribute("AttackPattern", 2)
+			ctx:pose("Windup", cfg.windup)
+			ctx:fx("windup", { dur = cfg.windup })
+			ctx.onTick = function(dt)
+				EA.faceTo(e, ctx:targetPos(), dt * 4)
+			end
+			if not ctx:at(cfg.windup) then
+				return
+			end
+			ctx.onTick = nil
+			ctx:pose("Strike", 0.36)
+			local from = e.root.Position + Vector3.new(0, 1, 0) + unitFlat(e.root.CFrame.LookVector) * 3
+			local tp = ctx:targetPos()
+			local dir = (tp - from)
+			dir = if dir.Magnitude > 0.1 then dir.Unit else unitFlat(e.root.CFrame.LookVector)
+			launchX(ctx, cfg, from, dir, 1, 0)
+			-- leitura do jogador (abaixo de 50%): o segundo X mira o lado para onde ele esta fugindo
+			if hpFrac < 0.5 and ctx.targetRoot then
+				if not ctx:at(cfg.windup + 0.45) then
+					return
+				end
+				local root = ctx.targetRoot
+				if root.Parent then
+					local v = flat(root.AssemblyLinearVelocity)
+					local lead = root.Position + v * 0.55
+					local f2 = e.root.Position + Vector3.new(0, 1, 0) + unitFlat(e.root.CFrame.LookVector) * 3
+					local d2 = lead - f2
+					d2 = if d2.Magnitude > 0.1 then d2.Unit else dir
+					ctx:pose("Strike", 0.36)
+					launchX(ctx, cfg, f2, d2, 2, math.rad(25))
+				end
+			end
+			ctx:at(cfg.windup + 0.5 + (if hpFrac < 0.5 then 0.45 else 0))
+		end,
+	})
 end

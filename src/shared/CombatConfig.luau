@@ -182,10 +182,11 @@ CombatConfig.ENEMIES = {
 		respawnTime = 45,
 		essenceReward = 140,
 		vfxColor = Color3.fromRGB(235, 58, 178),
-		-- Caudas gemeas com acoes independentes; a cauda em preparacao pode ser interrompida
-		tails = { cooldown = 5.5, windup = 0.9, lashRange = 22, lashDamage = 26, interruptDamageMult = 0.45,
-			interruptStun = 1.4, grabCooldown = 15, grabRange = 24, grabWindup = 1.0, grabHold = 0.8,
-			grabDamage = 18, throwSpeed = 88, throwUp = 36, impactBonusDamage = 16 },
+		-- 15/12: chicote da cauda removido (pedido do criador). Agarrao com a cauda + arremesso contra arvore e Corte
+		-- Duplo em X. Danos multiplicam 'damage'. fellForce = forca minima (0..1) para derrubar a arvore.
+		tailThrow = { cooldown = 14, windup = 0.9, range = 22, hold = 1.0, grabDmg = 0.4, impactDmg = 0.9, up = 14, maxSpeed = 135,
+			fellForce = 0.5, interruptStun = 1.3 },
+		crossCut = { cooldown = 8, windup = 0.6, speed = 52, life = 1.4, radius = 4.5, homing = 0.9, dmg = 0.75, minRange = 12, maxRange = 60 },
 	},
 	FinalBoss_N5 = {
 		tier = 5,
