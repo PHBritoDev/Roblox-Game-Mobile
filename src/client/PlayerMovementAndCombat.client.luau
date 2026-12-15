@@ -95,6 +95,12 @@ local lastManualCameraInput = 0
 local grabHoldUntil = 0
 local grabEnemyModel = nil
 local thrownUntil = 0
+-- 15/12: arremesso contra arvore (camera em voo + "wall splat": prega no tronco, escorrega e cai)
+local throwFx = nil -- { t0, untilT, blur }
+local splat = nil -- { t0, dur, pin, n, floorY, slideFrom }
+local fovKick = 0
+local splatRay = RaycastParams.new()
+splatRay.FilterType = Enum.RaycastFilterType.Exclude
 
 local function getDashCooldown()
 	local lvl = tonumber(localPlayer:GetAttribute("Upgrade_Dash")) or 0
@@ -847,7 +853,71 @@ UserInputService.JumpRequest:Connect(function()
 	end
 end)
 
-CombatVFXEvent.OnClientEvent:Connect(function(kind, pos, color, arg1, arg2)
+-- prega no obstaculo: costas contra a casca, segura, escorrega ate o chao e desaba
+local function startSplat(char, root, hum, dirV, dur, fromPos)
+	local dir = if typeof(dirV) == "Vector3" and Vector3.new(dirV.X, 0, dirV.Z).Magnitude > 0.01 then Vector3.new(dirV.X, 0, dirV.Z).Unit else root.CFrame.LookVector
+	local from = fromPos or root.Position
+	local ex = { char }
+	local ef = Workspace:FindFirstChild("DreamcoreRPGEnemies")
+	if ef then
+		table.insert(ex, ef)
+	end
+	local fxf = Workspace:FindFirstChild("EnemyAbilityFX")
+	if fxf then
+		table.insert(ex, fxf)
+	end
+	splatRay.FilterDescendantsInstances = ex
+	local hit = Workspace:Raycast(from - dir * 2, dir * 12, splatRay)
+	local n = if hit then Vector3.new(hit.Normal.X, 0, hit.Normal.Z) else -dir
+	n = if n.Magnitude > 0.05 then n.Unit else -dir
+	local surf = if hit then hit.Position else from + dir * 1
+	local pin = Vector3.new(surf.X, from.Y, surf.Z) + n * 1.15
+	local down = Workspace:Raycast(pin + n * 0.6, Vector3.new(0, -40, 0), splatRay)
+	local hip = hum.HipHeight + root.Size.Y * 0.5
+	local floorY = if down then down.Position.Y + hip * 0.55 else pin.Y - 3
+	splat = { t0 = os.clock(), dur = dur or 1.15, pin = pin, n = n, floorY = math.min(floorY, pin.Y) }
+	thrownUntil = os.clock() + splat.dur + 0.05
+	hum.PlatformStand = true
+	root.AssemblyAngularVelocity = Vector3.zero
+	root.AssemblyLinearVelocity = Vector3.zero
+	if throwFx then
+		throwFx.untilT = os.clock() + 0.05
+	end
+	-- o golpe e sentido no instante da batida (o servidor confirma o dano logo depois)
+	VFXKit.hitStop(0.14)
+	VFXKit.shake(2.6, 5)
+	-- camera de "wall splat": com as costas na casca a camera normal ficaria dentro do tronco; enquadra o corpo de
+	-- frente, um pouco de lado e de cima (o tronco inteiro aparece atras), e solta suave quando ele levanta
+	local cam = Workspace.CurrentCamera
+	if cam then
+		RunService:UnbindFromRenderStep("SplatCam")
+		local side = Vector3.new(0, 1, 0):Cross(n).Unit
+		local fromCF = cam.CFrame
+		local t0 = os.clock()
+		local my = splat
+		RunService:BindToRenderStep("SplatCam", Enum.RenderPriority.Camera.Value + 1, function()
+			local t = os.clock() - t0
+			local alive = splat == my
+			local focus = root.Position + Vector3.new(0, 1.0, 0)
+			local push = math.exp(-t * 7) * 2.5 -- recua com o golpe e assenta
+			local want = CFrame.lookAt(focus + n * (10.5 + push) + side * 3 + Vector3.new(0, 3.2, 0), focus + Vector3.new(0, 1.2, 0))
+			local k = math.clamp(t / 0.12, 0, 1)
+			if not alive then
+				-- soltando: devolve a camera aos poucos ao controle normal
+				local q = math.clamp((t - (my.dur or 1)) / 0.35, 0, 1)
+				if q >= 1 then
+					RunService:UnbindFromRenderStep("SplatCam")
+					return
+				end
+				cam.CFrame = want:Lerp(cam.CFrame, q)
+				return
+			end
+			cam.CFrame = fromCF:Lerp(want, 1 - (1 - k) ^ 3)
+		end)
+	end
+end
+
+CombatVFXEvent.OnClientEvent:Connect(function(kind, pos, color, arg1, arg2, arg3)
 	local char = localPlayer.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart")
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -866,9 +936,31 @@ CombatVFXEvent.OnClientEvent:Connect(function(kind, pos, color, arg1, arg2)
 		local dir = Vector3.new(v.X, 0, v.Z)
 		dir = if dir.Magnitude > 0.05 then dir.Unit else Vector3.new(0, 0, -1)
 		hum.PlatformStand = true
-		thrownUntil = os.clock() + 0.75
+		local flightT = tonumber(arg3) or 0.45
+		thrownUntil = os.clock() + math.max(0.75, flightT + 0.55)
 		char:SetAttribute("ClientThrown", true)
 		root.AssemblyLinearVelocity = dir * speed + Vector3.new(0, v.Y, 0)
+		-- corpo gira no ar (tombo) e a camera sente a velocidade: FOV abre, linhas de vento, desfoque leve
+		local side = dir:Cross(Vector3.new(0, 1, 0))
+		root.AssemblyAngularVelocity = side * 9
+		if throwFx and throwFx.blur then
+			throwFx.blur:Destroy()
+		end
+		local blur = Instance.new("BlurEffect")
+		blur.Name = "ThrowBlur"
+		blur.Size = 0
+		blur.Parent = Workspace.CurrentCamera
+		throwFx = { t0 = os.clock(), untilT = os.clock() + flightT + 0.3, flightT = flightT, blur = blur, nextLines = 0 }
+		VFXKit.shake(0.8, 8)
+	elseif kind == "WallSplat" then
+		-- confirmacao do servidor: se o cliente ja previu a batida, so ajusta a duracao (arvore que cai solta antes)
+		local dur = tonumber(arg1) or 1.1
+		if splat and os.clock() - splat.t0 < 0.7 then
+			splat.dur = math.max(os.clock() - splat.t0 + 0.2, math.min(splat.dur, dur))
+			thrownUntil = splat.t0 + splat.dur + 0.05
+		else
+			startSplat(char, root, hum, arg2, dur, nil)
+		end
 	elseif kind == "GrabRelease" then
 		grabHoldUntil = 0
 		grabEnemyModel = nil
@@ -879,6 +971,15 @@ end)
 local function bindCharacter(character)
 	grabHoldUntil = 0
 	thrownUntil = 0
+	splat = nil
+	fovKick = 0
+	pcall(function()
+		RunService:UnbindFromRenderStep("SplatCam")
+	end)
+	if throwFx and throwFx.blur then
+		throwFx.blur:Destroy()
+	end
+	throwFx = nil
 	lastFinisherNonce = tonumber(character:GetAttribute("FinisherNonce")) or 0
 	character:GetAttributeChangedSignal("FinisherNonce"):Connect(function()
 		local n = tonumber(character:GetAttribute("FinisherNonce")) or 0
@@ -965,6 +1066,77 @@ RunService.RenderStepped:Connect(function(dt)
 		lastGroundY = root.Position.Y
 	end
 	local trailOn = false
+	-- camera do arremesso
+	if throwFx then
+		local t = now - throwFx.t0
+		local live = now < throwFx.untilT
+		-- batida prevista no proprio cliente: freada brusca ou ricochete durante o voo = prega na hora do contato
+		if live and not splat and t > 0.06 then
+			local vel = Vector3.new(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z)
+			local lv = throwFx.lastV
+			local braked = lv and lv.Magnitude > 30 and (vel.Magnitude < lv.Magnitude * 0.45 or vel:Dot(lv) < 0)
+			local wallHit = nil
+			if braked then
+				splatRay.FilterDescendantsInstances = { char, Workspace:FindFirstChild("DreamcoreRPGEnemies") or char }
+				wallHit = Workspace:Raycast(throwFx.lastP - lv.Unit, lv.Unit * 8, splatRay)
+			end
+			if wallHit and math.abs(wallHit.Normal.Y) < 0.65 then
+				startSplat(char, root, hum, lv, 1.15, throwFx.lastP)
+				live = false
+			else
+				throwFx.lastV = vel
+				throwFx.lastP = root.Position
+			end
+		end
+		if live and now > throwFx.nextLines then
+			throwFx.nextLines = now + 0.12
+			VFXKit.speedLines(Color3.fromRGB(255, 236, 246), 0.22, 0.5)
+		end
+		fovKick = if live then 26 * math.clamp(t / 0.12, 0, 1) else 0
+		-- voo quase reto ate a arvore: anula a gravidade durante o tempo previsto de voo
+		if live and throwFx.flightT and t < throwFx.flightT + 0.12 then
+			root.AssemblyLinearVelocity += Vector3.new(0, Workspace.Gravity * stepDt * 0.92, 0)
+		end
+		if throwFx.blur then
+			throwFx.blur.Size = if live then 7 * math.clamp(t / 0.1, 0, 1) else math.max(0, throwFx.blur.Size - stepDt * 60)
+			if not live and throwFx.blur.Size <= 0 then
+				throwFx.blur:Destroy()
+				throwFx = nil
+			end
+		elseif not live then
+			throwFx = nil
+		end
+	end
+	-- wall splat: hit-stop cravado no tronco, segura, escorrega pela casca e desaba no pe da arvore
+	if splat then
+		local t = now - splat.t0
+		local n = splat.n
+		local P
+		local lean = 0
+		if t < 0.14 then
+			-- afundado na casca e voltando (o tronco cede e devolve)
+			P = splat.pin - n * 0.35 * (1 - t / 0.14)
+			fovKick = -12 * (1 - t / 0.14)
+		elseif t < 0.5 then
+			P = splat.pin - Vector3.new(0, (t - 0.14) * 0.9, 0)
+			fovKick = 0
+		else
+			local q = math.clamp((t - 0.5) / math.max(0.1, splat.dur - 0.5), 0, 1)
+			local y0 = splat.pin.Y - 0.32
+			local y = y0 + (splat.floorY - y0) * (q * q)
+			P = Vector3.new(splat.pin.X, math.max(y, splat.floorY), splat.pin.Z) + n * 0.4 * q
+			lean = q
+		end
+		-- costas no tronco, olhando para fora; desaba inclinando para frente
+		root.CFrame = CFrame.lookAt(P, P + n) * CFrame.Angles(-math.rad(25) * lean, 0, 0)
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.AssemblyAngularVelocity = Vector3.zero
+		hum.PlatformStand = true
+		if t >= splat.dur then
+			splat = nil
+			thrownUntil = 0
+		end
+	end
 	-- Preso: acompanha a cauda/garra do inimigo ate o arremesso
 	if now < grabHoldUntil then
 		local eRoot = grabEnemyModel and grabEnemyModel:FindFirstChild("HumanoidRootPart")
@@ -1045,8 +1217,8 @@ RunService.RenderStepped:Connect(function(dt)
 		local baseFov = if isSprinting and moving then 76 elseif lockedEnemyModel then 73 else 70
 		local exit = math.clamp((dashActiveUntil-now)/.065,0,1)
 		if localPlayer:GetAttribute("Flying") then baseFov+=8*math.clamp(((localPlayer:GetAttribute("AirBoostUntil") or 0)-Workspace:GetServerTimeNow())/.4,0,1) end
-		local targetFov = baseFov+(81-baseFov)*exit*exit*(3-2*exit)
-		local rate = if exit>0 then 19 elseif now<dashActiveUntil+.24 then 14 else 7
+		local targetFov = baseFov+(81-baseFov)*exit*exit*(3-2*exit) + fovKick
+		local rate = if exit>0 then 19 elseif now<dashActiveUntil+.24 then 14 elseif fovKick ~= 0 then 22 else 7
 		cam.FieldOfView += (targetFov-cam.FieldOfView)*(1-math.exp(-rate*dt))
 
 		-- Camera cinematografica com ASSISTENCIA de enquadramento (nunca 100% travada):

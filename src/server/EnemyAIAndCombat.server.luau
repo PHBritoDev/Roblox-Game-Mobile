@@ -23,6 +23,9 @@ local CombatAction = remotes:WaitForChild("CombatAction")
 local CombatVFXEvent = remotes:WaitForChild("CombatVFXEvent")
 local AudioStateEvent = remotes:WaitForChild("AudioStateEvent")
 
+-- teste no Studio: forca uma habilidade pelo atributo Workspace.DebugForceAbility (nunca roda no jogo publicado)
+local IS_STUDIO = game:GetService("RunService"):IsStudio()
+local DEBUG_ABILITY_KEY = { PetalWhirl = "petalWhirl", PredatorBloom = "predatorBloom", TailTreeThrow = "tailThrow", PetalCrossCut = "crossCut" }
 local enemiesFolder = Workspace:FindFirstChild("DreamcoreRPGEnemies")
 if enemiesFolder then
 	enemiesFolder:Destroy()
@@ -1599,7 +1602,19 @@ local function stepEnemy(e, dt, now, clock)
 		local tinfo = { player = targetPlayer, root = targetRoot, dist = targetDist, now = now }
 		local hpFrac = e.health / math.max(1, enemyMaxHealth(e))
 		-- N.2: Giro de Petalas quando o jogador esta perto (um Broto girando por vez em cada clareira)
-		if spec.petalWhirl and abilityReady and EnemyAbilities.ready(e, "PetalWhirl") and targetDist <= spec.petalWhirl.triggerRange
+		-- Studio (teste): Workspace.DebugForceAbility = "Id" forca a proxima habilidade de um inimigo que a tenha
+		local forced = false
+		if IS_STUDIO then
+			local fid = Workspace:GetAttribute("DebugForceAbility")
+			local key = fid and DEBUG_ABILITY_KEY[fid]
+			if key and spec[key] and not EnemyAbilities.isBusy(e) then
+				Workspace:SetAttribute("DebugForceAbility", nil)
+				forced = EnemyAbilities.start(e, fid, tinfo)
+			end
+		end
+		if forced then
+			acted = true
+		elseif spec.petalWhirl and abilityReady and EnemyAbilities.ready(e, "PetalWhirl") and targetDist <= spec.petalWhirl.triggerRange
 			and (zoneSpinUntil[e.zoneName] or 0) < now and (targetDist > spec.attackRange * 0.6 or math.random() < 0.5) then
 			local w = spec.petalWhirl
 			zoneSpinUntil[e.zoneName] = now + w.windup + w.duration + w.recover + 1.5

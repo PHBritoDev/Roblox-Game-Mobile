@@ -345,41 +345,79 @@ return function(api)
 			if p.Character then
 				p.Character:SetAttribute("GrabbedByEnemy", nil)
 			end
-			-- forca: o suficiente para chegar na arvore (com limite: nunca atravessa o mapa)
-			local dist = if tree then flat(tree.part.Position - root.Position).Magnitude else 30
+			-- forca: o suficiente para chegar na arvore (com limite: nunca atravessa o mapa). A mira sai do CORPO preso
+			-- (ele fica ao lado do mini boss, na ponta da cauda), nao do centro do mini boss: senao o arremesso passa
+			-- raspando o tronco. O cliente anula a gravidade durante o voo previsto (linha quase reta ate a casca).
+			if tree then
+				dir = unitFlat(tree.part.Position - root.Position, dir)
+			end
+			local dist = if tree then math.max(0, flat(tree.part.Position - root.Position).Magnitude - tree.part.Size.X * 0.5) else 30
 			local speed = if tree then math.clamp(dist * 2.1 + 18, 55, cfg.maxSpeed) else 65
-			api.vfxTo(p, "GrabThrow", e.root.Position, e.spec.vfxColor, speed, dir * cfg.up + Vector3.new(0, cfg.up, 0))
+			local flightT = math.clamp(dist / speed, 0.15, 0.75)
+			api.vfxTo(p, "GrabThrow", e.root.Position, e.spec.vfxColor, speed, dir * cfg.up + Vector3.new(0, 4, 0), flightT)
 			ctx:pose("TailStrike", 0.5)
 			ctx:fx("throw", { target = p.Character, dir = dir, speed = speed })
 			e.model:SetAttribute("TailAction", "")
-			-- impacto validado: perto do tronco escolhido (ou de qualquer tronco) ainda em velocidade
+			-- impacto validado (15/12 v2): o corpo bate e PARA ou RICOCHETEIA (o tronco desenhado no cliente e mais largo
+			-- que o colisor do servidor, entao a batida pode acontecer a alguns studs do colisor). Vale:
+			--   a) perto do tronco ainda em velocidade; b) freada brusca ou inversao de direcao perto de um tronco;
+			--   c) freada/inversao contra qualquer obstaculo (rocha, muro): impacto sem derrubar.
 			local t0 = os.clock()
 			local last = root.Position
+			local lastV = Vector3.zero
 			local lastSpeed = 0
 			local pc = api.getPlayerCombat(p)
+			local impacted = nil
 			pc.thrownUntil = os.clock() + 1.6
 			while os.clock() - t0 < 1.5 and root.Parent do
 				task.wait(0.05)
-				local v = (root.Position - last) / 0.05
+				local v = flat(root.Position - last) / 0.05
 				last = root.Position
-				local sp = flat(v).Magnitude
-				-- o tronco desenhado no cliente e mais largo que o colisor do servidor: vale parada brusca perto de um tronco
-				local hitT, hd = nearestTree(root.Position, 14, 0)
-				local stopped = lastSpeed > 40 and sp < lastSpeed * 0.4
-				lastSpeed = sp
-				if hitT and ((hd < hitT.part.Size.X * 0.5 + 3.2 and sp > 12) or stopped) then
-					local force = math.clamp(speed / cfg.maxSpeed, 0.3, 1)
-					ctx:hitPlayer(p, cfg.impactDmg * (0.5 + 0.7 * force), "tree", -dir, true)
-					local hitPos = hitT.part.Position + (root.Position - hitT.part.Position) * Vector3.new(1, 0, 1) * 0.6
-					hitPos = Vector3.new(hitPos.X, root.Position.Y, hitPos.Z)
-					ctx:fx("impact", { pos = hitPos, dir = dir, force = force, tree = hitT.model, base = hitT.model:GetAttribute("TreeBasePos") })
-					if force >= cfg.fellForce then
-						fellTree(hitT, dir, ctx)
+				local sp = v.Magnitude
+				local hitT, hd = nearestTree(root.Position, 16, 0)
+				local flying = os.clock() - t0 < flightT + 0.35
+				local brake = flying and lastSpeed > 30 and (sp < lastSpeed * 0.45 or v:Dot(lastV) < 0)
+				local prevV = lastV
+				lastSpeed, lastV = sp, v
+				local nearTrunk = hitT and hd < hitT.part.Size.X * 0.5 + 3.2 and sp > 12
+				local braceTrunk = hitT and brake and hd < hitT.part.Size.X * 0.5 + 6
+				local wall = nil
+				if brake and not braceTrunk and not nearTrunk then
+					local fwd = if prevV.Magnitude > 1 then prevV.Unit else dir
+					wall = EA.raycast(root.Position - fwd * 1.5, fwd * 7)
+					if wall and math.abs(wall.Normal.Y) > 0.6 then
+						wall = nil -- chao/rampa nao e parede
 					end
+				end
+				if nearTrunk or braceTrunk or wall then
+					local force = math.clamp(speed / cfg.maxSpeed, 0.3, 1)
+					-- sem empurrao de volta: o corpo fica pregado (o cliente faz o "wall splat")
+					ctx:hitPlayer(p, cfg.impactDmg * (0.5 + 0.7 * force), "tree", nil, true)
+					local hitDir = if prevV.Magnitude > 1 then prevV.Unit else dir
+					local fells = (not wall) and force >= cfg.fellForce
+					local splatDur = if fells then 0.55 else 1.15
+					impacted = os.clock() + splatDur
+					api.vfxTo(p, "WallSplat", root.Position, e.spec.vfxColor, splatDur, hitDir)
+					if wall then
+						ctx:fx("impact", { pos = wall.Position, dir = hitDir, force = force * 0.8, target = p.Character, fells = false, normal = wall.Normal })
+					else
+						local hitPos = hitT.part.Position + (root.Position - hitT.part.Position) * Vector3.new(1, 0, 1) * 0.6
+						hitPos = Vector3.new(hitPos.X, root.Position.Y, hitPos.Z)
+						ctx:fx("impact", { pos = hitPos, dir = hitDir, force = force, tree = hitT.model, base = hitT.model:GetAttribute("TreeBasePos"),
+							target = p.Character, fells = fells, trunkR = hitT.part.Size.X * 0.5 })
+						if fells then
+							-- a arvore cede depois do hit-stop: o jogador cai junto com o estalo
+							task.delay(0.14, function()
+								fellTree(hitT, hitDir, ctx)
+							end)
+						end
+					end
+					EA.stats.TailTreeThrow = EA.stats.TailTreeThrow or {}
+					EA.stats.TailTreeThrow.worldHits = (EA.stats.TailTreeThrow.worldHits or 0) + 1
 					break
 				end
 			end
-			pc.thrownUntil = 0
+			pc.thrownUntil = if impacted then impacted else 0
 			ctx:at(cfg.windup + cfg.hold + 0.6)
 		end,
 	})
@@ -443,29 +481,39 @@ return function(api)
 				return
 			end
 			ctx.onTick = nil
+			-- as foices riscam o X no ar (dois tracos) e so entao o corte e lancado
+			local CARVE = 0.18
 			ctx:pose("Strike", 0.36)
-			local from = e.root.Position + Vector3.new(0, 1, 0) + unitFlat(e.root.CFrame.LookVector) * 3
+			local from = e.root.Position + Vector3.new(0, 1, 0) + unitFlat(e.root.CFrame.LookVector) * 4
 			local tp = ctx:targetPos()
 			local dir = (tp - from)
 			dir = if dir.Magnitude > 0.1 then dir.Unit else unitFlat(e.root.CFrame.LookVector)
+			ctx:fx("carve", { i = 1, from = from, dir = dir, rot = 0 })
+			if not ctx:at(cfg.windup + CARVE) then
+				return
+			end
 			launchX(ctx, cfg, from, dir, 1, 0)
 			-- leitura do jogador (abaixo de 50%): o segundo X mira o lado para onde ele esta fugindo
 			if hpFrac < 0.5 and ctx.targetRoot then
-				if not ctx:at(cfg.windup + 0.45) then
+				if not ctx:at(cfg.windup + CARVE + 0.4) then
 					return
 				end
 				local root = ctx.targetRoot
 				if root.Parent then
 					local v = flat(root.AssemblyLinearVelocity)
 					local lead = root.Position + v * 0.55
-					local f2 = e.root.Position + Vector3.new(0, 1, 0) + unitFlat(e.root.CFrame.LookVector) * 3
+					local f2 = e.root.Position + Vector3.new(0, 1, 0) + unitFlat(e.root.CFrame.LookVector) * 4
 					local d2 = lead - f2
 					d2 = if d2.Magnitude > 0.1 then d2.Unit else dir
 					ctx:pose("Strike", 0.36)
+					ctx:fx("carve", { i = 2, from = f2, dir = d2, rot = math.rad(25) })
+					if not ctx:at(cfg.windup + CARVE * 2 + 0.4) then
+						return
+					end
 					launchX(ctx, cfg, f2, d2, 2, math.rad(25))
 				end
 			end
-			ctx:at(cfg.windup + 0.5 + (if hpFrac < 0.5 then 0.45 else 0))
+			ctx:at(cfg.windup + CARVE + 0.5 + (if hpFrac < 0.5 then CARVE + 0.4 else 0))
 		end,
 	})
 end

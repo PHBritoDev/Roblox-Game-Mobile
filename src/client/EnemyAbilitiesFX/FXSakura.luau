@@ -777,6 +777,206 @@ return function(E)
 		end)
 	end
 
+	-- ACERTO NO JOGADOR: o nectar ENVOLVE o corpo (gotas grossas voam do ponto de contato e se achatam em volta do
+	-- tronco), atravessa e respinga do outro lado; quem foi atingido leva o nectar na "lente" da camera.
+	local function screenSplat(dirSide)
+		local pg = E.lp and E.lp:FindFirstChildOfClass("PlayerGui")
+		if not pg then
+			return
+		end
+		local g = Instance.new("ScreenGui")
+		g.Name = "AcidSplat"
+		g.IgnoreGuiInset = true
+		g.DisplayOrder = 4
+		g.ResetOnSpawn = false
+		g.Parent = pg
+		local blots = {}
+		local n = 5
+		for i = 1, n do
+			-- concentrados na borda do lado de onde veio a gota (o centro da tela continua legivel)
+			local side = if rand() < 0.75 then dirSide else -dirSide
+			if side == 0 then
+				side = 1
+			end
+			local x = clamp(0.5 + side * (0.3 + rand() * 0.18), 0.06, 0.94)
+			local y = 0.12 + rand() * 0.62
+			local sz = 45 + rand() * 95
+			local f = Instance.new("Frame")
+			f.BorderSizePixel = 0
+			f.AnchorPoint = Vector2.new(0.5, 0.5)
+			f.Position = UDim2.fromScale(x, y)
+			f.Size = UDim2.fromOffset(sz * 0.3, sz * 0.3)
+			f.BackgroundColor3 = GOO:Lerp(GOO_D, rand() * 0.5)
+			f.BackgroundTransparency = 0.5
+			-- satelites: deixam a borda irregular (nao e um circulo de interface)
+			for j = 1, 3 do
+				local sat = Instance.new("Frame")
+				sat.BorderSizePixel = 0
+				sat.AnchorPoint = Vector2.new(0.5, 0.5)
+				local a2 = rand() * TAU
+				sat.Position = UDim2.fromScale(0.5 + cos(a2) * 0.42, 0.5 + sin(a2) * 0.42)
+				local ss = 0.25 + rand() * 0.3
+				sat.Size = UDim2.fromScale(ss, ss)
+				sat.BackgroundColor3 = f.BackgroundColor3
+				sat.BackgroundTransparency = 0.5
+				Instance.new("UICorner", sat).CornerRadius = UDim.new(1, 0)
+				sat.Parent = f
+			end
+			local grad = Instance.new("UIGradient")
+			grad.Rotation = 65
+			grad.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.1), NumberSequenceKeypoint.new(1, 0.55) })
+			grad.Parent = f
+			Instance.new("UICorner", f).CornerRadius = UDim.new(1, 0)
+			local st = Instance.new("UIStroke")
+			st.Color = GOO_D
+			st.Thickness = 2
+			st.Transparency = 0.4
+			st.Parent = f
+			-- brilho especular (parece liquido na lente)
+			local hi = Instance.new("Frame")
+			hi.BorderSizePixel = 0
+			hi.AnchorPoint = Vector2.new(0.5, 0.5)
+			hi.Position = UDim2.fromScale(0.32, 0.3)
+			hi.Size = UDim2.fromScale(0.22, 0.16)
+			hi.BackgroundColor3 = Color3.fromRGB(250, 255, 230)
+			hi.BackgroundTransparency = 0.35
+			Instance.new("UICorner", hi).CornerRadius = UDim.new(1, 0)
+			hi.Parent = f
+			-- rastro que escorre
+			local run = Instance.new("Frame")
+			run.BorderSizePixel = 0
+			run.AnchorPoint = Vector2.new(0.5, 0)
+			run.Position = UDim2.fromScale(0.5, 0.5)
+			run.Size = UDim2.fromScale(0.32, 0)
+			run.BackgroundColor3 = f.BackgroundColor3
+			run.BackgroundTransparency = 0.45
+			run.ZIndex = 0
+			Instance.new("UICorner", run).CornerRadius = UDim.new(1, 0)
+			run.Parent = f
+			f.Parent = g
+			table.insert(blots, { f = f, hi = hi, run = run, st = st, sz = sz, y = y, sp = 0.03 + rand() * 0.08, d = (i - 1) * 0.015 })
+		end
+		local t0 = os.clock()
+		local conn
+		conn = game:GetService("RunService").PreRender:Connect(function()
+			local t = os.clock() - t0
+			for _, B in ipairs(blots) do
+				local q = math.max(0, t - B.d)
+				local hit = 1 - (1 - math.min(1, q / 0.08)) ^ 3 -- estala na lente
+				local s = B.sz * (0.3 + 0.75 * hit) * (1 + 0.05 * math.sin(q * 18) * math.exp(-q * 6))
+				local fall = math.max(0, q - 0.25) ^ 1.4 * B.sp
+				B.f.Size = UDim2.fromOffset(s, s * (1 + fall * 2.5))
+				B.f.Position = UDim2.fromScale(B.f.Position.X.Scale, B.y + fall * 0.5)
+				B.run.Size = UDim2.fromScale(0.32, 0.5 + fall * 9)
+				local fade = clamp((q - 0.8) / 0.6, 0, 1)
+				B.f.BackgroundTransparency = 0.5 + 0.5 * fade
+				for _, ch in ipairs(B.f:GetChildren()) do
+					if ch:IsA("Frame") and ch ~= B.hi and ch ~= B.run then
+						ch.BackgroundTransparency = 0.5 + 0.5 * fade
+					end
+				end
+				B.run.BackgroundTransparency = 0.45 + 0.55 * fade
+				B.hi.BackgroundTransparency = 0.35 + 0.65 * fade
+				B.st.Transparency = 0.4 + 0.6 * fade
+			end
+			if t > 1.6 then
+				conn:Disconnect()
+				g:Destroy()
+			end
+		end)
+	end
+
+	local function engulf(token, pos, target, k)
+		local tr = rootOf(target)
+		if not tr then
+			return
+		end
+		local into = tr.Position - pos
+		into = if into.Magnitude > 0.1 then into.Unit else V3(0, 0, 1)
+		-- gotas que envolvem: saem do ponto de contato e grudam NA SUPERFICIE das partes do corpo
+		local bodyParts = {}
+		for _, bp in ipairs(target:GetDescendants()) do
+			if bp:IsA("BasePart") and bp.Name ~= "HumanoidRootPart" and bp.Transparency < 0.9 and bp.Size.Magnitude > 0.9
+				and not bp:FindFirstAncestorWhichIsA("Accessory") then
+				table.insert(bodyParts, bp)
+			end
+		end
+		if #bodyParts == 0 then
+			return
+		end
+		local nG = math.floor(6 + 5 * k)
+		for i = 1, nG do
+			local hostP = bodyParts[rand(1, #bodyParts)]
+			-- face voltada para o lado de onde veio a gota (o nectar bate e espalha daquele lado)
+			local faces = { V3(1, 0, 0), V3(-1, 0, 0), V3(0, 0, 1), V3(0, 0, -1), V3(0, 1, 0) }
+			local best, bd = faces[1], -2
+			for _, fn in ipairs(faces) do
+				local w = hostP.CFrame:VectorToWorldSpace(fn):Dot(-into) + rand() * 0.9
+				if w > bd then
+					best, bd = fn, w
+				end
+			end
+			local hs = hostP.Size * 0.5
+			local tang = V3(rand() - 0.5, rand() - 0.5, rand() - 0.5) * 1.2
+			local offL = best * hs + (tang - best * tang:Dot(best)) * hs
+			local g = ellipsoid({ Size = V3(0.9, 0.9, 0.9), Color = GOO:Lerp(GOO_D, rand() * 0.4), Material = Enum.Material.Glass, Transparency = 0.1 })
+			own(token, g)
+			local delay = rand() * 0.06
+			every(token, 0.75, function(a, _, t)
+				local r2 = rootOf(target)
+				if not r2 then
+					return
+				end
+				local q = clamp((t - delay) / 0.16, 0, 1)
+				if not hostP.Parent then
+					return
+				end
+				local dest = CF(hostP.CFrame:PointToWorldSpace(offL))
+				local p0 = pos
+				local arc = sin(q * math.pi) * 1.2
+				local p = p0:Lerp(dest.Position, q * q) + V3(0, arc, 0)
+				local nrm = hostP.CFrame:VectorToWorldSpace(best)
+				if q < 1 then
+					-- em voo: gota esticada na direcao do movimento
+					g.CFrame = CFrame.lookAt(p, dest.Position)
+					g.Size = V3(0.55, 0.55, 1.2 - 0.4 * q)
+				else
+					-- grudou: achata contra o corpo, escorre um pouco e cede lugar as manchas do estado
+					local after = t - delay - 0.16
+					local splat = 1 - math.exp(-after * 18)
+					g.CFrame = CFrame.lookAt(dest.Position - V3(0, after * 0.8, 0), dest.Position - V3(0, after * 0.8, 0) + nrm)
+					g.Size = V3(0.8 + 0.4 * splat, 0.95 + 0.5 * splat, 0.5 - 0.25 * splat)
+				end
+				g.Transparency = 0.1 + 0.9 * clamp((a - 0.6) / 0.4, 0, 1)
+			end, function()
+				g:Destroy()
+			end)
+		end
+		-- respingo que atravessa e sai pelas costas
+		local host = own(token, part({ Transparency = 1, Size = V3(0.2, 0.2, 0.2), CFrame = CFrame.lookAt(tr.Position, tr.Position + into) }))
+		local exit = emitter(host, {
+			Texture = TEX.Glow, Color = ColorSequence.new(GOO, GOO_D), LightEmission = 0.35, Size = ns(0.55, 0.15),
+			Orientation = Enum.ParticleOrientation.VelocityParallel, Squash = ns(2, 0.6), Lifetime = NumberRange.new(0.35, 0.6),
+			Speed = NumberRange.new(18, 34), SpreadAngle = Vector2.new(28, 28), Acceleration = V3(0, -60, 0), Drag = 1.5,
+			EmissionDirection = Enum.NormalId.Front,
+		})
+		exit:Emit(math.floor(10 + 12 * k))
+		task.delay(1, function()
+			host:Destroy()
+		end)
+		if target == (E.lp and E.lp.Character) then
+			local cam = workspace.CurrentCamera
+			local side = 0
+			if cam then
+				side = if cam.CFrame.RightVector:Dot(-into) > 0 then 1 else -1
+			end
+			screenSplat(side)
+			VFXKit.hitStop(0.07)
+			VFXKit.screenFlash(GOO, 0.22, 0.25)
+			VFXKit.shake(0.7, 7)
+		end
+	end
+
 	FX["PredatorBloom:pop"] = function(d, token)
 		local c = castOf(token)
 		local pos = d.pos
@@ -800,6 +1000,9 @@ return function(E)
 		end
 		local k = R.detail(pos, false)
 		local n = if typeof(d.normal) == "Vector3" then d.normal else V3(0, 1, 0)
+		if d.kind == "player" then
+			engulf(token, pos, d.target, k)
+		end
 		splash(token, pos, n, k, 1)
 		-- semente escura arrebenta em lascas
 		VFXKit.emit("Shards", pos, math.floor(3 + 4 * k), Color3.fromRGB(80, 14, 44))

@@ -186,7 +186,7 @@ CombatConfig.ENEMIES = {
 		-- Duplo em X. Danos multiplicam 'damage'. fellForce = forca minima (0..1) para derrubar a arvore.
 		tailThrow = { cooldown = 14, windup = 0.9, range = 22, hold = 1.0, grabDmg = 0.4, impactDmg = 0.9, up = 14, maxSpeed = 135,
 			fellForce = 0.5, interruptStun = 1.3 },
-		crossCut = { cooldown = 8, windup = 0.6, speed = 52, life = 1.4, radius = 4.5, homing = 0.9, dmg = 0.75, minRange = 12, maxRange = 60 },
+		crossCut = { cooldown = 8, windup = 0.6, speed = 46, life = 1.5, radius = 6.5, homing = 0.9, dmg = 0.75, minRange = 12, maxRange = 60 },
 	},
 	FinalBoss_N5 = {
 		tier = 5,
