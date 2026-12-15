@@ -372,6 +372,15 @@ S.E15.airCombos = { { "FA_E15_Julgamento", "FA_Rising", "FA_Spin" }, { "FA_Overh
 S.E15.fx.sig = "divine"
 -- golpe de aproximacao proprio (antes alguns usavam golpes das evolucoes)
 S.E06.ai.gapCloser = "M_E06_Estocada"
+-- Inferno 4.2: IA mais esperta (mais dash de entrada/saida, esquiva e punicao) + Combo de Execucao Aerea e
+-- Compressao Gravitacional (EnemyAbilitiesInferno)
+S.E06.ai.evade, S.E06.ai.dashIn, S.E06.ai.dashOut, S.E06.ai.think, S.E06.ai.punish = 0.42, 0.62, 0.6, 0.24, 0.62
+S.E06.powers = {
+	{ id = "AerialExecutionCombo", cd = 14, minD = 0, maxD = 45, chance = 0.5 },
+	{ id = "GravityCompression", cd = 11, minD = 8, maxD = 70, chance = 0.5 },
+}
+S.E06.flyPowers = true
+S.E06.ai.sight = 1.6
 S.E09.ai.gapCloser = "M_E09_BoteVoador"
 S.E11.ai.gapCloser = "DashStrike"
 

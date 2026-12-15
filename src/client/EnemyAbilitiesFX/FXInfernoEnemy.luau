@@ -633,4 +633,408 @@ return function(E)
 			end
 		end)
 	end
+
+	-- =====================================================================================
+	-- 4.2 COMBO DE EXECUCAO AEREA e COMPRESSAO GRAVITACIONAL
+	-- Referencias: "Thousand Cuts" (dezenas de cortes, quadro congelado, clarao e estilhaco), quadros de impacto
+	-- monocromaticos de anime, colapso gravitacional (chao afunda, poeira empurrada rente ao chao, distorcao).
+	-- =====================================================================================
+	local function isMe(ch)
+		return typeof(ch) == "Instance" and ch == (E.lp and E.lp.Character)
+	end
+	-- o cliente dono do corpo segura a velocidade decidida pelo servidor por alguns quadros
+	local function enforce(ch, vel, dur)
+		local r = ch and ch:FindFirstChild("HumanoidRootPart")
+		if not r then
+			return
+		end
+		every(nil, dur, function()
+			if r.Parent then
+				r.AssemblyLinearVelocity = vel
+			end
+		end)
+	end
+
+	FX["AerialExecutionCombo:vanish"] = FX["ThrownBlade:vanish"]
+	FX["AerialExecutionCombo:appear"] = FX["ThrownBlade:appear"]
+
+	FX["AerialExecutionCombo:launch"] = function(d, token)
+		local tk = token .. "l" .. tostring(os.clock())
+		local pos = d.pos
+		if pos then
+			local at = anchor(tk, pos)
+			local sl = emitter(at, {
+				Texture = TEX.SpeedLines, Color = cs(PALE), Size = ns(4, 1), Transparency = ns(0.2, 1), Lifetime = NumberRange.new(0.25, 0.4),
+				Speed = NumberRange.new(60, 90), SpreadAngle = Vector2.new(8, 8), Orientation = Enum.ParticleOrientation.VelocityParallel,
+				EmissionDirection = Enum.NormalId.Top, LightEmission = 0.6,
+			})
+			sl:Emit(24)
+			bolt(tk, pos, pos + V3(0, 14, 0), 0.3, 0.12)
+			every(tk, 0.8, function() end, function()
+				cleanup(tk)
+			end)
+		end
+		shake(pos or V3(), 0.6)
+		sfx(SFX.Hit, pos or V3(), 0.9, 0.7)
+		if isMe(d.victim) then
+			invertFrame(0.6)
+			enforce(d.victim, V3(0, d.speed or 120, 0), d.dur or 0.3)
+		end
+	end
+
+	FX["AerialExecutionCombo:slam"] = function(d, token)
+		local ch = d.victim
+		local r = typeof(ch) == "Instance" and ch:FindFirstChild("HumanoidRootPart")
+		shake(d.pos or V3(), 0.9)
+		sfx(SFX.HeavyImpact, d.pos or V3(), 0.9, 0.8)
+		if r then
+			local att = Instance.new("Attachment")
+			att.Parent = r
+			local fl = darkFlame(att, 4, 70, { Lifetime = NumberRange.new(0.2, 0.3), Speed = NumberRange.new(0, 1), Acceleration = V3(0, 50, 0) })
+			task.delay(0.9, function()
+				fl.Enabled = false
+				task.delay(0.4, function()
+					att:Destroy()
+				end)
+			end)
+		end
+		if isMe(ch) and r then
+			invertFrame(1)
+			local sp = d.speed or 230
+			every(nil, 1.4, function()
+				if r.Parent and r.Position.Y - E.groundY(r.Position) > 3.5 then
+					local v = r.AssemblyLinearVelocity
+					r.AssemblyLinearVelocity = V3(v.X * 0.2, -sp, v.Z * 0.2)
+				end
+			end)
+		end
+	end
+
+	FX["AerialExecutionCombo:crater"] = function(d, token)
+		local tk = token .. "c"
+		darkBlast(tk, d.pos, d.r or 14, {})
+		if E.debris then
+			E.debris(tk, d.pos + V3(0, 1, 0), 10, { size = 1.8, speed = 22, up = 34, life = 1.6 })
+		end
+		task.delay(6, function()
+			cleanup(tk)
+		end)
+	end
+
+	FX["AerialExecutionCombo:bounce"] = function(d)
+		if isMe(d.victim) then
+			enforce(d.victim, V3(0, d.speed or 85, 0), d.dur or 0.22)
+		end
+	end
+
+	-- espada envolta em fogo negro abissal (atributo AbyssBlade)
+	FX["AerialExecutionCombo:ignite"] = function(d, token)
+		local ws = weaponsOf(d.enemy)
+		local root = rootOf(d.enemy)
+		for _, w in ipairs(ws) do
+			local fl = own(token, darkFlame(w.p, 2.6, 80, { Shape = Enum.ParticleEmitterShape.Box, ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume }))
+			local edge = own(token, emitter(w.p, {
+				Texture = TEX.Spark, Color = cs(PALE, VIOLET), Size = ns(0.3, 0), Lifetime = NumberRange.new(0.3, 0.6), Speed = NumberRange.new(2, 6),
+				Rate = 40, Brightness = 3, Shape = Enum.ParticleEmitterShape.Box, SpreadAngle = Vector2.new(180, 180),
+			}))
+			own(token, light(w.p, VIOLET, 20, 4))
+		end
+		if root then
+			sfx(SFX.Swing, root.Position, 1, 0.4)
+		end
+	end
+
+	-- DEZ CORTES: no mundo, dez laminas de luz negra atravessando o jogador em angulos diferentes, uma a cada
+	-- 50 ms; para a vitima, os mesmos cortes riscam a TELA e no fim estilhacam junto do clarao
+	FX["AerialExecutionCombo:cuts"] = function(d, token)
+		local tk = token .. "k"
+		local ch = d.victim
+		local r = typeof(ch) == "Instance" and ch:FindFirstChild("HumanoidRootPart")
+		local center = if r then r.Position else d.pos
+		local n = d.n or 10
+		local blades = {}
+		for i = 1, n do
+			local ax = CFrame.Angles(rand() * math.pi, rand() * math.pi, rand() * math.pi)
+			local cf = CF(center) * ax
+			local core = own(tk, part({ Size = V3(0.18, 0.18, 0.1), Color = BLACK, Material = Enum.Material.SmoothPlastic, CFrame = cf, Transparency = 1 }))
+			local glow = own(tk, part({ Size = V3(0.5, 0.5, 0.1), Color = if i % 2 == 0 then VIOLET else CRIMSON, Material = Enum.Material.Neon, CFrame = cf, Transparency = 1 }))
+			table.insert(blades, { core = core, glow = glow, cf = cf, t0 = (i - 1) * 0.05 })
+		end
+		every(tk, n * 0.05 + 0.6, function(_, _, t)
+			local c2 = if r and r.Parent then r.Position else center
+			for _, b in ipairs(blades) do
+				local g = clamp((t - b.t0) / 0.04, 0, 1)
+				local fade = clamp((t - (n * 0.05 + 0.15)) / 0.3, 0, 1)
+				local L = 16 * g
+				local cf = b.cf.Rotation + c2
+				b.core.CFrame, b.glow.CFrame = cf, cf
+				b.core.Size = V3(0.18, 0.18, math.max(0.1, L))
+				b.glow.Size = V3(0.55, 0.55, math.max(0.1, L * 1.05))
+				local vis = if g > 0 then fade else 1
+				b.core.Transparency = vis
+				b.glow.Transparency = if g > 0 then 0.3 + 0.7 * fade else 1
+			end
+		end, function()
+			cleanup(tk)
+		end)
+		for i = 1, n do
+			task.delay((i - 1) * 0.05, function()
+				sfx(SFX.Swing, center, 0.45, 1.2 + rand() * 0.4)
+				if i % 3 == 0 then
+					shake(center, 0.25)
+				end
+			end)
+		end
+		if isMe(ch) then
+			-- o tempo para: o corpo fica suspenso enquanto os cortes acontecem
+			enforce(ch, V3(0, 0, 0), n * 0.05 + 0.2)
+			local pg = E.lp:FindFirstChildOfClass("PlayerGui")
+			if pg then
+				local sg = Instance.new("ScreenGui")
+				sg.IgnoreGuiInset = true
+				sg.DisplayOrder = 60
+				sg.Parent = pg
+				local lines = {}
+				for i = 1, n do
+					local f = Instance.new("Frame")
+					f.AnchorPoint = Vector2.new(0.5, 0.5)
+					f.Position = UDim2.fromScale(0.3 + rand() * 0.4, 0.3 + rand() * 0.4)
+					f.Size = UDim2.new(0, 0, 0, 5)
+					f.Rotation = rand(-80, 80)
+					f.BorderSizePixel = 0
+					f.BackgroundColor3 = Color3.new(1, 1, 1)
+					local st = Instance.new("UIStroke")
+					st.Color = if i % 2 == 0 then VIOLET else CRIMSON
+					st.Thickness = 3
+					st.Parent = f
+					f.Parent = sg
+					table.insert(lines, { f = f, t0 = (i - 1) * 0.05 })
+				end
+				local flash = Instance.new("Frame")
+				flash.Size = UDim2.fromScale(1, 1)
+				flash.BackgroundColor3 = Color3.new(1, 1, 1)
+				flash.BackgroundTransparency = 1
+				flash.BorderSizePixel = 0
+				flash.Parent = sg
+				local tEnd = n * 0.05 + 0.1
+				every(nil, tEnd + 0.45, function(_, _, t)
+					for _, l in ipairs(lines) do
+						local g = clamp((t - l.t0) / 0.05, 0, 1)
+						local sh = clamp((t - tEnd) / 0.35, 0, 1)
+						l.f.Size = UDim2.new(1.6 * g, 0, 0, 5 * (1 + 3 * sh))
+						l.f.BackgroundTransparency = sh
+						l.f.UIStroke.Transparency = sh
+						l.f.Position = l.f.Position + UDim2.fromScale((rand() - 0.5) * 0.004 * sh, (rand() - 0.5) * 0.004 * sh)
+					end
+					flash.BackgroundTransparency = if t > tEnd and t < tEnd + 0.07 then 0.1 else 1
+				end, function()
+					sg:Destroy()
+				end)
+				task.delay(tEnd, function()
+					invertFrame(1)
+				end)
+			end
+		end
+	end
+
+	FX["AerialExecutionCombo:finale"] = function(d, token)
+		local tk = token .. "f"
+		darkBlast(tk, d.pos, d.r or 11, { air = d.pos.Y - E.groundY(d.pos) > 6 })
+		task.delay(4, function()
+			cleanup(tk)
+			cleanup(token)
+		end)
+	end
+
+	-- COMPRESSAO GRAVITACIONAL
+	FX["GravityCompression:tell"] = function(d, token)
+		local c = castOf(token)
+		c.keep = true
+		c.maxLife = 8
+		local vis = typeof(d.enemy) == "Instance" and d.enemy:FindFirstChild("SkinVisual")
+		local hand = vis and vis:FindFirstChild("LeftHand", true)
+		local r = typeof(d.victim) == "Instance" and d.victim:FindFirstChild("HumanoidRootPart")
+		local Rr = d.r or 9
+		-- mao: esfera roxa que distorce (vidro) e aneis orbitando a palma
+		local orb = own(token, (ellipsoid({ Size = V3(1.6, 1.6, 1.6), Color = VIOLET, Material = Enum.Material.Neon })))
+		local lens = own(token, (ellipsoid({ Size = V3(4, 4, 4), Color = Color3.fromRGB(200, 170, 255), Material = Enum.Material.Glass, Transparency = 0.6 })))
+		local hr = {}
+		for i = 1, 2 do
+			table.insert(hr, own(token, part({ Shape = Enum.PartType.Cylinder, Size = V3(0.08, 3.4, 3.4), Color = PALE, Material = Enum.Material.Neon, Transparency = 0.3 })))
+		end
+		-- aviso no alvo: aneis descendo sobre ele
+		local rings = {}
+		for i = 1, 3 do
+			table.insert(rings, own(token, part({ Shape = Enum.PartType.Cylinder, Size = V3(0.15, Rr * 2, Rr * 2), Color = VIOLET, Material = Enum.Material.Neon, Transparency = 1 })))
+		end
+		c.data.orb, c.data.lens, c.data.hr = orb, lens, hr
+		every(token, d.dur or 0.7, function(a, _, t)
+			local hp = if hand and hand.Parent then hand.TransformedWorldCFrame.Position else (rootOf(d.enemy) and rootOf(d.enemy).Position or V3())
+			orb.CFrame, lens.CFrame = CF(hp), CF(hp)
+			for i, h in ipairs(hr) do
+				h.CFrame = CF(hp) * CFrame.Angles(t * 6 * i, t * 4, math.pi / 2 * i)
+			end
+			if r and r.Parent then
+				for i, ring in ipairs(rings) do
+					local k = ((t * 1.6 + i / 3) % 1)
+					local y = r.Position.Y + 18 * (1 - k)
+					ring.CFrame = CF(r.Position.X, y, r.Position.Z) * CFrame.Angles(0, 0, math.pi / 2)
+					ring.Transparency = 0.3 + 0.7 * k
+				end
+			end
+		end)
+		sfx(SFX.Swing, (r and r.Position) or V3(), 0.6, 0.5)
+	end
+
+	FX["GravityCompression:crush"] = function(d, token)
+		local c = castOf(token)
+		local ch = d.victim
+		local r = typeof(ch) == "Instance" and ch:FindFirstChild("HumanoidRootPart")
+		if not r then
+			return
+		end
+		local Rr = d.r or 9
+		local dur = d.dur or 1.8
+		-- coluna de pressao: aneis batendo de cima para baixo sem parar, campo de vidro achatando, poeira rente ao chao
+		local rings = {}
+		for i = 1, 5 do
+			table.insert(rings, own(token, part({ Shape = Enum.PartType.Cylinder, Size = V3(0.25, Rr * 2, Rr * 2), Color = if i % 2 == 0 then PALE else VIOLET,
+				Material = Enum.Material.Neon, Transparency = 1 })))
+		end
+		local field = own(token, (ellipsoid({ Size = V3(Rr * 1.6, 14, Rr * 1.6), Color = Color3.fromRGB(190, 150, 255), Material = Enum.Material.Glass, Transparency = 0.55 })))
+		local core = own(token, part({ Shape = Enum.PartType.Cylinder, Size = V3(26, Rr * 0.9, Rr * 0.9), Color = VIOLET, Material = Enum.Material.Neon, Transparency = 0.85 }))
+		local gy = E.groundY(r.Position)
+		local dustHost = own(token, part({ Transparency = 1, Size = V3(Rr, 1, Rr), CFrame = CF(r.Position.X, gy + 0.5, r.Position.Z) }))
+		local dust = emitter(dustHost, {
+			Texture = TEX.Smoke, Color = cs(Color3.fromRGB(80, 60, 90), Color3.fromRGB(30, 22, 36)), LightEmission = 0, Size = ns(3, 7), Transparency = ns(0.3, 1),
+			Lifetime = NumberRange.new(0.6, 1), Speed = NumberRange.new(26, 40), Rate = 40, Drag = 3, Rotation = NumberRange.new(0, 360),
+			Shape = Enum.ParticleEmitterShape.Cylinder, ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface, ShapeInOut = Enum.ParticleEmitterShapeInOut.Outward,
+			EmissionDirection = Enum.NormalId.Top,
+		})
+		local crack = crackGlow(token, V3(r.Position.X, gy, r.Position.Z), Rr * 3, dur + 0.6, VIOLET)
+		local lt = light(core, VIOLET, 30, 5)
+		local me = isMe(ch)
+		local hum = ch:FindFirstChildOfClass("Humanoid")
+		local ws0 = hum and hum.WalkSpeed
+		local cam = Workspace.CurrentCamera
+		local fov0 = cam and cam.FieldOfView
+		local vg
+		if me then
+			if hum then
+				hum.WalkSpeed = ws0 * 0.2
+			end
+			local pg = E.lp:FindFirstChildOfClass("PlayerGui")
+			vg = Instance.new("ScreenGui")
+			vg.IgnoreGuiInset = true
+			vg.DisplayOrder = 40
+			for _, sd in ipairs({ { 0, 0, 1, 0.18, 90 }, { 0, 0.82, 1, 0.18, -90 }, { 0, 0, 0.16, 1, 0 }, { 0.84, 0, 0.16, 1, 180 } }) do
+				local f = Instance.new("Frame")
+				f.Position = UDim2.fromScale(sd[1], sd[2])
+				f.Size = UDim2.fromScale(sd[3], sd[4])
+				f.BackgroundColor3 = Color3.fromRGB(70, 0, 120)
+				f.BorderSizePixel = 0
+				local gr = Instance.new("UIGradient")
+				gr.Rotation = sd[5]
+				gr.Transparency = NumberSequence.new(0.15, 1)
+				gr.Parent = f
+				f.Parent = vg
+			end
+			vg.Parent = pg
+		end
+		local lastShake = 0
+		every(token, dur, function(a, _, t)
+			if not r.Parent then
+				return
+			end
+			local p = r.Position
+			local g = E.groundY(p)
+			for i, ring in ipairs(rings) do
+				local k = ((t * 3.2 + i / #rings) % 1)
+				local kk = k * k
+				ring.CFrame = CF(p.X, g + 0.3 + 22 * (1 - kk), p.Z) * CFrame.Angles(0, 0, math.pi / 2)
+				ring.Size = V3(0.25, Rr * 2 * (1.2 - 0.4 * kk), Rr * 2 * (1.2 - 0.4 * kk))
+				ring.Transparency = 0.2 + 0.8 * (1 - math.sin(k * math.pi))
+			end
+			-- o campo achata (compressao visivel em volta do corpo)
+			local sq = 1 - 0.55 * smooth(clamp(a * 2, 0, 1))
+			field.Size = V3(Rr * 1.6 * (1 + 0.3 * (1 - sq)), 14 * sq, Rr * 1.6 * (1 + 0.3 * (1 - sq)))
+			field.CFrame = CF(p.X, g + 7 * sq, p.Z)
+			core.CFrame = CF(p.X, g + 13, p.Z) * CFrame.Angles(0, 0, math.pi / 2)
+			dustHost.CFrame = CF(p.X, g + 0.5, p.Z)
+			if me then
+				r.AssemblyLinearVelocity = V3(r.AssemblyLinearVelocity.X * 0.3, -120, r.AssemblyLinearVelocity.Z * 0.3)
+				if cam then
+					cam.FieldOfView = fov0 - 12 * smooth(clamp(a * 3, 0, 1))
+				end
+			end
+			if t - lastShake > 0.3 then
+				lastShake = t
+				shake(p, 0.35)
+				sfx(SFX.Hit, p, 0.35, 0.5)
+			end
+		end, function()
+			dust.Enabled = false
+			if me then
+				if hum and ws0 then
+					hum.WalkSpeed = ws0
+				end
+				if cam and fov0 then
+					cam.FieldOfView = fov0
+				end
+				if vg then
+					vg:Destroy()
+				end
+			end
+		end)
+	end
+
+	FX["GravityCompression:release"] = function(d, token)
+		local c = castOf(token)
+		for _, o in ipairs({ c.data.orb, c.data.lens }) do
+			if o then
+				o:Destroy()
+			end
+		end
+		for _, h in ipairs(c.data.hr or {}) do
+			h:Destroy()
+		end
+		darkBlast(token .. "r", d.pos, (d.r or 9) * 1.2, {})
+		task.delay(5, function()
+			cleanup(token .. "r")
+			cleanup(token)
+		end)
+	end
+
+	-- espada em fogo negro abissal enquanto AbyssBlade existir
+	local abyssOn = {}
+	local acc2 = 0
+	RunService.Heartbeat:Connect(function(dt)
+		acc2 += dt
+		if acc2 < 0.15 then
+			return
+		end
+		acc2 = 0
+		local folder = Workspace:FindFirstChild("DreamcoreRPGEnemies")
+		if not folder then
+			return
+		end
+		for _, m in ipairs(folder:GetChildren()) do
+			local on = m:GetAttribute("AbyssBlade") == true
+			if on and not abyssOn[m] then
+				local em = {}
+				for _, w in ipairs(weaponsOf(m)) do
+					table.insert(em, darkFlame(w.p, 2.4, 70, { Shape = Enum.ParticleEmitterShape.Box, ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume }))
+				end
+				abyssOn[m] = em
+			elseif not on and abyssOn[m] then
+				for _, e in ipairs(abyssOn[m]) do
+					e.Enabled = false
+					task.delay(0.6, function()
+						e:Destroy()
+					end)
+				end
+				abyssOn[m] = nil
+			end
+		end
+	end)
 end

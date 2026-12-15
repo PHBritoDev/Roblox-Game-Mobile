@@ -223,5 +223,213 @@ return function(api)
 		end,
 	})
 
+	-- =================================================================================
+	-- 4.2 HABILIDADE 1 — COMBO DE EXECUCAO AEREA (texto do criador): aparece atras do jogador e o lanca ao ceu;
+	-- teleporta acima dele e golpeia, jogando-o contra o chao; o impacto quebra o terreno e o faz QUICAR de volta;
+	-- nesse momento a espada e envolvida por fogo negro abissal; aparece atras e executa DEZ CORTES simultaneos na
+	-- tela; termina com explosao mediana de fogo negro. Sequencia cinematografica fluida, nao golpes desconectados.
+	-- =================================================================================
+	local Progression = require(script.Parent:WaitForChild("Progression"))
+	local AE = { launch = 120, slam = 230, bounce = 85, cuts = 10, cutDmg = 0.2, finDmg = 1.1, finR = 11, craterR = 14 }
+	local function blink(ctx, e, at, faceTo, airH)
+		local sk = e.sk
+		local g = api.groundYAt(at.X, at.Z)
+		e.pos = V3(at.X, g, at.Z)
+		sk.jumpH = if airH and airH > 1 then airH else nil
+		EA.faceTo(e, faceTo)
+	end
+	EA.register({
+		id = "AerialExecutionCombo",
+		cooldown = 0,
+		maxTime = 9,
+		canStart = function(e, root)
+			return root ~= nil and flat(root.Position - e.pos).Magnitude < 45
+		end,
+		run = function(ctx)
+			local e = ctx.e
+			local sk = e.sk
+			ctx.onEnd = function()
+				sk.jumpH = nil
+				if e.model.Parent and e.model:GetAttribute("ActionState") == "Hidden" then
+					e.model:SetAttribute("ActionState", "Chase")
+				end
+				e.model:SetAttribute("AbyssBlade", nil)
+			end
+			local root = ctx.targetRoot
+			local victimChar = root and root.Parent
+			local player = ctx.player
+			if not (root and victimChar) then
+				return
+			end
+			local function hgt(p)
+				return p.Y - api.groundYAt(p.X, p.Z) - e.H * 0.45
+			end
+			-- 1) some e surge ATRAS do jogador: corte ascendente que o lanca ao ceu
+			ctx:fx("vanish", { pos = e.root.Position })
+			ctx:pose("Hidden")
+			if not ctx:at(0.18) then
+				return
+			end
+			local look = unitFlat(root.CFrame.LookVector)
+			blink(ctx, e, root.Position - look * 4.5, root.Position, hgt(root.Position))
+			ctx:pose("Chase")
+			ctx:fx("appear", { pos = e.root.Position })
+			api.playAnim(e, "Rising", 1.6, true)
+			if not ctx:at(0.38) then
+				return
+			end
+			ctx:hitPlayer(player, 0.35, "up", nil, false)
+			pcall(Progression.setFlying, player, false, "Combo")
+			root.AssemblyLinearVelocity = V3(0, AE.launch, 0)
+			ctx:fx("launch", { victim = victimChar, speed = AE.launch, dur = 0.3, pos = root.Position })
+			-- 2) teleporta ACIMA dele e golpeia para baixo
+			if not ctx:at(0.78) then
+				return
+			end
+			ctx:fx("vanish", { pos = e.root.Position })
+			local above = root.Position + V3(0, 6, 0) - look * 2
+			blink(ctx, e, above, root.Position, hgt(above))
+			ctx:fx("appear", { pos = e.root.Position })
+			api.playAnim(e, "Overhead", 1.8, true)
+			if not ctx:at(1.1) then
+				return
+			end
+			ctx:hitPlayer(player, 0.6, "slam", nil, true)
+			root.AssemblyLinearVelocity = V3(0, -AE.slam, 0)
+			ctx:fx("slam", { victim = victimChar, speed = AE.slam, pos = root.Position })
+			-- ele desce junto, rapido
+			local fall0, tf = sk.jumpH or 0, ctx:elapsed()
+			ctx.onTick = function(dt, t)
+				local f = math.clamp((t - tf) / 0.5, 0, 1)
+				sk.jumpH = fall0 * (1 - f * f)
+			end
+			-- 3) chao: cratera e QUIQUE de volta para o alto
+			local deadline = ctx:elapsed() + 1.4
+			while ctx:elapsed() < deadline do
+				if not ctx:at(ctx:elapsed() + 0.04) then
+					return
+				end
+				if not root.Parent then
+					return
+				end
+				local gy = EA.groundAt(root.Position, api.groundYAt(root.Position.X, root.Position.Z), true).Y
+				if root.Position.Y - gy < 4.2 then
+					break
+				end
+			end
+			local gp = EA.groundAt(root.Position + V3(0, 2, 0), api.groundYAt(root.Position.X, root.Position.Z))
+			ctx:fx("crater", { pos = gp, r = AE.craterR })
+			carveCrater(gp, AE.craterR * 0.4, 10)
+			ctx:hitPlayer(player, 0.5, "ground", nil, false)
+			root.AssemblyLinearVelocity = V3(0, AE.bounce, 0)
+			ctx:fx("bounce", { victim = victimChar, speed = AE.bounce, dur = 0.22 })
+			-- 4) espada envolta em fogo negro abissal
+			ctx.onTick = nil
+			sk.jumpH = nil
+			e.model:SetAttribute("AbyssBlade", true)
+			ctx:fx("ignite", {})
+			if not ctx:at(ctx:elapsed() + 0.42) then
+				return
+			end
+			-- 5) surge atras dele no alto do quique: DEZ CORTES (o tempo para por um instante)
+			if not root.Parent then
+				return
+			end
+			ctx:fx("vanish", { pos = e.root.Position })
+			local lk = unitFlat(root.CFrame.LookVector, look)
+			local behind = root.Position - lk * 5
+			blink(ctx, e, behind, root.Position, hgt(behind))
+			ctx:fx("appear", { pos = e.root.Position })
+			api.playAnim(e, "Flurry", 1.6, true)
+			ctx:fx("cuts", { victim = victimChar, pos = root.Position, n = AE.cuts, dir = lk })
+			for i = 1, AE.cuts do
+				if not ctx:at(ctx:elapsed() + 0.05) then
+					return
+				end
+				if root.Parent then
+					ctx:hitPlayer(player, AE.cutDmg, "cut" .. i, nil, false)
+				end
+			end
+			if not ctx:at(ctx:elapsed() + 0.18) then
+				return
+			end
+			-- 6) explosao mediana de fogo negro
+			local p = if root.Parent then root.Position else e.root.Position
+			ctx:fx("finale", { pos = p, r = AE.finR })
+			for _, info in ipairs(EA.playersInSphere(p, AE.finR)) do
+				if ctx:hitPlayer(info.player, AE.finDmg, "fin", unitFlat(info.root.Position - p), true) then
+					local st = blackFire(e, 3.5)
+					EA.applyStatus(info.player, st.kind, st.dur, st.dps, st.color)
+				end
+			end
+			e.model:SetAttribute("AbyssBlade", nil)
+			local f0, t1 = sk.jumpH or 0, ctx:elapsed()
+			ctx.onTick = function(dt, t)
+				local f = math.clamp((t - t1) / 0.4, 0, 1)
+				sk.jumpH = f0 * (1 - f * f)
+			end
+			ctx:at(t1 + 0.5)
+			ctx.onTick = nil
+			sk.jumpH = nil
+			ctx.recover = 0.35
+		end,
+	})
+
+	-- =================================================================================
+	-- 4.2 HABILIDADE 2 — COMPRESSAO GRAVITACIONAL (texto do criador): poder gravitacional pressiona o jogador contra
+	-- o chao; voando, e derrubado. A mao do inimigo mostra a manipulacao, energia ROXA, o jogador reage comprimido,
+	-- o chao quebra sob a pressao e a intensidade da gravidade e perceptivel. Nunca cair "sem explicacao".
+	-- =================================================================================
+	local GC = { tell = 0.7, crush = 1.8, tick = 0.3, tickDmg = 0.22, finDmg = 0.9, r = 9, range = 70 }
+	EA.register({
+		id = "GravityCompression",
+		cooldown = 0,
+		maxTime = 4.5,
+		canStart = function(e, root)
+			return root ~= nil and (root.Position - e.root.Position).Magnitude < GC.range
+		end,
+		run = function(ctx)
+			local e = ctx.e
+			local root = ctx.targetRoot
+			local victimChar = root and root.Parent
+			EA.faceTo(e, ctx:targetPos())
+			api.playAnim(e, "Roar", 1.3 / (GC.tell + GC.crush), true)
+			ctx:fx("tell", { victim = victimChar, dur = GC.tell, r = GC.r })
+			ctx.onTick = function(dt)
+				EA.faceTo(e, ctx:targetPos(), dt * 5)
+			end
+			if not ctx:at(GC.tell) then
+				return
+			end
+			if not (root and root.Parent) then
+				return
+			end
+			-- acertou quem ainda estiver no campo (o campo segue o alvo; sair dele exige dash no aviso)
+			local inside = (flat(root.Position - ctx.lastTargetPos).Magnitude < GC.r * 2)
+			pcall(Progression.setFlying, ctx.player, false, "Gravidade")
+			root.AssemblyLinearVelocity = V3(0, -160, 0)
+			ctx:fx("crush", { victim = victimChar, dur = GC.crush, r = GC.r })
+			local n = math.floor(GC.crush / GC.tick)
+			for i = 1, n do
+				if not ctx:at(GC.tell + i * GC.tick) then
+					return
+				end
+				if root.Parent then
+					ctx:hitPlayer(ctx.player, GC.tickDmg, "g" .. i, nil, false)
+				end
+			end
+			local gp = if root.Parent then EA.groundAt(root.Position + V3(0, 2, 0), api.groundYAt(root.Position.X, root.Position.Z)) else ctx.lastTargetPos
+			ctx:fx("release", { pos = gp, r = GC.r })
+			carveCrater(gp, GC.r * 0.45, 10)
+			for _, info in ipairs(EA.playersInSphere(gp + V3(0, 2, 0), GC.r)) do
+				ctx:hitPlayer(info.player, GC.finDmg, "gfin", nil, true)
+			end
+			ctx.onTick = nil
+			ctx:at(GC.tell + GC.crush + 0.35)
+			ctx.recover = 0.4
+		end,
+	})
+
 	return {}
+
 end
