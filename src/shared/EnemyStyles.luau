@@ -252,11 +252,12 @@ S.E02.ai.tempo, S.E02.ai.comboGap, S.E02.ai.think, S.E02.ai.cancel, S.E02.ai.gap
 S.E02.fx.sig = "lava_quake"
 -- poderes proprios (EnemyAbilitiesLava): recarga propria; a IA decide pela distancia
 S.E01.powers = {
-	{ id = "MagmaSpikes", cd = 11, minD = 12, maxD = 120, chance = 0.5 }, -- alcance 3x (pedido do criador 15/12)
+	-- 15/12: Espinhos de Magma trocados pela Poca de Lava (pedido do criador: os espinhos pareciam pedras lancadas)
+	{ id = "LavaGeyser", cd = 8, minD = 0, maxD = 70, chance = 0.55 },
 }
 S.E02.powers = {
 	{ id = "BlueCombustion", cd = 20, minD = 0, maxD = 18, chance = 0.55 },
-	{ id = "FireWall", cd = 10, minD = 9, maxD = 40, chance = 0.5 },
+	{ id = "BladeExhale", cd = 10, minD = 6, maxD = 46, chance = 0.55 }, -- substitui a Parede de Fogo (15/12)
 }
 -- E01: animacao estava lenta (relato do criador 14/12): golpes e passo mais vivos
 S.E01.ai.tempo, S.E01.ai.speed = 1.22, 1.1
@@ -271,14 +272,14 @@ S.E03.antiAir = "AntiAirSlam"
 S.E03.powers = {
 	{ id = "MeteorIntercept", cd = 9, minD = 0, maxD = 160, chance = 0.6 },
 	{ id = "MagmaExecution", cd = 11, minD = 0, maxD = 160, chance = 0.55 }, -- alcance 4x
-	{ id = "FirePhoenix", cd = 16, minD = 14, maxD = 120, chance = 0.5 },
+	{ id = "FirePhoenix", cd = 12, minD = 0, maxD = 120, chance = 0.7 },
 }
 S.E03.furyFire = true -- furia: cabeca e espada em chamas, erros deixam fogo, acertos queimam
 S.E03.airChase = true
 -- Ignivar (boss): Sol Cruel e Dragao Serpentino de Fogo (EnemyAbilitiesLava)
 S.E04.powers = {
-	{ id = "CruelSun", cd = 16, minD = 10, maxD = 140, chance = 0.5 },
-	{ id = "SerpentDragon", cd = 13, minD = 0, maxD = 55, chance = 0.55 },
+	{ id = "CruelSun", cd = 14, minD = 0, maxD = 140, chance = 0.65 },
+	{ id = "SerpentDragon", cd = 11, minD = 0, maxD = 55, chance = 0.7 },
 }
 S.E04.airChase = true
 S.E04.flyPowers = true

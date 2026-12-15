@@ -1054,7 +1054,7 @@ return function(E)
 				Shape = Enum.ParticleEmitterShape.Disc, ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface,
 			})
 			curtain:Emit(if hi then 40 else 20)
-			debris(token, pos + V3(0, 2, 0), if hi then 18 else 9, { size = R * 0.1, speed = R * 1.6, up = R * 3.2, life = 2.2 })
+			debris(token, pos + V3(0, 2, 0), if hi then 18 else 9, { size = R * 0.1, speed = R * 1.6, up = R * 3.2, life = 2.2, color = gCol, material = gMat })
 		end
 		-- onda de ar atrasada: anel de linhas de vento que passa pelo jogador
 		task.delay(0.2, function()
@@ -1069,10 +1069,40 @@ return function(E)
 			wl:Emit(if hi then 60 else 30)
 			shake(pos, 1)
 		end)
-		shake(pos, 1.6)
+		-- tremor que dura e decai (nao um solavanco so) + hit-stop de ~90 ms nos efeitos (referencia: guias de game feel)
+		for k = 0, 7 do
+			task.delay(k * 0.12, function()
+				shake(pos, 1.8 * (1 - k / 8))
+			end)
+		end
+		if camD < R * 5 then
+			Workspace:SetAttribute("VFXTimeScale", 8)
+			task.delay(0.09, function()
+				Workspace:SetAttribute("VFXTimeScale", nil)
+			end)
+		end
 		sfx(SFX.HeavyImpact, pos, 1, 0.42)
 		sfx(SFX.Hit, pos, 0.8, 0.6)
 		pcall(E.VFXKit.impact, pos, MAGMA, R / 6)
+		-- cor e material REAIS do chao atingido (as placas arrancadas sao do proprio terreno, nao cores inventadas)
+		local gMat, gCol = Enum.Material.Basalt, BASALT2
+		do
+			local rp = RaycastParams.new()
+			rp.FilterType = Enum.RaycastFilterType.Exclude
+			rp.FilterDescendantsInstances = { RT.folder }
+			local hit = Workspace:Raycast(pos + V3(0, 6, 0), V3(0, -20, 0), rp)
+			if hit then
+				gMat = hit.Material
+				if hit.Instance:IsA("Terrain") then
+					local ok, col = pcall(function()
+						return Workspace.Terrain:GetMaterialColor(hit.Material)
+					end)
+					gCol = if ok then col else gCol
+				else
+					gCol = hit.Instance.Color
+				end
+			end
+		end
 		local at = anchor(token, pos + V3(0, 1, 0))
 		local lt = light(at, MAGMA, 80, 12)
 		-- 2) clarao e bola de fogo (duas ondas: estouro radial e cogumelo que sobe)
@@ -1095,7 +1125,7 @@ return function(E)
 		})
 		smoke:Emit(if hi then 14 else 7)
 		-- 4) fragmentos e lava
-		debris(token, pos + V3(0, 1, 0), if hi then 16 else 8, { size = R * 0.16, speed = R * 2, up = R * 2, life = 1.6 })
+		debris(token, pos + V3(0, 1, 0), if hi then 16 else 8, { size = R * 0.16, speed = R * 2, up = R * 2, life = 1.6, color = gCol, material = gMat })
 		debris(token, pos + V3(0, 1, 0), if hi then 14 else 6, { color = MAGMA, material = Enum.Material.Neon, size = R * 0.05, speed = R * 2.2, up = R * 2.6, life = 1.3, drop = true })
 		-- 3) onda de choque: anel incandescente fino + parede de poeira rolando para fora
 		local ring = own(token, part({ Shape = Enum.PartType.Cylinder, Size = V3(0.12, 1, 1), Color = MAGMA_W, Material = Enum.Material.Neon, Transparency = 0.55,
@@ -1114,8 +1144,8 @@ return function(E)
 		end
 		-- 5) destruicao do chao (so quando bate no chao)
 		if not air then
-			local floor = own(token, part({ Shape = Enum.PartType.Cylinder, Size = V3(0.08, R * 1.3, R * 1.3), Color = Color3.fromRGB(26, 20, 18),
-				Material = Enum.Material.Basalt, CFrame = CF(pos + V3(0, 0.05, 0)) * CFrame.Angles(0, 0, math.pi / 2) }))
+			-- (sem disco escuro: a cratera e cavada de verdade no terreno pelo servidor)
+			local floor = own(token, part({ Transparency = 1, Size = V3(0.1, 0.1, 0.1), CFrame = CF(pos) }))
 			for i = 1, (if hi then 12 else 7) do
 				local a = (i / (if hi then 12 else 7)) * TAU + rand() * 0.4
 				fissure(token, pos, pos + V3(math.cos(a), 0, math.sin(a)) * R * (0.9 + rand() * 0.6), R * 0.05, 0.14, 5)
@@ -1126,7 +1156,7 @@ return function(E)
 			for i = 1, ns_ do
 				local a = (i / ns_) * TAU + rand() * 0.3
 				local s = R * (0.22 + rand() * 0.12)
-				local p = own(token, part({ Size = V3(s, s * 0.22, s * 0.8), Color = if i % 2 == 0 then ASH else BASALT2, Material = Enum.Material.Slate }))
+				local p = own(token, part({ Size = V3(s, s * 0.28, s * 0.8), Color = gCol:Lerp(Color3.new(0, 0, 0), rand() * 0.25), Material = gMat }))
 				local d = R * (0.55 + rand() * 0.12)
 				local cf = CF(pos + V3(math.cos(a) * d, s * 0.12, math.sin(a) * d)) * CFrame.Angles(0, -a, 0) * CFrame.Angles(0, 0, rad(-(25 + rand() * 30)))
 				p.CFrame = cf - V3(0, s, 0)
@@ -1145,7 +1175,7 @@ return function(E)
 						s.p.Transparency = (t - 5.3) / 0.7
 					end
 				end
-				floor.Transparency = clamp((t - 4.5) / 1.5, 0, 1)
+
 			end)
 			-- 6) calor que fica
 			local host = own(token, part({ Transparency = 1, Size = V3(R, 0.4, R), CFrame = CF(pos + V3(0, 0.3, 0)) }))
@@ -1167,7 +1197,7 @@ return function(E)
 			local s = clamp(t / 0.45, 0, 1)
 			local rr = R * 3.2 * (1 - (1 - s) ^ 3)
 			ring.Size = V3(0.12, rr, rr)
-			ring.Transparency = 0.55 + 0.45 * s
+			ring.Transparency = 1
 			for _, pf in ipairs(puffs) do
 				local k = 1 - (1 - clamp(t / 0.9, 0, 1)) ^ 2
 				local g = pos + pf.d * (R * 0.4 + R * 2.4 * k)
@@ -1988,12 +2018,12 @@ return function(E)
 	local function buildSun(token, R0)
 		local S = {}
 		S.core = own(token, (ellipsoid({ Size = V3(1, 1, 1), Color = SUN_W, Material = Enum.Material.Neon })))
-		S.limb = own(token, (ellipsoid({ Size = V3(1, 1, 1), Color = SUN_O, Material = Enum.Material.Neon, Transparency = 0.35 })))
-		S.glass = own(token, (ellipsoid({ Size = V3(1, 1, 1), Color = Color3.fromRGB(255, 200, 150), Material = Enum.Material.Glass, Transparency = 0.75 })))
+		S.limb = own(token, (ellipsoid({ Size = V3(1, 1, 1), Color = SUN_Y, Material = Enum.Material.Neon, Transparency = 0.55 })))
+		S.glass = own(token, (ellipsoid({ Size = V3(1, 1, 1), Color = Color3.fromRGB(255, 200, 150), Material = Enum.Material.Glass, Transparency = 1 }))) -- vidro virava um anel vermelho opaco no ceu do Vulcao (visto no Studio)
 		S.host = own(token, part({ Transparency = 1, Size = V3(1, 1, 1) }))
 		S.gran = emitter(S.host, {
-			Texture = TEX.AuraFlame or TEX.Flame, Color = cs(SUN_W, SUN_Y, SUN_O), Size = ns(2, 3.4, 0.5), Transparency = ns(0.1, 0.3, 1),
-			Lifetime = NumberRange.new(0.3, 0.55), Speed = NumberRange.new(1, 3), Rate = 70, LightEmission = 0.6, Brightness = 2.5,
+			Texture = TEX.AuraFlame or TEX.Flame, Color = cs(SUN_Y, SUN_O, SUN_R), Size = ns(2, 3.4, 0.5), Transparency = ns(0.1, 0.3, 1),
+			Lifetime = NumberRange.new(0.3, 0.55), Speed = NumberRange.new(1, 3), Rate = 70, LightEmission = 0.3, Brightness = 1.3,
 			Shape = Enum.ParticleEmitterShape.Sphere, ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface, Rotation = NumberRange.new(0, 360),
 		})
 		if TEX.AuraFlame then
@@ -2002,22 +2032,57 @@ return function(E)
 			S.gran.FlipbookFramerate = NumberRange.new(20, 28)
 		end
 		S.corona = emitter(S.host, {
-			Texture = TEX.Glow, Color = cs(SUN_Y, SUN_O), Size = ns(R0 * 3.2, R0 * 4), Transparency = ns(0.55, 1), Lifetime = NumberRange.new(0.5, 0.8),
+			Texture = TEX.Glow, Color = cs(SUN_Y, SUN_O), Size = ns(R0 * 2.6, R0 * 3.2), Transparency = ns(0.75, 1), Lifetime = NumberRange.new(0.5, 0.8),
 			Speed = NumberRange.new(0), Rate = 8, LightEmission = 1, Brightness = 3,
 		})
 		S.rays = emitter(S.host, {
-			Texture = TEX.Flare, Color = cs(SUN_W, SUN_Y), Size = ns(R0 * 3.5, R0 * 5), Transparency = ns(0.45, 1), Lifetime = NumberRange.new(0.6, 1),
+			Texture = TEX.Flare, Color = cs(SUN_W, SUN_Y), Size = ns(R0 * 2.6, R0 * 3.6), Transparency = ns(0.65, 1), Lifetime = NumberRange.new(0.6, 1),
 			Speed = NumberRange.new(0), Rate = 4, Rotation = NumberRange.new(0, 360), RotSpeed = NumberRange.new(-20, 20), LightEmission = 1, Brightness = 3,
 		})
 		S.cme = emitter(S.host, {
-			Texture = TEX.Spark, Color = cs(SUN_W, SUN_O), Size = ns(0.8, 0), Lifetime = NumberRange.new(0.5, 0.9), Speed = NumberRange.new(R0 * 3, R0 * 6),
+			Texture = TEX.Spark, Color = cs(SUN_W, SUN_O), Size = ns(0.8, 0), Lifetime = NumberRange.new(0.4, 0.7), Speed = NumberRange.new(R0 * 1, R0 * 2),
 			SpreadAngle = Vector2.new(180, 180), Rate = 0, Brightness = 4, Shape = Enum.ParticleEmitterShape.Sphere,
 		})
 		S.light = light(S.host, SUN_Y, 60, 10)
+		-- 15/12 (sugestao do criador): o Sol do sistema solar do ultimate (texturas autorais de superficie de plasma e
+		-- coroa, FXUltimate) reaproveitado em escala de habilidade: superficie em dois quadros que giram em sentidos
+		-- opostos (ferve), coroa em duas camadas e brilho quente. As esferas neon ficam so como nucleo interno.
+		local SUNTX = { A = "rbxassetid://89723838637636", B = "rbxassetid://119455809979201", C = "rbxassetid://71455619122374" }
+		S.bbs = {}
+		local function sbb(tex, k, col, bright, tr, rot)
+			local p, g, img = E.VFXKit.billboard("CruelSunLayer", V3(), 1, tex, col, bright)
+			own(token, p)
+			g.MaxDistance = 2000
+			img.ImageTransparency = tr
+			table.insert(S.bbs, { p = p, g = g, img = img, k = k, rot = rot, tr = tr })
+		end
+		sbb(TEX.Glow, 3.4, Color3.fromRGB(255, 120, 40), 1.4, 0.45, 0)
+		S.rays.Rate = 0
+		sbb(SUNTX.C, 2 / 0.42, Color3.new(1, 1, 1), 2.4, 0, 2.2)
+		sbb(SUNTX.C, 2 / 0.42 * 1.06, Color3.fromRGB(255, 200, 140), 1.8, 0.45, -1.6)
+		-- tom laranja profundo da referencia enviada pelo criador (superficie granulada, borda brilhante)
+		sbb(SUNTX.A, 2 / 0.92, Color3.fromRGB(255, 160, 90), 1.6, 0, 1.2)
+		sbb(SUNTX.B, 2 / 0.92, Color3.fromRGB(255, 130, 60), 1.6, 0.5, -0.9)
+		S.core.Transparency = 1
+		S.limb.Transparency = 1
 		-- superficie viva: placas de granulacao (claras e quentes) e manchas solares escuras coladas na esfera,
 		-- girando devagar e piscando; e o que separa um SOL de uma bola de luz
 		S.gr = {}
-		local ng = if RT.detail(Workspace.CurrentCamera and Workspace.CurrentCamera.CFrame.Position or V3()) > 0.5 then 90 else 50
+		-- 15/12: placas quadradas removidas (criador: "feio e generico"); o Sol Cruel agora e uma estrela que QUEIMA:
+		-- coroa de chamas saindo da superficie, nucleo branco, raios de lente e fitas de plasma
+		local ng = 0
+		S.flames = emitter(S.host, {
+			Texture = TEX.AuraFlame or TEX.Flame, Color = cs(SUN_W, SUN_Y, SUN_O, SUN_R), Size = ns(R0 * 0.9, R0 * 1.5, R0 * 0.4),
+			Transparency = ns(0.05, 0.2, 1), Lifetime = NumberRange.new(0.45, 0.75), Speed = NumberRange.new(R0 * 0.5, R0 * 1.1), Drag = 1.5,
+			Rate = 26, LightEmission = 0.35, Brightness = 1.4, Shape = Enum.ParticleEmitterShape.Sphere, ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface,
+			ShapeInOut = Enum.ParticleEmitterShapeInOut.Outward, Rotation = NumberRange.new(0, 360), RotSpeed = NumberRange.new(-40, 40),
+		})
+		if TEX.AuraFlame then
+			S.flames.FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4
+			S.flames.FlipbookMode = Enum.ParticleFlipbookMode.Loop
+			S.flames.FlipbookFramerate = NumberRange.new(18, 26)
+			S.flames.FlipbookStartRandom = true
+		end
 		local ga = math.pi * (3 - math.sqrt(5))
 		for i = 1, ng do
 			local y = 1 - (i - 0.5) / ng * 2
@@ -2063,6 +2128,15 @@ return function(E)
 		function S.place(center, R, t)
 			local cfC = CF(center)
 			local parts, cfs = { S.core, S.limb, S.glass, S.host }, { cfC, cfC, cfC, cfC }
+			for i, b in ipairs(S.bbs) do
+				table.insert(parts, b.p)
+				table.insert(cfs, cfC)
+				b.g.Size = UDim2.fromScale(R * b.k, R * b.k)
+				b.img.Rotation = t * b.rot * 6
+				if i == 5 then
+					b.img.ImageTransparency = 0.5 + 0.45 * math.sin(t * 1.4)
+				end
+			end
 			local spin = CFrame.Angles(0, t * 0.35, t * 0.12)
 			for _, g in ipairs(S.gr) do
 				local n = (spin * CF(g.n)).Position
@@ -2080,14 +2154,16 @@ return function(E)
 			S.heat.Size = V3(0.06, hr, hr)
 			table.insert(parts, S.heat)
 			table.insert(cfs, CF(center.X, gy + 0.1, center.Z) * CFrame.Angles(0, 0, math.pi / 2))
-			S.heat.Transparency = clamp(0.4 + (center.Y - gy) / 160, 0.4, 0.95)
+			S.heat.Transparency = clamp(0.75 + (center.Y - gy) / 200, 0.75, 0.97)
 			if t - S.lastShake > 0.3 then
 				S.lastShake = t
 				shake(center, 0.12 * R / 10)
 			end
-			S.core.Size = V3(1, 1, 1) * R * 1.55
-			S.limb.Size = V3(1, 1, 1) * R * 2
-			S.glass.Size = V3(1, 1, 1) * R * 2.7
+			S.core.Size = V3(1, 1, 1) * R * 1.35
+			S.limb.Size = V3(1, 1, 1) * R * 1.75
+			S.glass.Size = V3(1, 1, 1) * R * 3.2
+			S.flames.Size = ns(R * 0.9, R * 1.5, R * 0.4)
+			S.flames.Speed = NumberRange.new(R * 0.5, R * 1.1)
 			S.host.Size = V3(1, 1, 1) * R * 2
 			for _, a in ipairs(S.arcs) do
 				local rot = CFrame.fromAxisAngle(a.ax, t * 0.4 + a.ph)
@@ -2155,9 +2231,14 @@ return function(E)
 		cc.Parent = game:GetService("Lighting")
 		own(token, cc)
 		local lastCme = 0
+		-- como o Sol Cruel do Escanor: nasce acima da mao erguida do chefe e cresce ali
+		local vis = typeof(d.enemy) == "Instance" and d.enemy:FindFirstChild("SkinVisual")
+		local hand = vis and vis:FindFirstChild("RightHand", true)
 		every(token, dur, function(a, _, t)
 			local R = R0 * (0.15 + 0.85 * smooth(a))
-			S.place(d.pos, R, t)
+			local cpos = if hand and hand.Parent then hand.TransformedWorldCFrame.Position + V3(0, R + 3, 0) else d.pos
+			at.CFrame = CF(cpos)
+			S.place(cpos, R, t)
 			S.light.Brightness = 4 + 8 * a
 			-- a luz do sol domina a cena de quem esta por perto (calor e brilho na tela)
 			local camD = if cam then (cam.CFrame.Position - d.pos).Magnitude else 999
@@ -2221,7 +2302,7 @@ return function(E)
 			for _, o in ipairs({ S.core, S.limb, S.glass }) do
 				o.Transparency = 1
 			end
-			for _, e in ipairs({ S.gran, S.corona, S.rays, S.cme }) do
+			for _, e in ipairs({ S.gran, S.corona, S.rays, S.cme, S.flames }) do
 				e.Enabled = false
 			end
 			for _, a in ipairs(S.arcs) do
@@ -2229,6 +2310,9 @@ return function(E)
 			end
 			for _, g in ipairs(S.gr) do
 				g.p.Transparency = 1
+			end
+			for _, b in ipairs(S.bbs) do
+				b.img.ImageTransparency = 1
 			end
 			S.heat.Transparency = 1
 			S.smoke.Enabled = false
@@ -2267,7 +2351,7 @@ return function(E)
 			local g = clamp(t / 0.6, 0, 1)
 			local gz = R * 3.4 * (1 - (1 - g) ^ 2)
 			glassShell.Size = V3(gz, gz, gz)
-			glassShell.Transparency = 0.7 + 0.3 * g
+			glassShell.Transparency = 1
 			lt.Brightness = 14 * math.max(0, 1 - t / 1.6)
 		end, function()
 			cleanup(tk)
@@ -2591,6 +2675,292 @@ return function(E)
 		c.data.orbParts, c.data.spikes = nil, nil
 		bigImpact(token .. "b", d.pos, d.r or 32, { air = d.air })
 		task.delay(6, function()
+			cleanup(token)
+		end)
+	end
+
+	-- =====================================================================================
+	-- POCA DE LAVA (E01): a superficie do chao vira lava sob o jogador (crosta preta flutuando, bolhas que estouram,
+	-- borda rachada incandescente, calor subindo) e o aviso acelera; erupcao = coluna de lava densa, jatos e gotas
+	-- caindo, anel de respingos, poca que esfria. Referencia: ondulacoes da superficie como aviso da erupcao.
+	-- =====================================================================================
+	FX["LavaGeyser:pool"] = function(d, token)
+		local c = castOf(token)
+		c.keep = true
+		c.maxLife = 8
+		local Rr = d.r or 8
+		local pos = d.pos
+		local P = {}
+		P.lava = own(token, part({ Shape = Enum.PartType.Cylinder, Size = V3(0.12, 1, 1), Color = MAGMA, Material = Enum.Material.Neon, Transparency = 0.1 }))
+		P.rim = own(token, part({ Shape = Enum.PartType.Cylinder, Size = V3(0.08, 1, 1), Color = MAGMA_D, Material = Enum.Material.Neon, Transparency = 0.4 }))
+		P.crust = {}
+		for i = 1, 9 do
+			local s = Rr * (0.18 + rand() * 0.14)
+			local p = own(token, part({ Size = V3(s, 0.25, s * (0.7 + rand() * 0.5)), Color = Color3.fromRGB(30, 22, 20), Material = Enum.Material.Basalt }))
+			table.insert(P.crust, { p = p, a = rand() * TAU, r = rand() * 0.7, sp = (rand() - 0.5) * 0.6, rot = rand() * TAU })
+		end
+		P.bub = {}
+		for i = 1, 7 do
+			local b = own(token, (ellipsoid({ Size = V3(1, 1, 1), Color = MAGMA_W, Material = Enum.Material.Neon })))
+			table.insert(P.bub, { p = b, a = rand() * TAU, r = rand() * 0.8, ph = rand() })
+		end
+		P.host = own(token, part({ Transparency = 1, Size = V3(Rr * 1.6, 0.3, Rr * 1.6) }))
+		P.heat = emitter(P.host, {
+			Texture = TEX.Smoke, Color = cs(Color3.fromRGB(110, 60, 40), Color3.fromRGB(40, 30, 28)), LightEmission = 0, Size = ns(Rr * 0.4, Rr * 1),
+			Transparency = ns(0.55, 1), Lifetime = NumberRange.new(0.8, 1.3), Speed = NumberRange.new(3, 7), Rate = 10, Rotation = NumberRange.new(0, 360),
+			EmissionDirection = Enum.NormalId.Top, Shape = Enum.ParticleEmitterShape.Box,
+		})
+		P.sp = emitter(P.host, {
+			Texture = TEX.Spark, Color = cs(MAGMA_W, MAGMA), Size = ns(0.35, 0), Lifetime = NumberRange.new(0.3, 0.6), Speed = NumberRange.new(6, 14),
+			SpreadAngle = Vector2.new(25, 25), Acceleration = V3(0, -30, 0), Rate = 8, Brightness = 3, EmissionDirection = Enum.NormalId.Top,
+			Shape = Enum.ParticleEmitterShape.Box,
+		})
+		P.lt = light(P.host, MAGMA, Rr * 3, 0)
+		P.crack = {}
+		c.data.pool = P
+		c.data.pos = pos
+		local warn = d.warn or 1
+		every(token, warn + 4, function(_, dt, t)
+			local cp = c.data.pos
+			local k = clamp(t / warn, 0, 1)
+			local erupted = c.data.erupted
+			local cool = if erupted then clamp((t - c.data.eruptT) / 3.5, 0, 1) else 0
+			local rr = Rr * 2 * (0.35 + 0.65 * smooth(k))
+			local parts, cfs = {}, {}
+			local flatCF = CF(cp + V3(0, 0.06, 0)) * CFrame.Angles(0, 0, math.pi / 2)
+			P.lava.Size = V3(0.12, rr, rr)
+			P.rim.Size = V3(0.08, rr * 1.18, rr * 1.18)
+			table.insert(parts, P.lava)
+			table.insert(cfs, flatCF)
+			table.insert(parts, P.rim)
+			table.insert(cfs, flatCF - V3(0, 0.02, 0))
+			P.lava.Color = MAGMA:Lerp(MAGMA_W, if erupted then 0 else k * (0.5 + 0.5 * math.sin(t * (10 + 25 * k)))):Lerp(MAGMA_D, cool)
+			P.lava.Transparency = 0.1 + 0.9 * clamp((cool - 0.6) / 0.4, 0, 1)
+			P.rim.Transparency = 0.4 + 0.6 * cool
+			for _, cr in ipairs(P.crust) do
+				cr.a += cr.sp * dt
+				local pp = cp + V3(math.cos(cr.a) * cr.r * rr * 0.45, 0.14 + math.sin(t * 3 + cr.rot) * 0.05, math.sin(cr.a) * cr.r * rr * 0.45)
+				table.insert(parts, cr.p)
+				table.insert(cfs, CF(pp) * CFrame.Angles(0, cr.rot + t * cr.sp, 0))
+				cr.p.Transparency = if erupted then cool else 0
+			end
+			for _, b in ipairs(P.bub) do
+				-- bolhas incham e estouram cada vez mais rapido
+				local ph = (t * (1.2 + 3 * k) + b.ph) % 1
+				local s = (if erupted then 0 else 1) * rr * 0.08 * math.sin(ph * math.pi)
+				b.p.Size = V3(s, s * 0.6, s)
+				table.insert(parts, b.p)
+				table.insert(cfs, CF(cp + V3(math.cos(b.a) * b.r * rr * 0.4, 0.1, math.sin(b.a) * b.r * rr * 0.4)))
+				if ph > 0.97 and k > 0.2 and not erupted then
+					P.sp:Emit(2)
+				end
+			end
+			table.insert(parts, P.host)
+			table.insert(cfs, CF(cp + V3(0, 0.3, 0)))
+			Workspace:BulkMoveTo(parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
+			P.heat.Rate = (if erupted then 6 else 10 + 20 * k)
+			P.lt.Brightness = (if erupted then 4 * (1 - cool) else 1 + 4 * k)
+		end, function()
+			cleanup(token)
+		end)
+		sfx(SFX.HeavyImpact, pos, 0.5, 0.5)
+	end
+
+	FX["LavaGeyser:move"] = function(d, token)
+		local c = R.casts[token]
+		if c then
+			c.data.pos = d.pos
+		end
+	end
+
+	FX["LavaGeyser:erupt"] = function(d, token)
+		local c = castOf(token)
+		c.data.erupted = true
+		c.data.eruptT = os.clock() - c.t0
+		local pos, Rr, H = d.pos, d.r or 8, d.h or 34
+		c.data.pos = pos
+		local tk = token .. "e"
+		shake(pos, 1)
+		sfx(SFX.HeavyImpact, pos, 1, 0.55)
+		pcall(E.VFXKit.impact, pos, MAGMA, 2.5)
+		local cam = Workspace.CurrentCamera
+		if cam and (cam.CFrame.Position - pos).Magnitude < 60 then
+			impactFrame(0.7)
+		end
+		-- coluna: nucleo neon que sobe e cai + chama em volume + jatos laterais + gotas
+		local col = own(tk, part({ Shape = Enum.PartType.Cylinder, Size = V3(1, Rr * 1.1, Rr * 1.1), Color = MAGMA_W, Material = Enum.Material.Neon }))
+		local skin = own(tk, part({ Shape = Enum.PartType.Cylinder, Size = V3(1, Rr * 1.5, Rr * 1.5), Color = MAGMA, Material = Enum.Material.Neon, Transparency = 0.35 }))
+		local fh = own(tk, part({ Transparency = 1, Size = V3(Rr * 1.4, H, Rr * 1.4), CFrame = CF(pos + V3(0, H * 0.5, 0)) }))
+		local fl = orangeFlame(fh, Rr * 0.9, 90, { Shape = Enum.ParticleEmitterShape.Box, ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume,
+			Speed = NumberRange.new(10, 24), Lifetime = NumberRange.new(0.4, 0.7), EmissionDirection = Enum.NormalId.Top })
+		local at = anchor(tk, pos + V3(0, 1, 0))
+		local splash = emitter(at, {
+			Texture = TEX.Spark, Color = cs(MAGMA_W, MAGMA), Size = ns(0.8, 0), Lifetime = NumberRange.new(0.6, 1.1), Speed = NumberRange.new(30, 60),
+			SpreadAngle = Vector2.new(35, 35), Acceleration = V3(0, -60, 0), Brightness = 3, EmissionDirection = Enum.NormalId.Top,
+		})
+		splash:Emit(60)
+		debris(tk, pos + V3(0, 2, 0), 12, { color = MAGMA, material = Enum.Material.Neon, size = 1.4, speed = 18, up = 70, life = 1.8, drop = true })
+		debris(tk, pos + V3(0, 1, 0), 8, { size = 1.4, speed = 22, up = 30, life = 1.3 })
+		for i = 1, 8 do
+			local a = (i / 8) * TAU + rand() * 0.4
+			fissure(tk, pos, pos + V3(math.cos(a), 0, math.sin(a)) * Rr * (1.3 + rand() * 0.5), 0.45, 0.08, 3)
+		end
+		local lt = light(at, MAGMA, 60, 10)
+		every(tk, 2.2, function(_, _, t)
+			local up = if t < 0.18 then R.backOut(t / 0.18) else (if t < 0.9 then 1 else 1 - smooth((t - 0.9) / 0.7))
+			local h = math.max(0.1, H * up)
+			local wob = 1 + 0.08 * math.sin(t * 40)
+			col.Size = V3(h, Rr * 1.1 * wob, Rr * 1.1 * wob)
+			skin.Size = V3(h * 1.05, Rr * 1.5 * wob, Rr * 1.5 * wob)
+			col.CFrame = CF(pos + V3(0, h * 0.5, 0)) * CFrame.Angles(0, 0, math.pi / 2)
+			skin.CFrame = col.CFrame
+			col.Transparency = if t > 1.4 then (t - 1.4) / 0.8 else 0
+			skin.Transparency = 0.35 + 0.65 * clamp((t - 1.2) / 0.8, 0, 1)
+			fl.Rate = if t < 1 then 90 else 0
+			lt.Brightness = 10 * (1 - clamp(t / 2, 0, 1))
+		end, function()
+			cleanup(tk)
+		end)
+	end
+
+	-- =====================================================================================
+	-- SOPRO IGNEO DA LAMINA (E02): a espada erguida EXALA fogo (fios de chama saindo da lamina para cima, girando e
+	-- se juntando numa massa acima dela); o golpe arremessa a massa inteira (10 m x 10 m) em linha reta; ela para e
+	-- continua ardendo com o MESMO volume. Massa = muitas camadas de chama em volume + nucleo incandescente + crista.
+	-- =====================================================================================
+	FX["BladeExhale:raise"] = function(d, token)
+		local c = castOf(token)
+		c.keep = true
+		c.maxLife = 12
+		local w = weaponOf(d.enemy)
+		local root = rootOf(d.enemy)
+		if not root then
+			return
+		end
+		local blue = d.blue
+		local dur = d.dur or 1.3
+		local core = own(token, (ellipsoid({ Size = V3(1, 1, 1), Color = if blue then B_CORE else MAGMA_W, Material = Enum.Material.Neon })))
+		local mass = own(token, part({ Transparency = 1, Size = V3(1, 1, 1) }))
+		local mf = orangeFlame(mass, 3, 0, { Shape = Enum.ParticleEmitterShape.Sphere, ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume, Speed = NumberRange.new(1, 4),
+			Acceleration = V3(0, 4, 0), Lifetime = NumberRange.new(0.35, 0.6) }, blue)
+		local exh = w and orangeFlame(w, 1.6, 0, { Shape = Enum.ParticleEmitterShape.Box, ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume,
+			Speed = NumberRange.new(10, 18), Acceleration = V3(0, 10, 0), Lifetime = NumberRange.new(0.3, 0.5), EmissionDirection = Enum.NormalId.Top }, blue)
+		if exh then
+			own(token, exh)
+		end
+		-- fios de chama espiralando da lamina ate a massa
+		local strands = {}
+		for i = 1, 5 do
+			local p = own(token, part({ Size = V3(0.5, 0.5, 0.5), Transparency = 1 }))
+			R.trail(p, 1.2, { Color = if blue then cs(B_CORE, B_MID) else cs(MAGMA_W, MAGMA, MAGMA_D), Transparency = ns(0.1, 1), Lifetime = 0.35,
+				LightEmission = 1, FaceCamera = true })
+			table.insert(strands, { p = p, ph = i / 5 * TAU })
+		end
+		local lt = light(core, if blue then B_MID else MAGMA, 30, 0)
+		c.data.massParts = { core = core, mass = mass, mf = mf, lt = lt }
+		every(token, dur, function(a, _, t)
+			local tip = if w then (w.CFrame * CF(0, w.Size.Y * 0.5, 0)).Position else root.Position + V3(0, 10, 0)
+			local mp = tip + V3(0, 4 + 6 * a, 0)
+			local s = 2 + 9 * smooth(a)
+			core.Size = V3(s, s, s) * 0.55
+			core.CFrame = CF(mp)
+			mass.Size = V3(s, s, s)
+			mass.CFrame = CF(mp)
+			mf.Rate = 70 * a
+			mf.Size = ns(s * 0.5, s * 0.8, s * 0.2)
+			if exh then
+				exh.Rate = 60
+			end
+			lt.Brightness = 6 * a
+			local parts, cfs = {}, {}
+			for _, st in ipairs(strands) do
+				local f = (t * 1.6 + st.ph / TAU) % 1
+				local ang = st.ph + t * 6
+				local p = tip:Lerp(mp, f) + V3(math.cos(ang), 0, math.sin(ang)) * (1 - f) * 3
+				table.insert(parts, st.p)
+				table.insert(cfs, CF(p))
+			end
+			Workspace:BulkMoveTo(parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
+			c.data.massPos = mp
+		end, function()
+			if exh then
+				exh.Rate = 0
+			end
+		end)
+		sfx(SFX.Swing, root.Position, 0.8, 0.45)
+	end
+
+	FX["BladeExhale:throw"] = function(d, token)
+		local c = castOf(token)
+		c.keep = true
+		local blue = d.blue
+		local from, to, dir = d.from, d.to, d.dir
+		local W, H, D = d.w or 36, d.h or 36, d.d or 12
+		local mp = c.data.massParts
+		local m0 = c.data.massPos or from + V3(0, H * 0.5, 0)
+		shake(from, 1)
+		sfx(SFX.HeavyImpact, from, 1, 0.5)
+		pcall(E.VFXKit.impact, m0, if blue then B_MID else MAGMA, 3)
+		-- a massa arremessada: grade de volumes de chama (5 colunas x 2 camadas) + nucleo largo + crista rolando
+		local hi = RT.detail(from) > 0.5
+		local cells = {}
+		local nx, ny = if hi then 5 else 3, 2
+		for ix = 1, nx do
+			for iy = 1, ny do
+				local p = own(token, part({ Transparency = 1, Size = V3(W / nx, H / ny, D) }))
+				local fe = orangeFlame(p, math.min(W / nx, H / ny) * 0.75, if hi then 26 else 16, { Shape = Enum.ParticleEmitterShape.Box,
+					ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume, Speed = NumberRange.new(2, 6), Acceleration = V3(0, 6, 0),
+					Lifetime = NumberRange.new(0.5, 0.8) }, blue)
+				table.insert(cells, { p = p, fe = fe, x = ((ix - 0.5) / nx - 0.5) * W, y = ((iy - 0.5) / ny) * H })
+			end
+		end
+		-- brilho interno arredondado (nada de bloco): a forma e lida pelas chamas
+		local core = own(token, (ellipsoid({ Size = V3(W * 0.8, H * 0.55, D * 0.6), Color = if blue then B_MID else MAGMA, Material = Enum.Material.Neon, Transparency = 0.72 })))
+		local heart = own(token, (ellipsoid({ Size = V3(W * 0.45, H * 0.3, D * 0.35), Color = if blue then B_CORE else MAGMA_W, Material = Enum.Material.Neon, Transparency = 0.55 })))
+		local smokeH = own(token, part({ Transparency = 1, Size = V3(W, 2, D) }))
+		local sm = emitter(smokeH, {
+			Texture = TEX.Smoke, Color = cs(Color3.fromRGB(70, 46, 40), Color3.fromRGB(24, 20, 20)), LightEmission = 0, Size = ns(W * 0.2, W * 0.45),
+			Transparency = ns(0.4, 1), Lifetime = NumberRange.new(1.4, 2.2), Speed = NumberRange.new(6, 12), Rate = 10, Rotation = NumberRange.new(0, 360),
+			EmissionDirection = Enum.NormalId.Top, Shape = Enum.ParticleEmitterShape.Box,
+		})
+		local lt = light(core, if blue then B_MID else MAGMA, 70, 7)
+		if mp then
+			for _, o in ipairs({ mp.core }) do
+				o.Transparency = 1
+			end
+			mp.mf.Rate = 0
+		end
+		local travel, stay = d.travel or 0.75, d.stay or 5
+		local look = CFrame.lookAt(from, from + dir)
+		every(token, travel + stay + 1, function(_, _, t)
+			local k = clamp(t / travel, 0, 1)
+			local base = from:Lerp(to, 1 - (1 - k) ^ 2)
+			local gy = E.groundY(base + V3(0, 6, 0))
+			base = V3(base.X, gy, base.Z)
+			local cf = look.Rotation + base
+			-- ao viajar a massa vem do alto (onde estava na lamina) e assenta no chao
+			local lift = (1 - smooth(clamp(t / (travel * 0.6), 0, 1))) * math.max(0, m0.Y - gy - H * 0.5)
+			local fade = clamp((t - travel - stay) / 1, 0, 1)
+			local parts, cfs = {}, {}
+			for _, ce in ipairs(cells) do
+				table.insert(parts, ce.p)
+				table.insert(cfs, cf * CF(ce.x, ce.y + lift, 0))
+				ce.fe.Rate = (if fade > 0 then 0 else (if hi then 26 else 16))
+			end
+			local pulse = 1 + 0.05 * math.sin(t * 9)
+			table.insert(parts, core)
+			table.insert(cfs, cf * CF(0, H * 0.32 + lift, 0))
+			table.insert(parts, heart)
+			table.insert(cfs, cf * CF(0, H * 0.25 + lift, 0))
+			table.insert(parts, smokeH)
+			table.insert(cfs, cf * CF(0, H + lift, 0))
+			Workspace:BulkMoveTo(parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
+			core.Size = V3(W * 0.8, H * 0.55, D * 0.6) * pulse
+			core.Transparency = 0.72 + 0.28 * fade
+			heart.Transparency = 0.55 + 0.45 * fade
+			lt.Brightness = 7 * (1 - fade)
+			sm.Rate = if fade > 0 then 0 else 10
+		end, function()
 			cleanup(token)
 		end)
 	end

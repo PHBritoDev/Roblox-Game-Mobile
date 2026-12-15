@@ -368,7 +368,8 @@ return function(api)
 	-- da para escapar mudando de direcao. Acerto = explosao no ar; erro = cratera em chamas no chao.
 	-- =================================================================================
 	-- escala grande (pedido do criador: nada minusculo; referencia = poderes das evolucoes)
-	local MT = { call = 0.85, height = 130, speed = 130, homing = 1.3, radius = 9, blast = 26, dmg = 1.7, fireR = 18, fireLife = 5, size = 16 }
+	-- 15/12 (criador: "meteoro muito pequeno, impacto nenhum"): rocha de ~34 studs, explosao de 46, cratera real grande
+	local MT = { call = 1.0, height = 170, speed = 135, homing = 1.3, radius = 14, blast = 46, dmg = 2, fireR = 26, fireLife = 6, size = 34 }
 	local function airborne(root, minH)
 		if not root then
 			return false
@@ -756,7 +757,7 @@ return function(api)
 	-- energia, distorcao e vento. No chao: a mesma explosao + solo bem quebrado + grande regiao em chamas.
 	-- Referencias: superficie solar (granulacao, escurecimento da borda, proeminencias em arco, coroa, erupcoes).
 	-- =================================================================================
-	local SUN = { rise = 0.9, alt = 70, charge = 1.9, radius = 16, speed = 58, homing = 0.9, life = 5, blast = 52, dmg = 2.4, fireR = 40, fireLife = 8 }
+	local SUN = { rise = 0.9, alt = 70, charge = 2.1, radius = 14, speed = 58, homing = 0.9, life = 5, blast = 56, dmg = 2.4, fireR = 42, fireLife = 8 }
 	local function hover(ctx, e, goalH, dur, toward)
 		local sk = e.sk
 		local h0 = sk.jumpH or 0
@@ -1051,6 +1052,139 @@ return function(api)
 		local g = groundFire(e, p, 5, 4)
 		api.vfxAll("EnemyAb", g, BURN, "FirePhoenix:furyscar", { token = "FS" .. tostring(os.clock()), pos = g, t = Workspace:GetServerTimeNow() })
 	end
+
+	-- =================================================================================
+	-- E01 (Ticao Rachado) — POCA DE LAVA (pedido do criador 15/12, substitui os Espinhos): uma poca de lava se
+	-- forma DEBAIXO do jogador e explode num geiser. A poca persegue o jogador mais rapido que a corrida; so um dash
+	-- no momento certo escapa (nos ultimos 0.25 s ela para e trava). Referencia: ondulacoes da superficie que
+	-- avisam a erupcao (tutorial de vulcao da Roblox), jato de rocha fina expulsa por pressao.
+	-- =================================================================================
+	local LG = { warn = 1.05, lock = 0.28, follow = 26, r = 8, height = 34, dmg = 1.5, poolLife = 3.5 }
+	EA.register({
+		id = "LavaGeyser",
+		cooldown = 0,
+		maxTime = 4,
+		canStart = function(e, root)
+			return root ~= nil and flat(root.Position - e.pos).Magnitude < 70
+		end,
+		run = function(ctx)
+			local e = ctx.e
+			EA.faceTo(e, ctx:targetPos())
+			api.playAnim(e, "M_E01_Marreta", 1.05, true)
+			local c = ground(ctx:targetPos())
+			ctx:fx("pool", { pos = c, warn = LG.warn, r = LG.r, t0 = Workspace:GetServerTimeNow() })
+			local t0 = ctx:elapsed()
+			local last = c
+			while ctx:elapsed() - t0 < LG.warn do
+				if not ctx:at(ctx:elapsed() + 0.05) then
+					return
+				end
+				local lt = ctx:elapsed() - t0
+				if lt < LG.warn - LG.lock then
+					local tp = ctx:targetPos()
+					local d = flat(tp - c)
+					if d.Magnitude > 0.2 then
+						c += d.Unit * math.min(d.Magnitude, LG.follow * 0.05)
+						c = ground(c)
+					end
+					if (c - last).Magnitude > 0.3 then
+						last = c
+						ctx:fx("move", { pos = c })
+					end
+				end
+				EA.faceTo(e, c)
+			end
+			ctx:fx("erupt", { pos = c, r = LG.r, h = LG.height })
+			for _, info in ipairs(EA.playersInSphere(c + V3(0, 3, 0), LG.r)) do
+				if info.root.Position.Y - c.Y < LG.height then
+					if ctx:hitPlayer(info.player, LG.dmg, "geyser", nil, true) then
+						info.root.AssemblyLinearVelocity = V3(0, 95, 0)
+						EA.applyStatus(info.player, "Burn", 3.5, e.spec.damage * 0.12 * api.enemyDamageMult(e), BURN)
+					end
+				end
+			end
+			EA.addHazard({ pos = c, r = LG.r * 0.85, h = 5, dur = LG.poolLife, tick = 0.5, dps = e.spec.damage * 0.12 * api.enemyDamageMult(e),
+				status = { kind = "Burn", dur = 2, dps = e.spec.damage * 0.1 * api.enemyDamageMult(e), color = BURN } })
+			ctx:at(ctx:elapsed() + 0.4)
+			ctx.recover = 0.35
+		end,
+	})
+
+	-- =================================================================================
+	-- E02 (Brutamontes) — SOPRO IGNEO DA LAMINA (pedido do criador 15/12, substitui a Parede de Fogo): ergue a
+	-- espada ao alto e ela EXALA uma energia de fogo propria que se acumula numa massa acima da lamina; ele a arremessa
+	-- em linha reta. A massa tem ~10 m de largura e ~10 m de altura, percorre ~10 m e PARA, ficando em chamas no chao
+	-- sem perder volume (massa inteira) por alguns segundos. Referencias: faiscas convergindo e a arma absorvendo
+	-- energia na antecipacao; ondas de chama feitas de muitos planos empilhados com erosao.
+	-- =================================================================================
+	local M10 = 10 * 3.57 -- 10 m em studs (escala do projeto)
+	local SX = { raise = 1.3, travel = 0.75, dist = M10, width = M10, height = M10, depth = 18, stay = 5, dmg = 1.6 }
+	EA.register({
+		id = "BladeExhale",
+		cooldown = 0,
+		maxTime = 4,
+		canStart = function(e, root)
+			return root ~= nil and flat(root.Position - e.pos).Magnitude < SX.dist + 12
+		end,
+		run = function(ctx)
+			local e = ctx.e
+			local blue = (e.blueUntil or 0) > os.clock()
+			EA.faceTo(e, ctx:targetPos())
+			api.playAnim(e, "E02_Drag", 0.55, true)
+			ctx:fx("raise", { dur = SX.raise, blue = blue })
+			ctx.onTick = function(dt, t)
+				if t < SX.raise - 0.2 then
+					EA.faceTo(e, ctx:targetPos(), dt * 3)
+				end
+			end
+			if not ctx:at(SX.raise) then
+				return
+			end
+			ctx.onTick = nil
+			api.playAnim(e, "M_E02_Machadada", 1.6, true)
+			local dir = unitFlat(e.root.CFrame.LookVector)
+			local side = V3(-dir.Z, 0, dir.X)
+			local start = ground(e.pos + dir * 5)
+			local stop = ground(start + dir * SX.dist)
+			ctx:fx("throw", { from = start, to = stop, dir = dir, travel = SX.travel, w = SX.width, h = SX.height, d = SX.depth, stay = SX.stay, blue = blue })
+			local function burn(p)
+				if blue then
+					local st = blueStatus(e)
+					EA.applyStatus(p, st.kind, st.dur, st.dps, st.color)
+				else
+					EA.applyStatus(p, "Burn", 3.5, e.spec.damage * 0.13 * api.enemyDamageMult(e), BURN)
+				end
+			end
+			local function sweep(center, key, dmg)
+				for k = -2, 2 do
+					local cpos = center + side * (k * SX.width / 5) + V3(0, SX.height * 0.3, 0)
+					for _, info in ipairs(EA.playersInSphere(cpos, SX.width / 9 + SX.depth * 0.3)) do
+						if info.root.Position.Y - center.Y < SX.height then
+							if ctx:hitPlayer(info.player, dmg, key, dir, true) then
+								burn(info.player)
+							end
+						end
+					end
+				end
+			end
+			local t0 = ctx:elapsed()
+			while ctx:elapsed() - t0 < SX.travel do
+				if not ctx:at(ctx:elapsed() + 0.05) then
+					return
+				end
+				local k = math.clamp((ctx:elapsed() - t0) / SX.travel, 0, 1)
+				sweep(start:Lerp(stop, k), "mass", SX.dmg)
+			end
+			-- parada: a massa inteira fica em chamas no lugar (perigo continuo com o mesmo tamanho)
+			for k = -1, 1 do
+				EA.addHazard({ pos = stop + side * (k * SX.width / 3), r = SX.width / 6 + 2, h = SX.height, dur = SX.stay, tick = 0.5,
+					dps = e.spec.damage * 0.2 * api.enemyDamageMult(e),
+					status = if blue then blueStatus(e, 2) else { kind = "Burn", dur = 2, dps = e.spec.damage * 0.12 * api.enemyDamageMult(e), color = BURN } })
+			end
+			ctx:at(ctx:elapsed() + 0.35)
+			ctx.recover = 0.35
+		end,
+	})
 
 	-- golpe comum do rig acertou: com a combustao ativa, acende o jogador
 	return {

@@ -79,7 +79,7 @@ Branch: `v45-combate-inimigos`. Base comum: `src/server/EnemyAbilities.luau`. Ha
 ## Exigências técnicas
 Arquitetura compartilhada (já iniciada em EnemyAbilities), diagnóstico, testes, chefes que mudam de estratégia (não só de números), validação técnica, visual e de gameplay, limpeza de efeitos, limites de arena e cliente/servidor corretos.
 
-## Retomar aqui (15/12, sessão 2h)
-- REGRA: reler texto original + pesquisar referências; explosões colossais; Play aberto ao lado do inimigo novo (`Workspace.QARespawnAt`).
-- Inferno 4.2 (E06 Presa Espinhenta): IA mais agressiva/esquiva + **Combo de Execução Aérea** (atrás→lança ao céu→acima→crava no chão→cratera e quique→espada em fogo negro→10 cortes no mundo e na TELA com tempo parado→explosão negra) e **Compressão Gravitacional** (mão com lente de vidro roxa, aviso de anéis, coluna de pressão, campo achatando, poeira rente ao chão, vinheta e FOV para a vítima, cratera ao soltar).
-- Lugar salvo (versão 200). **Aguardando avaliação.** Próximo: Inferno 4.3 (ler "4.3. Terceiro inimigo do Inferno" no transcript).
+## Retomar aqui (15/12, sessão 2i)
+- Refeito a pedido: E01 **Poça de Lava** (persegue mais rápido que a corrida; só dash no tempo certo escapa) substitui Espinhos; E02 **Sopro Ígneo da Lâmina** (espada erguida exala fogo; massa 10 m x 10 m arremessada 10 m em linha reta e fica ardendo com o mesmo volume) substitui Parede de Fogo; meteoro 34 studs, explosão 46, hit-stop, tremor longo, placas com material/cor REAIS do terreno (sem disco escuro nem anel); Fênix mais frequente; Sol Cruel com as texturas do Sol do sistema solar do ultimate (sugestão do criador), tom laranja, acima da mão.
+- PENDENTE: esgrima de E01/E02/E03 — criador aceita Blender ou Meshy (Meshy só com permissão e plugin habilitado por ele).
+- Lugar salvo (versão 202).
