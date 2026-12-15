@@ -297,6 +297,12 @@ S.E05.combos = {
 	{ "DashStrike", "Backhand_L", "M_E05_TesouraDupla" }, { "Feint", "M_E05_ChuteGiro", "M_E05_TesouraDupla" },
 }
 S.E05.fx.sig = "horn_twin"
+-- Inferno 4.1 (EnemyAbilitiesInferno): Espada Lancada + Corte Sombrio em X; Espada Abissal Gigante
+S.E05.powers = {
+	{ id = "ThrownBlade", cd = 9, minD = 10, maxD = 60, chance = 0.55 },
+	{ id = "AbyssGiantBlade", cd = 13, minD = 8, maxD = 80, chance = 0.5 },
+}
+S.E05.ai.sight = 1.6
 S.E05.fx.a2 = Color3.fromRGB(255, 190, 70)
 -- Inferno — Presa Espinhenta: estocada dupla
 S.E06.height *= 1.12

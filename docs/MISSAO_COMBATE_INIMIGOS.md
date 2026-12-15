@@ -79,7 +79,8 @@ Branch: `v45-combate-inimigos`. Base comum: `src/server/EnemyAbilities.luau`. Ha
 ## Exigências técnicas
 Arquitetura compartilhada (já iniciada em EnemyAbilities), diagnóstico, testes, chefes que mudam de estratégia (não só de números), validação técnica, visual e de gameplay, limpeza de efeitos, limites de arena e cliente/servidor corretos.
 
-## Retomar aqui (15/12, sessão 2f)
-- REGRA: reler texto original + pesquisar referências; explosões colossais e efeitos de câmera. Ao fim: Play aberto com o personagem AO LADO do inimigo que ganhou poder. Studio: `Workspace.QARespawnAt` (Vector3) faz o personagem renascer ali (só no Studio; evita voltar ao início ao morrer).
-- E04 Ignivar: **Sol Cruel** (sobe em investida, sol com núcleo/limbo/granulação/proeminências/coroa/distorção de vidro, lançado; explosão estelar com 3 cascas de choque, cratera real e campo em chamas) e **Dragão Serpentino** (agarra com a cauda e arremessa; 50% dragão predador que engole + explosão; 50% esfera da boca enquanto avança + explosão). Poderes também em voo (`flyPowers`).
-- Lugar salvo (versão 196). **Aguardando avaliação.** Próximo: Inferno 4.1 (ler "4.1. Primeiro inimigo do Inferno" no transcript).
+## Retomar aqui (15/12, sessão 2g)
+- REGRA: reler texto original + pesquisar referências; explosões colossais; Play aberto com o personagem ao lado do inimigo novo (`Workspace.QARespawnAt`, só Studio).
+- Sol Cruel refeito: superfície viva (placas de granulação piscando + manchas solares), disco de calor e fumaça no chão sob o sol, tremor contínuo, sol maior (raio 16, explosão 52).
+- Inferno 4.1 (E05 Diabrete das Brasas): **Espada Lançada + Corte Sombrio em X** e **Espada Abissal Gigante** (1 ou 2 espadas 5x, raios negros, fogo negro persistente, status BlackFire). Novos arquivos: `EnemyAbilitiesInferno.luau`, `FXInfernoEnemy.luau`.
+- Lugar salvo (versão 198). **Aguardando avaliação.** Próximo: Inferno 4.2 (Combo de Execução Aérea, Compressão Gravitacional).

@@ -756,7 +756,7 @@ return function(api)
 	-- energia, distorcao e vento. No chao: a mesma explosao + solo bem quebrado + grande regiao em chamas.
 	-- Referencias: superficie solar (granulacao, escurecimento da borda, proeminencias em arco, coroa, erupcoes).
 	-- =================================================================================
-	local SUN = { rise = 0.9, alt = 58, charge = 1.6, radius = 10, speed = 62, homing = 0.9, life = 4.5, blast = 42, dmg = 2.3, fireR = 34, fireLife = 7 }
+	local SUN = { rise = 0.9, alt = 70, charge = 1.9, radius = 16, speed = 58, homing = 0.9, life = 5, blast = 52, dmg = 2.4, fireR = 40, fireLife = 8 }
 	local function hover(ctx, e, goalH, dur, toward)
 		local sk = e.sk
 		local h0 = sk.jumpH or 0

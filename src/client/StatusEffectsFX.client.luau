@@ -14,6 +14,7 @@ local lp = Players.LocalPlayer
 local KINDS = {
 	Acid = { label = "ÁCIDO", color = Color3.fromRGB(196, 255, 60), dark = Color3.fromRGB(70, 110, 20) },
 	Burn = { label = "QUEIMANDO", color = Color3.fromRGB(255, 140, 40), dark = Color3.fromRGB(120, 30, 0) },
+	BlackFire = { label = "FOGO NEGRO", color = Color3.fromRGB(150, 40, 255), dark = Color3.fromRGB(8, 0, 14), core = Color3.fromRGB(30, 6, 40), le = 0.15 },
 	BlueBurn = { label = "CHAMA AZUL", color = Color3.fromRGB(90, 170, 255), dark = Color3.fromRGB(40, 36, 170) },
 	Curse = { label = "MALDIÇÃO", color = Color3.fromRGB(170, 70, 255), dark = Color3.fromRGB(30, 0, 50) },
 }
@@ -622,8 +623,8 @@ builders.BlueBurn = function(char, root, def)
 			att.Parent = p
 			local big = n == "UpperTorso"
 			local pe = emitter(att, {
-				Texture = TEX.AuraFlame or TEX.Flame, LightEmission = 0.45, Brightness = 1.8, ZOffset = 0.4,
-				Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, Color3.fromRGB(225, 245, 255)), ColorSequenceKeypoint.new(0.18, def.color), ColorSequenceKeypoint.new(0.65, Color3.fromRGB(40, 70, 235)), ColorSequenceKeypoint.new(1, def.dark) }),
+				Texture = TEX.AuraFlame or TEX.Flame, LightEmission = def.le or 0.45, Brightness = 1.8, ZOffset = 0.4,
+				Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, def.core or Color3.fromRGB(225, 245, 255)), ColorSequenceKeypoint.new(0.18, def.color), ColorSequenceKeypoint.new(0.65, Color3.fromRGB(40, 70, 235)), ColorSequenceKeypoint.new(1, def.dark) }),
 				Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, if big then 1.6 else 1.0), NumberSequenceKeypoint.new(0.4, if big then 2.4 else 1.5), NumberSequenceKeypoint.new(1, 0.2) }),
 				Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.05), NumberSequenceKeypoint.new(0.6, 0.25), NumberSequenceKeypoint.new(1, 1) }),
 				Lifetime = NumberRange.new(0.3, 0.55), Speed = NumberRange.new(1, 3), Rate = if big then 26 else 12, SpreadAngle = Vector2.new(20, 20),
@@ -665,6 +666,9 @@ builders.BlueBurn = function(char, root, def)
 		end)
 	end
 	return fx
+end
+builders.BlackFire = function(char, root, def)
+	return builders.BlueBurn(char, root, def)
 end
 builders.Curse = function(char, root, def)
 	local att = Instance.new("Attachment")

@@ -72,6 +72,7 @@ require(script:WaitForChild("FXSakura"))(E)
 require(script:WaitForChild("FXSakuraMini"))(E)
 require(script:WaitForChild("FXSakuraBoss"))(E)
 require(script:WaitForChild("FXLava"))(E)
+require(script:WaitForChild("FXInfernoEnemy"))(E)
 
 CombatVFXEvent.OnClientEvent:Connect(function(kind, pos, color, arg1, arg2)
 	if kind ~= "EnemyAb" or type(arg1) ~= "string" or typeof(arg2) ~= "table" then

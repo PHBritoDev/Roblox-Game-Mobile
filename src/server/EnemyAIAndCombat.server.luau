@@ -1816,6 +1816,19 @@ local LavaAbilities = require(script.Parent:WaitForChild("EnemyAbilitiesLava"))(
 	end,
 })
 
+require(script.Parent:WaitForChild("EnemyAbilitiesInferno"))({
+	groundYAt = groundYAt,
+	moveWithObstacleAvoidance = moveWithObstacleAvoidance,
+	enemySpeedMult = enemySpeedMult,
+	enemyDamageMult = enemyDamageMult,
+	playAnim = function(e, name, ts, noHit)
+		return SkinnedAI.playExternal(e, name, ts, noHit)
+	end,
+	vfxAll = function(...)
+		CombatVFXEvent:FireAllClients(...)
+	end,
+})
+
 SkinnedAI.init({
 	-- poderes dos rigados (EnemyAbilities): o passo da habilidade guia o inimigo; o golpe comum pode aplicar estado
 	tickAbility = EnemyAbilities.tickEnemy,

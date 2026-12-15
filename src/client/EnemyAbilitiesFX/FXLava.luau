@@ -2014,6 +2014,29 @@ return function(E)
 			SpreadAngle = Vector2.new(180, 180), Rate = 0, Brightness = 4, Shape = Enum.ParticleEmitterShape.Sphere,
 		})
 		S.light = light(S.host, SUN_Y, 60, 10)
+		-- superficie viva: placas de granulacao (claras e quentes) e manchas solares escuras coladas na esfera,
+		-- girando devagar e piscando; e o que separa um SOL de uma bola de luz
+		S.gr = {}
+		local ng = if RT.detail(Workspace.CurrentCamera and Workspace.CurrentCamera.CFrame.Position or V3()) > 0.5 then 90 else 50
+		local ga = math.pi * (3 - math.sqrt(5))
+		for i = 1, ng do
+			local y = 1 - (i - 0.5) / ng * 2
+			local rr = math.sqrt(1 - y * y)
+			local th = ga * i
+			local n = V3(math.cos(th) * rr, y, math.sin(th) * rr)
+			local spot = i % 17 == 0
+			local p = own(token, part({ Size = V3(1, 0.1, 1), Color = if spot then Color3.fromRGB(46, 14, 4) else ({ SUN_W, SUN_Y, SUN_Y, SUN_O })[rand(1, 4)],
+				Material = if spot then Enum.Material.SmoothPlastic else Enum.Material.Neon, Transparency = if spot then 0.1 else 0.25 }))
+			table.insert(S.gr, { p = p, n = n, spot = spot, ph = rand() * 6, s = 0.55 + rand() * 0.5 })
+		end
+		-- calor no chao: disco incandescente e fumaca subindo sob o sol (segue a sombra do sol)
+		S.heat = own(token, part({ Shape = Enum.PartType.Cylinder, Size = V3(0.06, 1, 1), Color = SUN_O, Material = Enum.Material.Neon, Transparency = 0.7 }))
+		S.smoke = emitter(S.heat, {
+			Texture = TEX.Smoke, Color = cs(Color3.fromRGB(120, 80, 60), Color3.fromRGB(60, 46, 40)), LightEmission = 0, Size = ns(4, 10),
+			Transparency = ns(0.55, 1), Lifetime = NumberRange.new(1.2, 1.8), Speed = NumberRange.new(4, 8), Rate = 14, Rotation = NumberRange.new(0, 360),
+			EmissionDirection = Enum.NormalId.Right, Shape = Enum.ParticleEmitterShape.Cylinder,
+		})
+		S.lastShake = 0
 		-- proeminencias: arcos de plasma presos a superficie (Beams curvos com textura de chama)
 		S.arcs = {}
 		for i = 1, 5 do
@@ -2040,6 +2063,28 @@ return function(E)
 		function S.place(center, R, t)
 			local cfC = CF(center)
 			local parts, cfs = { S.core, S.limb, S.glass, S.host }, { cfC, cfC, cfC, cfC }
+			local spin = CFrame.Angles(0, t * 0.35, t * 0.12)
+			for _, g in ipairs(S.gr) do
+				local n = (spin * CF(g.n)).Position
+				local sz = R * 0.42 * g.s
+				g.p.Size = V3(sz, R * 0.05, sz)
+				if not g.spot then
+					g.p.Transparency = 0.15 + 0.35 * (0.5 + 0.5 * math.sin(t * 9 + g.ph))
+				end
+				local pp = center + n * R * (if g.spot then 0.99 else 1.0)
+				table.insert(parts, g.p)
+				table.insert(cfs, CFrame.lookAt(pp, pp + n) * CFrame.Angles(math.pi / 2, 0, g.ph))
+			end
+			local gy = E.groundY(V3(center.X, center.Y - R, center.Z))
+			local hr = R * 2.6
+			S.heat.Size = V3(0.06, hr, hr)
+			table.insert(parts, S.heat)
+			table.insert(cfs, CF(center.X, gy + 0.1, center.Z) * CFrame.Angles(0, 0, math.pi / 2))
+			S.heat.Transparency = clamp(0.4 + (center.Y - gy) / 160, 0.4, 0.95)
+			if t - S.lastShake > 0.3 then
+				S.lastShake = t
+				shake(center, 0.12 * R / 10)
+			end
 			S.core.Size = V3(1, 1, 1) * R * 1.55
 			S.limb.Size = V3(1, 1, 1) * R * 2
 			S.glass.Size = V3(1, 1, 1) * R * 2.7
@@ -2182,6 +2227,11 @@ return function(E)
 			for _, a in ipairs(S.arcs) do
 				a.b.Enabled = false
 			end
+			for _, g in ipairs(S.gr) do
+				g.p.Transparency = 1
+			end
+			S.heat.Transparency = 1
+			S.smoke.Enabled = false
 			S.light.Enabled = false
 		end
 		local pos, R = d.pos, d.r or 42
@@ -2615,4 +2665,7 @@ return function(E)
 			end
 		end
 	end)
+	-- utilidades compartilhadas com os outros mundos (FXInfernoEnemy...)
+	E.bigImpact, E.whiteout, E.impactFrame, E.fissure, E.warnSpot, E.debris, E.spike = bigImpact, whiteout, impactFrame, fissure, warnSpot, debris, spike
+	E.orangeFlame, E.weaponOf, E.anchorPart, E.hideWeapon = orangeFlame, weaponOf, anchor, hideWeapon
 end
