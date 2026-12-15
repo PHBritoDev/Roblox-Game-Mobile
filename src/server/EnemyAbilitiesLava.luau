@@ -347,7 +347,7 @@ return function(api)
 	-- da para escapar mudando de direcao. Acerto = explosao no ar; erro = cratera em chamas no chao.
 	-- =================================================================================
 	-- escala grande (pedido do criador: nada minusculo; referencia = poderes das evolucoes)
-	local MT = { call = 0.85, height = 120, speed = 130, homing = 1.3, radius = 6, blast = 18, dmg = 1.6, fireR = 16, fireLife = 5 }
+	local MT = { call = 0.85, height = 130, speed = 130, homing = 1.3, radius = 9, blast = 26, dmg = 1.7, fireR = 18, fireLife = 5, size = 16 }
 	local function airborne(root, minH)
 		if not root then
 			return false
@@ -383,7 +383,7 @@ return function(api)
 			end
 			local v = (aim - sky).Unit * MT.speed
 			local function boom(pos, air)
-				ctx:fx("boom", { pos = pos, air = air })
+				ctx:fx("boom", { pos = pos, air = air, r = MT.blast })
 				for _, info in ipairs(EA.playersInSphere(pos, MT.blast)) do
 					local kd = unitFlat(info.root.Position - pos, away)
 					if ctx:hitPlayer(info.player, MT.dmg, "meteor", kd, true) then
@@ -396,7 +396,7 @@ return function(api)
 						status = { kind = "Burn", dur = 2, dps = e.spec.damage * 0.1 * api.enemyDamageMult(e), color = BURN } })
 				end
 			end
-			ctx:fx("fall", { from = sky, vel = v, homing = MT.homing, target = if root then root.Parent else nil })
+			ctx:fx("fall", { from = sky, vel = v, homing = MT.homing, size = MT.size, target = if root then root.Parent else nil })
 			local done = false
 			EA.spawnProjectile({
 				pos = sky, vel = v, radius = MT.radius, life = 2.6, homing = { target = root, rate = MT.homing },
@@ -426,100 +426,114 @@ return function(api)
 	})
 
 	-- =================================================================================
-	-- E03 — EXECUCAO AEREA (so contra jogador voando)
-	-- Agacha e o chao sob ele racha (aviso); uma coluna de erupcao o arremessa ate a altura do jogador. No alto, a
-	-- espada desce num corte vertical que crava o jogador de volta no chao. Ele despenca e o pouso abre uma cratera.
+	-- E03 — EXECUCAO AEREA (so contra jogador voando). Texto do criador: "se teleportara acima do jogador e
+	-- desferira um ataque extremamente poderoso com a espada, jogando-o contra o chao" + quebra do solo,
+	-- fragmentos, impacto forte, energia; o jogador cai dentro da arena. Alcance 4x (pedido de 15/12).
 	-- =================================================================================
-	local AX = { crouch = 0.55, rise = 0.5, maxH = 60, reachH = 15, dmg = 1.8, landR = 22, landDmg = 0.7 }
+	local AX = { gather = 0.45, hidden = 0.32, maxD = 160, maxH = 220, hitR = 17, dmg = 1.9, slam = 230, craterR = 26, craterDmg = 0.8 }
 	EA.register({
 		id = "MagmaExecution",
 		cooldown = 0,
-		maxTime = 5,
+		maxTime = 7,
 		canStart = function(e, root)
 			if not airborne(root, 10) then
 				return false
 			end
-			local gy = api.groundYAt(e.pos.X, e.pos.Z)
-			return root.Position.Y - gy < AX.maxH + e.H
+			local gy = api.groundYAt(root.Position.X, root.Position.Z)
+			return root.Position.Y - gy < AX.maxH and flat(root.Position - e.pos).Magnitude < AX.maxD
 		end,
 		run = function(ctx)
 			local e = ctx.e
 			local sk = e.sk
 			ctx.onEnd = function()
 				sk.jumpH = nil
+				if e.model.Parent and e.model:GetAttribute("ActionState") == "Hidden" then
+					e.model:SetAttribute("ActionState", "Chase")
+				end
 			end
 			EA.faceTo(e, ctx:targetPos())
-			api.playAnim(e, "Bash", 0.5, true)
-			local g0 = ground(e.pos)
-			ctx:fx("crouch", { pos = g0, dur = AX.crouch, r = e.H * 0.45 })
-			if not ctx:at(AX.crouch) then
+			api.playAnim(e, "Bash", 0.6, true)
+			ctx:fx("gather", { dur = AX.gather })
+			if not ctx:at(AX.gather) then
 				return
 			end
-			api.playAnim(e, "Rising", 0.9, true)
-			ctx:fx("launch", { pos = g0 })
-			local apexT = AX.crouch + AX.rise
-			local h0 = 0
-			local goalH = 0
-			local struck = false
-			local landT = nil
-			local fallFrom = 0
-			ctx.onTick = function(dt, t)
+			ctx:fx("vanish", { pos = e.root.Position })
+			ctx:pose("Hidden")
+			if not ctx:at(AX.gather + AX.hidden) then
+				return
+			end
+			-- reaparece acima do jogador (um pouco atras dele, de frente para ele)
+			local hoverUp = e.H * 0.55
+			local function place()
 				local tp = ctx:targetPos()
-				local gy = api.groundYAt(e.pos.X, e.pos.Z)
-				if t < apexT then
-					-- sobe ate a altura do alvo (corpo centrado no alvo), avancando ate ele
-					goalH = math.clamp(tp.Y - gy - e.H * 0.45, 4, AX.maxH)
-					local f = (t - AX.crouch) / AX.rise
-					local k = 1 - (1 - f) ^ 3
-					sk.jumpH = h0 + (goalH - h0) * k
-					local d = flat(tp - e.pos)
-					if d.Magnitude > e.H * 0.5 then
-						e.pos += d.Unit * math.min(d.Magnitude - e.H * 0.5, 60 * dt)
-					end
-					EA.faceTo(e, tp)
-				elseif not landT then
-					sk.jumpH = goalH
-					EA.faceTo(e, tp, dt * 4)
-				else
-					-- queda: acelera ate o chao
-					local f = math.clamp((t - landT) / 0.4, 0, 1)
-					sk.jumpH = fallFrom * (1 - f * f)
-				end
+				local back = unitFlat(e.pos - tp, V3(0, 0, 1))
+				local p = tp + back * 3
+				local gy = api.groundYAt(p.X, p.Z)
+				e.pos = V3(p.X, gy, p.Z)
+				sk.jumpH = math.max(0, tp.Y + hoverUp - gy - (e.hipOffset or 0))
+				EA.faceTo(e, tp)
 			end
-			if not ctx:at(apexT) then
+			place()
+			ctx.onTick = function()
+				place()
+			end
+			ctx:pose("Chase")
+			ctx:fx("appear", { pos = ctx:targetPos() + V3(0, hoverUp, 0) })
+			api.playAnim(e, "Overhead", 1.7, true)
+			local strikeT = AX.gather + AX.hidden + 0.36
+			if not ctx:at(strikeT) then
 				return
 			end
-			api.playAnim(e, "Overhead", 1.5, true)
-			-- quadro do corte (Overhead 0.6 s / ritmo)
-			if not ctx:at(apexT + 0.3) then
-				return
-			end
-			local look = unitFlat(e.root.CFrame.LookVector)
-			local c = e.root.Position + look * (e.H * 0.5) + V3(0, e.H * 0.1, 0)
-			ctx:fx("cut", { pos = c, dir = look })
-			for _, info in ipairs(EA.playersInSphere(c, AX.reachH)) do
-				if ctx:hitPlayer(info.player, AX.dmg, "exec", nil, true) then
-					struck = true
-					-- crava o jogador no chao: velocidade para baixo + leve recuo
-					info.root.AssemblyLinearVelocity = look * 20 + V3(0, -140, 0)
-					ctx:fx("spike", { player = info.player.Character, pos = info.root.Position })
-				end
-			end
-			if not ctx:at(apexT + 0.55) then
-				return
-			end
-			landT = ctx:elapsed()
-			fallFrom = sk.jumpH or goalH
-			if not ctx:at(landT + 0.4) then
-				return
-			end
-			sk.jumpH = nil
 			ctx.onTick = nil
+			local look = unitFlat(e.root.CFrame.LookVector)
+			local c = e.root.Position + look * 4 - V3(0, e.H * 0.35, 0)
+			ctx:fx("cut", { pos = c, dir = look })
+			local victim = nil
+			for _, info in ipairs(EA.playersInSphere(c, AX.hitR)) do
+				if ctx:hitPlayer(info.player, AX.dmg, "exec", nil, true) then
+					victim = victim or info
+					-- direto para baixo (nao sai do territorio): a queda e vertical
+					info.root.AssemblyLinearVelocity = V3(0, -AX.slam, 0)
+					ctx:fx("smash", { victim = info.player.Character, speed = AX.slam })
+				end
+			end
+			-- ele despenca logo depois
+			local fallFrom = sk.jumpH or 0
+			local t0 = ctx:elapsed()
+			ctx.onTick = function(dt, t)
+				local f = math.clamp((t - t0 - 0.15) / 0.55, 0, 1)
+				sk.jumpH = fallFrom * (1 - f * f)
+			end
+			-- impacto do jogador no chao: quando o corpo chegar ao solo (ou no limite de tempo)
+			if victim then
+				local deadline = ctx:elapsed() + 1.6
+				while ctx:elapsed() < deadline do
+					if not ctx:at(ctx:elapsed() + 0.05) then
+						return
+					end
+					local r = victim.root
+					if not r.Parent then
+						break
+					end
+					local g = EA.groundAt(r.Position, api.groundYAt(r.Position.X, r.Position.Z), true)
+					if r.Position.Y - g.Y < 4.5 then
+						break
+					end
+				end
+				local r = victim.root
+				local g = EA.groundAt(r.Position + V3(0, 2, 0), api.groundYAt(r.Position.X, r.Position.Z))
+				ctx:fx("crater", { pos = g, r = AX.craterR })
+				ctx:hitSphere(g + V3(0, 2, 0), AX.craterR * 0.5, AX.craterDmg, "crater", { push = true, heavy = true })
+			end
+			if not ctx:at(t0 + 0.75) then
+				return
+			end
+			ctx.onTick = nil
+			sk.jumpH = nil
 			local lp = ground(e.pos)
-			ctx:fx("land", { pos = lp, r = AX.landR, struck = struck })
-			ctx:hitSphere(lp + V3(0, 1.5, 0), AX.landR, AX.landDmg, "land", { push = true })
-			ctx:at(landT + 0.4 + 0.5)
-			ctx.recover = 0.45
+			ctx:fx("land", { pos = lp })
+			ctx:at(ctx:elapsed() + 0.45)
+			ctx.recover = 0.4
 		end,
 	})
 

@@ -269,9 +269,10 @@ S.E03.combos = {
 S.E03.antiAir = "AntiAirSlam"
 -- poderes do Colosso (EnemyAbilitiesLava): ambos so contra jogador no ar
 S.E03.powers = {
-	{ id = "MeteorIntercept", cd = 9, minD = 0, maxD = 90, chance = 0.6 },
-	{ id = "MagmaExecution", cd = 11, minD = 0, maxD = 40, chance = 0.55 },
+	{ id = "MeteorIntercept", cd = 9, minD = 0, maxD = 160, chance = 0.6 },
+	{ id = "MagmaExecution", cd = 11, minD = 0, maxD = 160, chance = 0.55 }, -- alcance 4x
 }
+S.E03.ai.sight = 2.8 -- enxerga voadores longe (alcance dos poderes aereos)
 -- Lava boss — Ignivar: foice (ceifa longa, giro), cauda (chicote invertido, martelo) e asas
 S.E04.combos = {
 	{ "Reap", "SpinRev", "M_E04_GiroFoice" }, { "M_E04_Ceifa", "TailSlam" }, { "TailLash", "SpinRev", "LeapSlam" },
