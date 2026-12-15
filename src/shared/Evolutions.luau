@@ -90,7 +90,7 @@ E.LIST = {
 		plunge = "T2_PetalDive",
 		fx = { core = Color3.fromRGB(255, 240, 255), a = Color3.fromRGB(255, 90, 190), a2 = Color3.fromRGB(255, 180, 230), b = Color3.fromRGB(170, 40, 130) },
 		aura = "petalStorm",
-		desc = "Expressivo: giros amplos e uma chuva continua de petalas.",
+		desc = "Giros amplos. Ramos de cerejeira se abrem a cada avanço.",
 	},
 	{
 		id = "Evo3",
@@ -283,4 +283,5 @@ end
 ---------------------------------------------------------------------------
 E.NAME = { min = 3, max = 20, cooldown = 60 }
 
+E.AIR_BOOST = { speed=1.6, duration=2, cost=20, cooldown=8 }
 return E

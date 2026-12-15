@@ -13,6 +13,8 @@ local EvoAbilities = require(ReplicatedStorage:WaitForChild("EvoAbilities"))
 local AdminAllowlist = require(script.Parent:WaitForChild("AdminAllowlist"))
 
 local S = {}
+local fire=require(script:WaitForChild("Caldera"))
+S.bladeHit=fire.blade
 local api = nil
 local busy = {} -- [player] = ctx
 local cds = {} -- [player] = { [abilityId] = os.clock pronto }
@@ -214,6 +216,7 @@ function Ctx:hitRadius(pos: Vector3, r: number, mult: number, key: string, opts)
 				end
 				if okCap and self:hit(e, mult, key, opts.heavy, if opts.push then flat(d) else nil) > 0 then
 					n += 1
+					if opts.ignite then fire.impact(self,e) end
 				end
 			end
 		end
@@ -516,7 +519,8 @@ RUN.VolcanicLeap = function(ctx)
 	if not ctx:at(ab.crouchT + ab.airT) then
 		return
 	end
-	local n = ctx:hitRadius(land, ab.impactR, ab.dmgImpact, "impact", { heavy = true, push = true })
+	fire.coat(ctx)
+	local n = ctx:hitRadius(land, ab.impactR, ab.dmgImpact, "impact", { heavy = true, push = true, ignite = true })
 	ctx:fx("impact", { pos = land, hits = n, r = ab.impactR })
 	-- erupcao: os geiseres saem em anel logo depois (dano separado, inclusive para quem estava na borda)
 	if not ctx:at(ab.crouchT + ab.airT + ab.eruptT) then
@@ -624,7 +628,8 @@ RUN.MeteorShower = function(ctx)
 			api.vfx:FireAllClients("EvoAb", p, ab.color, ab.id .. ":chunk", { caster = player, from = apex, pos = p, dur = ab.fallDur, i = i, r = ab.chunkR, token = ctx.token })
 			task.delay(ab.fallDur, function()
 				if player.Parent then
-					ctx:hitRadius(p, ab.chunkR, ab.dmgChunk, "chunk" .. i, { counter = "meteor", max = ab.maxChunkHits })
+					ctx:hitRadius(p, ab.chunkR, ab.dmgChunk, "chunk" .. i, { counter = "meteor", max = ab.maxChunkHits, ignite=true })
+					fire.field(ctx,groundAt(p),false)
 				end
 			end)
 			task.wait(gaps[i])
@@ -688,7 +693,8 @@ RUN.MagmaColossalSword = function(ctx)
 		ctx:hit(tgt, ab.dmgDirect, "direct", true, nil)
 	end
 	-- explosao (uma vez por inimigo, chave separada do acerto direto)
-	ctx:hitRadius(ground, blastR, ab.dmgBlast, "blast", { heavy = true, push = true })
+	fire.field(ctx,ground,true)
+	ctx:hitRadius(ground, blastR, ab.dmgBlast, "blast", { heavy = true, push = true, ignite=true })
 	ctx:fx("impact", { pos = ground, r = blastR })
 	if not ctx:at(ab.descendT) then
 		return
@@ -1317,7 +1323,7 @@ function S.request(player: Player, slot: number, hint)
 	end
 	local evo = api.Progression.evoOf(player)
 	local ab = evo and EvoAbilities.get(evo.index, math.floor(slot))
-	if not ab then
+	if not ab or not api.Progression.canCast(player,ab.id) then
 		return
 	end
 	local now = os.clock()
@@ -1338,7 +1344,7 @@ function S.request(player: Player, slot: number, hint)
 	local noCd = player:GetAttribute("AdminNoCooldown") == true and AdminAllowlist.isAdmin(player)
 	local cdNow = if noCd then 0 else ab.cd
 	cds[player][ab.id] = now + cdNow
-	player:SetAttribute("AbReady" .. ab.slot, Workspace:GetServerTimeNow() + cdNow)
+	player:SetAttribute("Ready_" .. ab.id, Workspace:GetServerTimeNow() + cdNow)
 	tokenSeq += 1
 	local ctx = setmetatable({
 		player = player, char = char, root = root, hum = hum, ab = ab, token = tokenSeq,
@@ -1396,6 +1402,7 @@ end
 
 function S.init(a)
 	api = a
+	fire.init(a)
 	for _, p in ipairs(Players:GetPlayers()) do
 		watchPlayer(p)
 	end

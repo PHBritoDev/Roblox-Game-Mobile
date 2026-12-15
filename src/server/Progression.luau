@@ -12,6 +12,7 @@ local Evolutions = require(ReplicatedStorage:WaitForChild("Evolutions"))
 local WorldRegions = require(ReplicatedStorage:WaitForChild("WorldRegions"))
 local AdminAllowlist = require(script.Parent:WaitForChild("AdminAllowlist"))
 
+local Inventory=require(script.Parent:WaitForChild("Inventario"))
 local P = {}
 local EN = Evolutions.ENERGY
 
@@ -88,10 +89,7 @@ function P.unlockedCount(player)
 	if not d then
 		return 0
 	end
-	if P.isAdmin(player) then
-		return #Evolutions.LIST
-	end
-	return Evolutions.unlockedCount(d.level)
+	return math.max(d.unlocked or 0,Evolutions.unlockedCount(d.level))
 end
 
 function P.echoOf(player)
@@ -168,7 +166,10 @@ local function publishProgress(player)
 	player:SetAttribute("XP", d.xp)
 	player:SetAttribute("XPNext", if d.level >= Evolutions.MAX_LEVEL then 0 else Evolutions.xpToNext(d.level))
 	player:SetAttribute("Evo", d.evo)
-	player:SetAttribute("EvoUnlocked", P.unlockedCount(player))
+	local unlocked=P.unlockedCount(player)
+ player:SetAttribute("EvoUnlocked",unlocked)
+ Inventory.publish(player,d,unlocked)
+ if d.echo and Evolutions.ECHO_BY_ID[d.echo].evo~=d.evo then d.echo=nil end
 	player:SetAttribute("EchoEquipped", d.echo or "")
 	local owned = {}
 	for id in pairs(d.echoes) do
@@ -193,7 +194,8 @@ local function applyToCharacter(player)
 	local ev = P.evoOf(player)
 	local skins = ReplicatedStorage:FindFirstChild("EnemySkins")
 	local hasSkin = ev and skins and skins:FindFirstChild(ev.skin) ~= nil
-	char:SetAttribute("Evo", if ev then ev.index else 0)
+	if char:GetAttribute("Evo")~=(if ev then ev.index else 0) then char:SetAttribute("LavaEdgeUntil",nil) end
+ char:SetAttribute("Evo", if ev then ev.index else 0)
 	char:SetAttribute("Skin", if hasSkin then ev.skin else nil)
 	char:SetAttribute("SkinH", if hasSkin then ev.height / (ev.bodyFrac or 1) else nil)
 	char:SetAttribute("Flying", false)
@@ -202,6 +204,8 @@ local function applyToCharacter(player)
 		l.flying = false
 	end
 	player:SetAttribute("Flying", false)
+	player:SetAttribute("AirBoostUntil",nil)
+	if l then l.boostEnd=nil l.boostPos=nil end
 end
 P.applyToCharacter = applyToCharacter
 
@@ -244,6 +248,7 @@ end
 
 local function sanitize(raw)
 	local d = defaults()
+ Inventory.read(d,if type(raw)=="table" then raw else {})
 	if type(raw) ~= "table" then
 		return d
 	end
@@ -270,40 +275,50 @@ end
 
 local function load(player)
 	local raw
+ local loaded=false
 	if store then
 		for attempt = 1, 3 do
 			local ok, res = pcall(function()
 				return store:GetAsync("u_" .. player.UserId)
 			end)
 			if ok then
-				raw = res
+				loaded=true
+    raw = res
 				break
 			end
 			task.wait(attempt)
 		end
 	end
 	local d = sanitize(raw)
-	-- evolucao salva acima do desbloqueado (ex.: estava como admin) volta para a maior permitida
-	if not P.isAdmin(player) and d.evo > Evolutions.unlockedCount(d.level) then
-		d.evo = Evolutions.unlockedCount(d.level)
-	end
+ d.loaded=loaded
+ -- Preserva a forma já salva pelo proprietário sem liberar itens para teste.
+ d.unlocked=if P.isAdmin(player) then math.clamp(math.floor(tonumber(type(raw)=="table" and raw.unlocked or nil) or d.evo),0,#Evolutions.LIST) else 0
+ d.evo=math.min(d.evo,math.max(d.unlocked,Evolutions.unlockedCount(d.level)))
 	return d
 end
 
 local function save(player)
 	local d = data[player]
-	if not d or not store then
-		return
-	end
-	d.essence = tonumber(player:GetAttribute("Essence")) or d.essence
-	local payload = {
-		level = d.level, xp = d.xp, essence = d.essence, evo = d.evo, echoes = d.echoes, echo = d.echo,
-		name = d.name, region = d.region,
-	}
-	pcall(function()
-		store:SetAsync("u_" .. player.UserId, payload)
-	end)
-	d.dirty = false
+ if not d or not store or not d.loaded then return end
+ if d.saving then
+  repeat task.wait(.08) until not d.saving
+  if data[player]~=d then return end
+ end
+ d.saving=true
+ d.dirty=false
+ d.essence=tonumber(player:GetAttribute("Essence")) or d.essence
+ local payload={
+  level=d.level,xp=d.xp,essence=d.essence,evo=d.evo,echoes=table.clone(d.echoes),echo=d.echo,
+  name=d.name,region=d.region,unlocked=d.unlocked,purchases=table.clone(d.purchases),equipped=table.clone(d.equipped)
+ }
+ local ok
+ for n=1,3 do
+  ok=pcall(function() store:SetAsync("u_"..player.UserId,payload) end)
+  if ok then break end
+  task.wait(n)
+ end
+ d.saving=false
+ if not ok then d.dirty=true warn("Falha ao salvar progresso",player.UserId) end
 end
 P.save = save
 
@@ -314,6 +329,7 @@ function P.onPlayerAdded(player)
 		return
 	end
 	data[player] = d
+ player:SetAttribute("ShopPersistent",d.loaded)
 	if d.essence then
 		player:SetAttribute("Essence", d.essence)
 	end
@@ -345,13 +361,63 @@ end
 ---------------------------------------------------------------------------
 local ALLOWED_NAME = "^[%w _%-%.]+$"
 
+local function visit(player)
+ local char=player.Character
+ local hum=char and char:FindFirstChildOfClass("Humanoid")
+ local root=char and char:FindFirstChild("HumanoidRootPart")
+ if not hum or not root or hum.Health<=0 then return false,"Aguarde o renascimento." end
+ if char:GetAttribute("GrabbedByEnemy") or (char:GetAttribute("AbilityLock") or 0)>workspace:GetServerTimeNow() or root.Anchored then
+  return false,"Termine o movimento primeiro."
+ end
+ local prompt=workspace:FindFirstChild("UpgradeHousePrompt",true)
+ if not prompt or not prompt.Parent:IsA("BasePart") then return false,"A loja está abrindo." end
+ local pad=prompt.Parent
+ local target=pad.Position+Vector3.new(3,hum.HipHeight+root.Size.Y/2-pad.Size.Y*.5+.7,0)
+ if (root.Position-target).Magnitude>9 then
+  P.requestFly(player,false)
+  root.AssemblyLinearVelocity=Vector3.zero
+  root.AssemblyAngularVelocity=Vector3.zero
+  char:PivotTo(CFrame.lookAt(target,target-Vector3.xAxis))
+  local l=live[player]
+  if l then l.lastValid=target l.boostEnd=nil l.boostPos=nil end
+ end
+ return true
+end
+function P.canCast(p,id)
+ return Inventory.active(data[p],id,P.unlockedCount(p))
+end
+
 function P.request(player, action, arg)
 	local d = data[player]
 	if not d then
 		return false, "Carregando perfil..."
 	end
 	local admin = P.isAdmin(player)
-	if action == "SetEvo" then
+	if action=="VisitShop" then return visit(player) end
+ if (action=="SetName" or action=="ResetName") and not admin then return false,"Sem permissão." end
+ if action=="BuyItem" or action=="EquipItem" or action=="RemoveItem" then
+  if not d.loaded and not game:GetService("RunService"):IsStudio() then return false,"Perfil indisponível. Entre de novo." end
+  if action~="BuyItem" and player.Character and (player.Character:GetAttribute("AbilityLock") or 0)>workspace:GetServerTimeNow() then return false,"Aguarde o fim do poder." end
+  local ok,msg,left=Inventory.change(d,P.unlockedCount(player),action,arg,tonumber(player:GetAttribute("Essence")) or 0)
+  if not ok then return false,msg end
+  if left then player:SetAttribute("Essence",left) end
+  if action=="RemoveItem" and player.Character then
+   if arg=="VolcanicLeap" then player.Character:SetAttribute("LavaEdgeUntil",nil) end
+   if arg=="DemonWeaponEmpower" then player:SetAttribute("AxeEmpowerUntil",nil) player.Character:SetAttribute("WeaponScale",nil) end
+  end
+  d.dirty=true
+  publishProgress(player)
+  if not d.queued then
+   d.queued=true
+   task.delay(5,function()
+    d.queued=nil
+    if data[player]==d and d.dirty then save(player) end
+   end)
+  end
+  return true,msg
+ end
+ if action == "SetEvo" then
+  if player.Character and (player.Character:GetAttribute("AbilityLock") or 0)>workspace:GetServerTimeNow() then return false,"Aguarde o fim do poder." end
 		local i = tonumber(arg)
 		if not i or i ~= math.floor(i) or i < 0 or i > #Evolutions.LIST then
 			return false, "Evolucao invalida"
@@ -379,9 +445,7 @@ function P.request(player, action, arg)
 		if ec.evo > P.unlockedCount(player) then
 			return false, "Desbloqueie a evolucao primeiro"
 		end
-		if admin then
-			return false, "Admin: todos os Ecos ja estao liberados para teste"
-		end
+		if ec.evo~=d.evo then return false,"Use a evolução deste Eco." end
 		local es = tonumber(player:GetAttribute("Essence")) or 0
 		if es < ec.price then
 			return false, "Essencia insuficiente"
@@ -403,13 +467,12 @@ function P.request(player, action, arg)
 		if not ec then
 			return false, "Eco invalido"
 		end
-		if not d.echoes[ec.id] and not admin then
+		if ec.evo~=d.evo or ec.evo>P.unlockedCount(player) then return false,"Use a evolução deste Eco." end
+  if not d.echoes[ec.id] then
 			return false, "Compre o Eco primeiro"
 		end
-		d.echo = ec.id
-		if not admin then
-			d.dirty = true
-		end
+		d.echo=ec.id
+  d.dirty=true
 		publishProgress(player)
 		return true
 	elseif action == "SetName" then
@@ -455,6 +518,9 @@ function P.request(player, action, arg)
 			return false, "Nivel invalido"
 		end
 		d.level = math.clamp(math.floor(lv), 1, Evolutions.MAX_LEVEL)
+  d.unlocked=0
+  d.dirty=true
+  if d.evo>P.unlockedCount(player) then d.evo=P.unlockedCount(player) applyToCharacter(player) end
 		d.xp = 0
 		publishProgress(player)
 		return true
@@ -486,11 +552,74 @@ local function groundBelow(char, pos, maxD)
 end
 P.groundBelow = groundBelow
 
+local boost=Evolutions.AIR_BOOST
+local boostEvent=ReplicatedStorage:FindFirstChild("EvoAirBoost") or Instance.new("RemoteEvent")
+boostEvent.Name="EvoAirBoost"
+boostEvent.Parent=ReplicatedStorage
+local function clearBoost(p,l)
+ l.boostEnd=nil
+ l.boostPos=nil
+ p:SetAttribute("AirBoostUntil",nil)
+end
+local function within(pos,order)
+ if WorldRegions.inSakura(pos) then return true end
+ for _,r in WorldRegions.LIST do
+  local d=pos-r.origin
+  if math.abs(d.X)<=r.half and math.abs(d.Z)<=r.half and r.order<=order then return true end
+ end
+ return false
+end
+local function corridor(char,a,b,order)
+ local delta=b-a
+ if delta.Magnitude>55 then return false end
+ local count=math.max(1,math.ceil(delta.Magnitude/3))
+ for j=0,count do
+  if not within(a:Lerp(b,j/count),order) then return false end
+ end
+ if delta.Magnitude<.02 then return true end
+ local rp=RaycastParams.new()
+ rp.RespectCanCollide=true
+ rp.FilterDescendantsInstances={char,Workspace:FindFirstChild("DreamcoreRPGEnemies")}
+ return not Workspace:Spherecast(a,1.25,delta,rp)
+end
+boostEvent.OnServerEvent:Connect(function(p)
+ local l,d=live[p],data[p]
+ local now=os.clock()
+ if not l or not d or not l.flying or now<(l.boostNext or 0) or now<(l.checkNext or 0) then return end
+ l.checkNext=now+.2
+ local ev=P.evoOf(p)
+ local char=p.Character
+ local root=char and char:FindFirstChild("HumanoidRootPart")
+ local hum=char and char:FindFirstChildOfClass("Humanoid")
+ if not root or not hum or hum.Health<=0 or not ev or not ev.fly or char:GetAttribute("AbilityFlying") or (char:GetAttribute("AbilityLock") or 0)>Workspace:GetServerTimeNow() then return end
+ local pos=root.Position
+ local alt,found=groundBelow(char,pos,ev.fly.maxAlt+80)
+ if not found or alt>ev.fly.maxAlt or not within(pos,d.region) or not P.spendEnergy(p,boost.cost) then return end
+ l.boostPos=pos
+ l.boostEnd=now+boost.duration
+ l.boostNext=now+boost.cooldown
+ local t=Workspace:GetServerTimeNow()
+ p:SetAttribute("AirBoostReady",t+boost.cooldown)
+ p:SetAttribute("AirBoostUntil",t+boost.duration)
+end)
+local function validateBoost(p,l,d,root,ev,alt,now)
+ if not l.boostEnd then return end
+ local a,b=l.boostPos,root.Position
+ local v=root.AssemblyLinearVelocity
+ local ok=corridor(root.Parent,a,b,d.region) and alt<=ev.fly.maxAlt+2
+ if not ok or not corridor(root.Parent,b,b+v*.14,d.region) then
+  clearBoost(p,l)
+  if not ok then root.CFrame=CFrame.new(a)*root.CFrame.Rotation end
+  root.AssemblyLinearVelocity=Vector3.zero
+ elseif now>=l.boostEnd then clearBoost(p,l)
+ else l.boostPos=b end
+end
 local function setFlying(player, on, reason)
 	local l = live[player]
 	if not l then
 		return
 	end
+	if not on then clearBoost(player,l) end
 	l.flying = on
 	l.flyT = 0
 	player:SetAttribute("Flying", on)
@@ -600,6 +729,7 @@ function P.tick()
 				else
 					alt = 0
 				end
+				validateBoost(player,l,d,root,ev,alt,now)
 				if alt > ev.fly.maxAlt + 4 then
 					l.altT += STEP
 				else

@@ -475,7 +475,7 @@ local function refresh()
 		local st, txt, col
 		if ec.id == eq then
 			st, txt, col = "equipped", "Equipado", Color3.fromRGB(70, 130, 90)
-		elseif owned[ec.id] or admin then
+		elseif owned[ec.id] then
 			st, txt, col = "equip", "Equipar", Color3.fromRGB(90, 60, 130)
 		elseif ec.evo <= unlocked then
 			st, txt, col = "buy", ("Comprar %d"):format(ec.price), Color3.fromRGB(150, 110, 50)
@@ -496,11 +496,14 @@ for _, a in ipairs({ "Level", "XP", "XPNext", "Evo", "EvoUnlocked", "IsAdmin", "
 		end
 	end)
 end
-openBtn.Activated:Connect(function()
-	panel.Visible = not panel.Visible
-	if panel.Visible then
-		refresh()
-	end
+openBtn.Visible=false
+local rootUI=player:WaitForChild("PlayerGui")
+rootUI:GetAttributeChangedSignal("Janela"):Connect(function()
+ panel.Visible=rootUI:GetAttribute("Janela")=="Perfil" and player:GetAttribute("IsAdmin")==true
+ if panel.Visible then refresh() end
+end)
+panel:GetPropertyChangedSignal("Visible"):Connect(function()
+ if not panel.Visible and rootUI:GetAttribute("Janela")=="Perfil" then rootUI:SetAttribute("Janela",nil) end
 end)
 pages.Evolucoes.Visible = true
 tabs.Evolucoes.BackgroundColor3 = Color3.fromRGB(150, 80, 150)

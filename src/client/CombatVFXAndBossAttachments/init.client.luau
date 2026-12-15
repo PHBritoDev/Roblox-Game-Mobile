@@ -353,7 +353,10 @@ CombatVFXEvent.OnClientEvent:Connect(function(kind, pos, color, arg1, arg2)
 	end
 end)
 
+local impulso = require(script:WaitForChild("Impulsos"))
 localSignal.Event:Connect(function(kind, pos)
+	if kind ~= "PlayerJump" and kind ~= "DoubleJump" and kind ~= "PlayerLand" then return end
+	if impulso(game:GetService("Players").LocalPlayer.Character, kind) then return end
 	if kind == "DoubleJump" then
 		spawnShockwave(pos, Color3.fromRGB(255, 212, 238), 1.05, 0.32, 60)
 		spawnPetalBurst(pos, Color3.fromRGB(255, 192, 228), 6, 6.0)
@@ -605,152 +608,6 @@ local function spawnGrabCue(pos, color, dir)
 	spawnDashStreak(pos + Vector3.new(0, 3, 0), dir, color, 1.3)
 end
 
--- Auras do evento Aurora (intensidade por hierarquia) e da Furia do chefe
-local AURA_TEX = "rbxasset://textures/particles/sparkles_main.dds"
-local auraState = {}
-local function ensureAura(model, kind, tier)
-	local torso = model:FindFirstChild("Rig_Torso", true)
-	if not torso then return end
-	auraState[model] = auraState[model] or {}
-	local st = auraState[model]
-	if st[kind] then return end
-	local holder = Instance.new("Attachment")
-	holder.Name = "Aura_" .. kind
-	holder.Parent = torso
-	local pe = Instance.new("ParticleEmitter")
-	pe.Texture = AURA_TEX
-	pe.LightEmission = if kind == "Fury" then 0.15 else 0.75
-	pe.LightInfluence = 0
-	pe.Speed = NumberRange.new(1.2, 3.2)
-	pe.SpreadAngle = Vector2.new(180, 180)
-	pe.Acceleration = Vector3.new(0, if kind == "Fury" then 4.5 else 2.2, 0)
-	pe.Lifetime = NumberRange.new(0.6, 1.3)
-	pe.Drag = 1.5
-	local okQ, quality = pcall(function() return UserSettings().GameSettings.SavedQualityLevel.Value end)
-	quality = if okQ then quality else 0
-	local lowQ = quality > 0 and quality <= 4
-	if kind == "Aurora" then
-		local cA, cB = Color3.fromRGB(176, 92, 255), Color3.fromRGB(96, 230, 214)
-		pe.Color = ColorSequence.new(cA, cB)
-		pe.Rate = (({ [2] = 4, [3] = 7, [4] = 12, [5] = 18 })[tier] or 5) * (if lowQ then 0.5 else 1)
-		local sz = ({ [2] = 0.5, [3] = 0.7, [4] = 1.0, [5] = 1.3 })[tier] or 0.6
-		pe.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, sz), NumberSequenceKeypoint.new(1, 0) })
-		pe.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.3), NumberSequenceKeypoint.new(1, 1) })
-		if tier >= 4 then
-			local pl = Instance.new("PointLight")
-			pl.Color = cA
-			pl.Range = 10 + tier * 2
-			pl.Brightness = 0.8
-			pl.Parent = holder
-		end
-	else
-		-- Furia HD: chamas em flipbook envolvendo todo o corpo (bracos, pernas, cabeca e arma), fluidas e sem fumaca.
-		-- Divindade Suprema: luz celeste branco-dourada; Rei Sakura: chama rosa-carmesim.
-		local sky = model:GetAttribute("Biome") == "Sky"
-		local cCore = if sky then Color3.fromRGB(255, 255, 255) else Color3.fromRGB(255, 220, 236)
-		local cA = if sky then Color3.fromRGB(255, 236, 190) else Color3.fromRGB(255, 50, 120)
-		local cB = if sky then Color3.fromRGB(255, 196, 110) else Color3.fromRGB(120, 0, 40)
-		for _, part in ipairs(model:GetDescendants()) do
-			if part:IsA("BasePart") and part.Name:sub(1, 4) == "Rig_" and part.Transparency < 0.9 then
-				local big = part.Name == "Rig_Torso" or part.Name == "Rig_Head"
-				local fl = Instance.new("ParticleEmitter")
-				fl.Name = "FuryFlameHD"
-				fl.Texture = if sky then "rbxassetid://122886822363630" else "rbxassetid://76209386335632"
-				fl.FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4
-				fl.FlipbookMode = Enum.ParticleFlipbookMode.Loop
-				fl.FlipbookFramerate = NumberRange.new(20, 28)
-				fl.FlipbookStartRandom = true
-				fl.LightEmission = 1
-				fl.LightInfluence = 0
-				fl.Brightness = if sky then 5 else 3
-				fl.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, cCore), ColorSequenceKeypoint.new(0.3, cA), ColorSequenceKeypoint.new(1, cB) })
-				local s = math.clamp(part.Size.Magnitude * (if big then 0.45 else 0.55), 1.2, 4.5)
-				fl.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, s * 0.7), NumberSequenceKeypoint.new(0.5, s), NumberSequenceKeypoint.new(1, s * 0.25) })
-				fl.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.3), NumberSequenceKeypoint.new(0.6, 0.5), NumberSequenceKeypoint.new(1, 1) })
-				fl.Lifetime = NumberRange.new(0.3, 0.55)
-				fl.Rate = (if big then 18 else 10) * (if lowQ then 0.5 else 1)
-				fl.Speed = NumberRange.new(0.5, 1.5)
-				fl.Acceleration = Vector3.new(0, 9, 0)
-				fl.VelocityInheritance = 0.35
-				fl.Rotation = NumberRange.new(-12, 12)
-				fl.RotSpeed = NumberRange.new(-25, 25)
-				fl.Shape = Enum.ParticleEmitterShape.Box
-				fl.ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume
-				fl.Parent = part
-			end
-		end
-		pe.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, cA), ColorSequenceKeypoint.new(1, cB) })
-		pe.LightEmission = 1
-		pe.Rate = if lowQ then 8 else 14
-		pe.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.6), NumberSequenceKeypoint.new(1, 0) })
-		pe.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.15), NumberSequenceKeypoint.new(1, 1) })
-		local pl = Instance.new("PointLight")
-		pl.Color = cA
-		pl.Range = 22
-		pl.Brightness = 1.8
-		pl.Parent = holder
-		-- olhos mais brilhantes
-		local head = model:FindFirstChild("Rig_Head", true)
-		if head then
-			for _, sx in ipairs({ -0.32, 0.32 }) do
-				local eye = basePart(Enum.PartType.Ball, if sky then Color3.fromRGB(255, 255, 255) else Color3.fromRGB(255, 60, 90), Enum.Material.Neon, 0)
-				eye.Name = "FuryEye"
-				eye.Size = Vector3.new(0.38, 0.22, 0.2)
-				eye.Massless = true
-				eye.CFrame = head.CFrame * CFrame.new(sx * head.Size.X, head.Size.Y * 0.08, -head.Size.Z * 0.44) -- embutido no rosto, nao flutuando
-				local w = Instance.new("WeldConstraint")
-				w.Part0 = head
-				w.Part1 = eye
-				w.Parent = eye
-				eye.Anchored = false
-				eye.Parent = head
-			end
-		end
-	end
-	pe.Parent = holder
-	st[kind] = holder
-end
-local function removeAura(model, kind)
-	local st = auraState[model]
-	if st and st[kind] then
-		st[kind]:Destroy()
-		st[kind] = nil
-		if kind == "Fury" then
-			for _, d in ipairs(model:GetDescendants()) do
-				if d.Name == "FuryEye" or d.Name == "FuryFlameHD" then d:Destroy() end
-			end
-		end
-	end
-end
-
-task.spawn(function()
-	while true do
-		local enemies = Workspace:FindFirstChild("DreamcoreRPGEnemies")
-		local cam = Workspace.CurrentCamera
-		if enemies and cam then
-			for _, m in ipairs(enemies:GetChildren()) do
-				local root = m:FindFirstChild("HumanoidRootPart")
-				local alive = (tonumber(m:GetAttribute("Health")) or 0) > 0
-				local near = root and (root.Position - cam.CFrame.Position).Magnitude < 220
-				local tier = tonumber(m:GetAttribute("EnemyTier")) or 2
-				if alive and near and m:GetAttribute("AuroraAura") == true then
-					ensureAura(m, "Aurora", tier)
-				else
-					removeAura(m, "Aurora")
-				end
-				if alive and near and m:GetAttribute("BossFury") == true then
-					ensureAura(m, "Fury", tier)
-				else
-					removeAura(m, "Fury")
-				end
-			end
-		end
-		for m in pairs(auraState) do
-			if not m.Parent then auraState[m] = nil end
-		end
-		task.wait(0.5)
-	end
-end)
 
 local function enemyModelNear(pos)
 	local enemies = Workspace:FindFirstChild("DreamcoreRPGEnemies")
@@ -817,23 +674,6 @@ CombatVFXEvent.OnClientEvent:Connect(function(kind, pos, color, arg1, arg2)
 	elseif kind == "ThrowImpact" then
 		spawnCoreFlash(pos, Color3.fromRGB(255, 240, 220), 1, 8, 0.3, true)
 		spawnPetalBurst(pos, Color3.fromRGB(255, 190, 220), 10, 6)
-	elseif kind == "BossFury" then
-		local dur = tonumber(arg1) or 1.6
-		spawnCoreFlash(pos, Color3.fromRGB(30, 0, 12), 3, 22, dur * 0.6, false)
-		task.delay(dur * 0.55, function()
-			spawnShockwave(pos - Vector3.new(0, 5, 0), Color3.fromRGB(220, 20, 60), 4.0, 0.7, 240)
-			spawnCoreFlash(pos, Color3.fromRGB(255, 50, 80), 4, 30, 0.45, true)
-			local lp = Players.LocalPlayer
-			local root = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
-			if root and (root.Position - pos).Magnitude < 120 then
-				local cc = Instance.new("ColorCorrectionEffect")
-				cc.TintColor = Color3.fromRGB(255, 170, 180)
-				cc.Contrast = 0.2
-				cc.Saturation = -0.15
-				cc.Parent = game:GetService("Lighting")
-				TweenService:Create(cc, TweenInfo.new(1.4), { TintColor = Color3.new(1, 1, 1), Contrast = 0, Saturation = 0 }):Play()
-				task.delay(1.5, function() cc:Destroy() end)
-			end
-		end)
+
 	end
 end)

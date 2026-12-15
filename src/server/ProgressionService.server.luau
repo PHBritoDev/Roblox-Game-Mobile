@@ -64,17 +64,20 @@ end)
 for _, p in ipairs(Players:GetPlayers()) do
 	task.spawn(Progression.onPlayerAdded, p)
 end
-Players.PlayerRemoving:Connect(function(p)
-	lastCall[p] = nil
-	lastFly[p] = nil
-	Progression.onPlayerRemoving(p)
-end)
-
+local pending={}
+local function finish(p)
+ if pending[p] then return end
+ pending[p]=true
+ lastCall[p]=nil
+ lastFly[p]=nil
+ Progression.onPlayerRemoving(p)
+ pending[p]=nil
+end
+Players.PlayerRemoving:Connect(finish)
 game:BindToClose(function()
-	for _, p in ipairs(Players:GetPlayers()) do
-		task.spawn(Progression.save, p)
-	end
-	task.wait(2)
+ for _,p in Players:GetPlayers() do task.spawn(finish,p) end
+ local deadline=os.clock()+25
+ repeat task.wait(.1) until not next(pending) or os.clock()>deadline
 end)
 
 task.spawn(function()

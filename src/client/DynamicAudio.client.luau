@@ -181,14 +181,17 @@ task.spawn(function()
 	volBtn.TextColor3 = Color3.fromRGB(246, 224, 255)
 	volBtn.Text = "Audio: ON"
 	volBtn.Parent = hud
+volBtn.Visible=false
 	Instance.new("UICorner", volBtn).CornerRadius = UDim.new(0, 10)
-	volBtn.Activated:Connect(function()
+	local function switchAudio()
 		muted = not muted
 		musicGroup.Volume = if muted then 0 else 0.45
 		sfxGroup.Volume = if muted then 0 else 0.65
 		ambientGroup.Volume = if muted then 0 else 0.30
-		volBtn.Text = if muted then "Audio: OFF" else "Audio: ON"
-	end)
+ volBtn.Text=if muted then "Audio: OFF" else "Audio: ON"
+ hud.Parent:SetAttribute("SemAudio",muted)
+end
+hud.Parent:GetAttributeChangedSignal("TrocarAudio"):Connect(switchAudio)
 end)
 
 -- Inicia exploracao calma assim que a floresta fica Ready

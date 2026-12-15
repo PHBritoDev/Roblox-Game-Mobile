@@ -1617,14 +1617,11 @@ return function(E)
 		end
 		VFXKit.impact(g + V3(0, 3, 0), MAGMA, 3.2)
 		if near(g, 200) then
-			VFXKit.screenFlash(CORE_HOT, if me then 0.4 else 0.2, 0.3)
+			VFXKit.screenFlash(CORE_HOT, if me then 0.18 else 0.09, 0.18)
 		end
 		crater(token, g, math.min(R * 0.55, 34), { low = low, life = 3.6, debris = if low then 6 else 12, ignore = d.char,
 			rings = { { r = math.min(R * 0.3, 18), n = if low then 6 else 9, s = 1.1 }, { r = math.min(R * 0.55, 34), n = if low then 8 else 14, s = 1.4 } } })
-		VFXKit.shockRing(g + V3(0, 0.5, 0), R, MAGMA, 0.55)
-		task.delay(0.12, function()
-			VFXKit.shockRing(g + V3(0, 0.8, 0), R * 1.35, MAGMA_D, 0.75)
-		end)
+		-- A frente de pressão e os jatos da fenda são compostos em CalderaFX.
 		local fb = own(token, part({ Transparency = 1, Size = V3(6, 1, 6), CFrame = CF(g + V3(0, 1, 0)) }))
 		local burst = emitter(fb, {
 			Texture = TEX.AuraFlame, FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4, FlipbookMode = Enum.ParticleFlipbookMode.OneShot,
@@ -1632,14 +1629,14 @@ return function(E)
 			Speed = NumberRange.new(16, 30), SpreadAngle = Vector2.new(70, 70), Acceleration = V3(0, 10, 0), Brightness = 4,
 			Shape = Enum.ParticleEmitterShape.Disc, EmissionDirection = Enum.NormalId.Top,
 		})
-		burst:Emit(if low then 10 else 22)
+		burst:Emit(if low then 6 else 12)
 		local ash = emitter(fb, {
 			Texture = TEX.Smoke, Color = ColorSequence.new(Color3.fromRGB(100, 66, 50), Color3.fromRGB(34, 28, 26)), Size = ns(8, 18), Transparency = ns(0.3, 1),
 			Lifetime = NumberRange.new(1.6, 2.6), Speed = NumberRange.new(14, 24), SpreadAngle = Vector2.new(30, 30), Acceleration = V3(0, 3, 0),
 			Rotation = NumberRange.new(0, 360), RotSpeed = NumberRange.new(-30, 30), LightEmission = 0.1, Shape = Enum.ParticleEmitterShape.Disc,
 			EmissionDirection = Enum.NormalId.Top,
 		})
-		ash:Emit(if low then 8 else 16)
+		ash:Emit(if low then 4 else 7)
 		kill(fb, 3)
 		-- anel de geiseres saindo da fissura, em sequencia para fora
 		local nG = if low then 4 else 8
@@ -1659,7 +1656,7 @@ return function(E)
 		local Lg = light(fl, MAGMA, math.min(R * 1.6, 60), 5)
 		tw(Lg, 1.2, { Brightness = 0 })
 		kill(fl, 1.3)
-		shake(g, 2.6)
+		shake(g, 1.05)
 		if me then
 			VFXKit.hitStop(0.12)
 		end

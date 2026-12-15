@@ -350,9 +350,9 @@ local function setupModel(model, rigKey)
 	if typeof(auraTint) == "Color3" then
 		pal = { main = auraTint, alt = auraTint:Lerp(Color3.new(1, 0.92, 0.75), 0.55), aura = { auraTint, auraTint:Lerp(Color3.new(0.25, 0.05, 0.02), 0.6) } }
 	end
-	local cfg = AURA_CFG[rigKey]
+	local cfg = rigKey == "PlayerTungTung" and AURA_CFG[rigKey]
 	rec = { rigKey = rigKey, trails = {} }
-	local hcfg = HIGHLIGHT[rigKey]
+	local hcfg = rigKey == "PlayerTungTung" and HIGHLIGHT[rigKey]
 	if hcfg then
 		local h = Instance.new("Highlight")
 		h.Name = "VFXKitElementGlow"
@@ -371,7 +371,10 @@ local function setupModel(model, rigKey)
 		local c = table.clone(cfg)
 		c.colorA = pal.aura[1]
 		c.colorB = pal.aura[2]
-		rec.aura = VFXKit.attachAura(torso, c)
+		rec.auraConfig = c
+		if rigKey ~= "PlayerTungTung" or not model:GetAttribute("Skin") then
+			rec.aura = VFXKit.attachAura(torso, c)
+		end
 	end
 	for _, d in ipairs(shell:GetChildren()) do
 		if d:IsA("BasePart") and (d.Name:find("^RigWeapon_") or d.Name == "TungTungWeapon3D") then
@@ -404,7 +407,10 @@ RunService.Heartbeat:Connect(function(dt)
 			local rec = setupModel(char, "PlayerTungTung")
 			if rec and char:GetAttribute("Skin") then
 				-- evolucao: sem aura/brilho/rastros do Tung Tung classico
-				VFXKit.setAuraIntensity(rec.aura, 0)
+				if rec.aura then
+					rec.aura:Destroy()
+					rec.aura = nil
+				end
 				if rec.highlight then
 					rec.highlight.Enabled = false
 				end
@@ -412,6 +418,10 @@ RunService.Heartbeat:Connect(function(dt)
 					tr.Enabled = false
 				end
 			elseif rec then
+				if not rec.aura then
+					local torso = char.TungTungShell:FindFirstChild("Rig_Torso")
+					rec.aura = VFXKit.attachAura(torso, rec.auraConfig)
+				end
 				local st = tostring(char:GetAttribute("ClientAnimState") or "")
 				local fighting = st ~= "" and st ~= "Recover"
 				VFXKit.setAuraIntensity(rec.aura, if fighting then 1.6 elseif st == "Recover" then 0.9 else 0.25)
@@ -438,14 +448,7 @@ RunService.Heartbeat:Connect(function(dt)
 				if rec then
 					local st = tostring(m:GetAttribute("ActionState") or "")
 					local alive = (tonumber(m:GetAttribute("Health")) or 0) > 0
-					local hot = st == "Windup" or st == "Strike" or st == "Spin" or st == "TailStrike" or st == "FuryTransform"
-					VFXKit.setAuraIntensity(rec.aura, if not alive then 0 elseif hot then 1.8 elseif st == "Chase" then 1 else 0.6)
-					if rec.highlight then
-						rec.highlight.Enabled = alive
-						local fury = m:GetAttribute("BossFury") == true
-						rec.highlight.FillColor = if fury then FURY.main else (PALETTE[key] or PALETTE.PlayerTungTung).aura[1]
-						rec.highlight.OutlineTransparency = if hot then rec.hcfg.outline * 0.4 else rec.hcfg.outline
-					end
+
 					for _, tr in ipairs(rec.trails) do
 						tr.Enabled = alive and (st == "Strike" or st == "Spin")
 					end

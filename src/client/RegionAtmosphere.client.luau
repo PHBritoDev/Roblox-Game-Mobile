@@ -197,6 +197,10 @@ title.TextStrokeTransparency = 0.4
 title.TextTransparency = 1
 title.ZIndex = 8
 title.Parent = titleHolder
+title:GetPropertyChangedSignal("TextTransparency"):Connect(function()
+ local g=gui.Parent and gui.Parent:FindFirstChild("AuroraEventHUD")
+ if g and not gui.Parent:GetAttribute("MenuAberto") and not gui.Parent:FindFirstChild("ForestArrival") then g.Enabled=title.TextTransparency>.94 end
+end)
 
 local subtitle = Instance.new("TextLabel")
 subtitle.Position = UDim2.fromScale(0, 0.64)

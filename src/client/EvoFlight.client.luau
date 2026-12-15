@@ -92,6 +92,31 @@ end
 local flyBtn = btn("FlyBtn", "VOAR\n[G]", 0, 72, Color3.fromRGB(70, 104, 168))
 local upBtn = btn("UpBtn", "▲", 80, 52, Color3.fromRGB(60, 120, 120))
 local downBtn = btn("DownBtn", "▼", 138, 52, Color3.fromRGB(60, 80, 120))
+local boost=Evolutions.AIR_BOOST
+local boostEvent=ReplicatedStorage:WaitForChild("EvoAirBoost")
+local boostBtn=btn("Impulso","IMPULSO  [X]",0,120,Color3.fromRGB(35,110,143))
+boostBtn.Size=UDim2.fromOffset(120,36)
+boostBtn.Position=UDim2.fromOffset(70,-40)
+local ctx=Instance.new("InputContext")
+ctx.Name="VooAlado"
+ctx.Parent=gui
+local action=Instance.new("InputAction")
+action.Name="ImpulsoAereo"
+action.Type=Enum.InputActionType.Bool
+action.Parent=ctx
+for _,key in {Enum.KeyCode.X,Enum.KeyCode.ButtonL3} do
+ local binding=Instance.new("InputBinding")
+ binding.KeyCode=key
+ binding.Parent=action
+end
+local function impulse()
+ if not UserInputService:GetFocusedTextBox() and player:GetAttribute("Flying") and Workspace:GetServerTimeNow()>=(player:GetAttribute("AirBoostReady") or 0) then boostEvent:FireServer() end
+end
+action.Pressed:Connect(impulse)
+boostBtn.Activated:Connect(impulse)
+local wasBoost=false
+local brakeTime=0
+local liftTime=0
 flyBtn.Activated:Connect(toggle)
 for _, pair in ipairs({ { upBtn, true }, { downBtn, false } }) do
 	local b, isUp = pair[1], pair[2]
@@ -134,6 +159,8 @@ local function refreshButtons()
 	flyBtn.Text = if fl then "POUSAR\n[G]" else "VOAR\n[G]"
 	upBtn.Visible = fl
 	downBtn.Visible = fl
+	boostBtn.Visible=fl
+	ctx.Enabled=fl
 end
 
 ---------------------------------------------------------------------------
@@ -182,11 +209,22 @@ RunService.Heartbeat:Connect(function(dt)
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local flying = player:GetAttribute("Flying") == true and root ~= nil and hum ~= nil and hum.Health > 0
 	if not flying then
+		if lv and root and hum and hum.Health>0 and lv.Parent==root and player:GetAttribute("FlyStopReason")=="manual" and hum.FloorMaterial==Enum.Material.Air and brakeTime<.38 then
+			brakeTime+=dt
+			local h=Workspace:Raycast(root.Position,Vector3.new(0,-15,0),rayParams)
+			local y=if h then -math.clamp((h.Distance-hum.HipHeight)*1.8,3,13) else -17
+			velS=velS:Lerp(Vector3.new(velS.X*.45,y,velS.Z*.45),1-math.exp(-dt*12))
+			lv.VectorVelocity=velS
+			return
+		end
+		wasBoost=false
 		stopForce()
 		velS = Vector3.zero
 		return
 	end
+	brakeTime=0
 	if not lv then
+		liftTime=.34
 		velS = root.AssemblyLinearVelocity
 		refGroundY = nil
 	end
@@ -224,7 +262,27 @@ RunService.Heartbeat:Connect(function(dt)
 			dir = dir.Unit * math.min(1, move.Magnitude)
 		end
 	end
-	local vel = dir * speed + Vector3.new(0, vertical * VERT_SPEED, 0)
+	local now=Workspace:GetServerTimeNow()
+	local remain=(player:GetAttribute("AirBoostUntil") or 0)-now
+	local cd=math.max(0,(player:GetAttribute("AirBoostReady") or 0)-now)
+	local label=if remain>0 then "IMPULSO  »" elseif cd>0 then ("RECARGA  "..math.ceil(cd).."s") else "IMPULSO  [X]"
+	if boostBtn.Text~=label then boostBtn.Text=label end
+	local active=remain>0
+	if active and dir.Magnitude<.05 then
+		local look=cam and cam.CFrame.LookVector or root.CFrame.LookVector
+		local h=Vector3.new(look.X,0,look.Z)
+		dir=if h.Magnitude>.01 then h.Unit else root.CFrame.LookVector
+	end
+	local scale=1+(boost.speed-1)*math.clamp(remain/.32,0,1)
+	local vel = dir * speed*scale + Vector3.new(0, vertical * VERT_SPEED, 0)
+	if liftTime>0 and vertical==0 then vel+=Vector3.yAxis*19*(liftTime/.34) end
+	liftTime=math.max(0,liftTime-dt)
+	if active and vel.Magnitude>1 then
+		rayParams.FilterDescendantsInstances={char}
+		rayParams.RespectCanCollide=true
+		local wall=Workspace:Spherecast(root.Position,1.3,vel*.16,rayParams)
+		if wall then vel=Vector3.zero velS=Vector3.zero end
+	end
 	-- teto (o servidor tambem corrige), medido do ultimo chao visto: sobre o vazio nao despenca mais
 	if ev and ev.fly then
 		rayParams.FilterDescendantsInstances = { char }
@@ -250,7 +308,9 @@ RunService.Heartbeat:Connect(function(dt)
 		vel = lvv
 	end
 	-- aceleracao suave (sem tranco ao mudar de direcao)
-	velS = velS:Lerp(vel, math.clamp(dt * 6, 0, 1))
+	if wasBoost and not active and velS.Magnitude>speed*1.08 then velS=Vector3.zero end
+	wasBoost=active
+	velS = velS:Lerp(vel,1-math.exp(-dt*(if active then 13 else 6)))
 	lv.VectorVelocity = velS
 end)
 

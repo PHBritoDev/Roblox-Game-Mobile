@@ -364,37 +364,56 @@ local function generateWorld()
  end
 
  -- APENAS 1 Casa de Melhorias Japonesa Artesanal na lateral oeste da praca (sem bloquear a arvore ou saidas)
- local houseProxy, houseGy = placeProp3D("Casa de Melhorias", "JapaneseUpgradeHouse",
+ local houseProxy, houseGy = placeProp3D("Loja de Poderes", "JapaneseUpgradeHouse",
   upgradeHousePos.X, upgradeHousePos.Z, 1.15, math.rad(78), centralHub, 22, 20, true)
  if houseProxy and houseGy then
-  local interactPad = part("Interacao Casa de Melhorias", Vector3.new(6, 5, 6),
+  local interactPad = part("Entrada da Loja de Poderes", Vector3.new(6, 5, 6),
    CFrame.new(upgradeHousePos.X + 15.5, houseGy + 2.5, upgradeHousePos.Z + 2), P.sakuraGlow, Enum.Material.SmoothPlastic, centralHub)
   interactPad.Transparency = 1
   optimizeDecorativeMesh(interactPad, false)
   local prompt = Instance.new("ProximityPrompt")
   prompt.Name = "UpgradeHousePrompt"
-  prompt.ActionText = "Melhorias"
-  prompt.ObjectText = "Casa de Melhorias Sakura"
+  prompt.ActionText="Abrir loja"
+  prompt.ObjectText="Loja de Poderes"
+  prompt.KeyboardKeyCode=Enum.KeyCode.B
   prompt.MaxActivationDistance = 16
   prompt.HoldDuration = 0
   prompt.RequiresLineOfSight = false
   prompt.Parent = interactPad
 
   local bb = Instance.new("BillboardGui")
-  bb.Size = UDim2.fromOffset(220, 48)
-  bb.StudsOffset = Vector3.new(0, 12, 0)
-  bb.AlwaysOnTop = false
-  bb.MaxDistance = 95
-  bb.Parent = interactPad
-  local lbl = Instance.new("TextLabel")
-  lbl.Size = UDim2.fromScale(1, 1)
-  lbl.BackgroundTransparency = 1
-  lbl.Text = "Casa de Melhorias"
-  lbl.Font = Enum.Font.GothamBold
-  lbl.TextSize = 18
-  lbl.TextColor3 = Color3.fromRGB(255, 226, 178)
-  lbl.TextStrokeTransparency = 0.2
-  lbl.Parent = bb
+  bb.Size=UDim2.fromOffset(202,38)
+  bb.StudsOffset=Vector3.new(0,14,0)
+  bb.MaxDistance=34
+  bb.AlwaysOnTop=false
+  local lbl=Instance.new("TextLabel",bb)
+  lbl.Size=UDim2.fromScale(1,1)
+  lbl.BackgroundColor3=Color3.fromRGB(32,15,41)
+  lbl.BackgroundTransparency=.08
+  lbl.Text="LOJA DE PODERES"
+  lbl.Font=Enum.Font.GothamBold
+  lbl.TextSize=15
+  lbl.TextColor3=Color3.fromRGB(255,226,157)
+  Instance.new("UICorner",lbl).CornerRadius=UDim.new(0,9)
+  local edge=Instance.new("UIStroke",lbl)
+  edge.ApplyStrokeMode=Enum.ApplyStrokeMode.Border
+  edge.Color=Color3.fromRGB(255,193,99)
+  bb.Parent=interactPad
+  -- Par de lanternas de âmbar e ameixa na entrada.
+  for _,side in {-1,1} do
+   local function ornament(name,y,size,col,material,angle)
+    local pos=Vector3.new(upgradeHousePos.X+14,houseGy+y,upgradeHousePos.Z+2+side*5.3)
+    local obj=part(name,size,CFrame.new(pos)*CFrame.Angles(math.rad(angle or 0),0,0),col,material,centralHub)
+    obj.CanCollide=false obj.CanTouch=false obj.CanQuery=false obj.CastShadow=false
+   end
+   local wood=Color3.fromRGB(50,24,48)
+   local gold=Color3.fromRGB(255,182,84)
+   ornament("Haste",2.6,Vector3.new(.3,5.2,.3),wood,Enum.Material.Wood)
+   ornament("Lanterna",5.4,Vector3.new(.87,1.88,.87),Color3.fromRGB(255,106,70),Enum.Material.Neon)
+   for _,h in {4.38,6.42} do ornament("Beiral",h,Vector3.new(1.22,.26,1.22),wood,Enum.Material.Wood) end
+   ornament("Selo",5.4,Vector3.new(.94,.72,.72),gold,Enum.Material.Neon,45)
+   ornament("Cristal",7.25,Vector3.new(.23,.63,.63),gold,Enum.Material.Neon,45)
+  end
  end
 
  -- NPC Misterioso Encapuzado de Missoes: Rig Articulado real de 6 membros + Humanoid/Animator (§15.1)

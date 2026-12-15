@@ -326,34 +326,7 @@ local function button(parent, text, size, pos)
 end
 
 -- coluna de botoes no canto superior direito (abaixo do botao de audio existente)
-local column = Instance.new("Frame")
-column.Name = "MenuColumn"
-column.AnchorPoint = Vector2.new(1, 0)
-column.Position = UDim2.new(1, -16, 0, 94)
-column.Size = UDim2.fromOffset(104, 130)
-column.BackgroundTransparency = 1
-column.Parent = gui
-local list = Instance.new("UIListLayout")
-list.Padding = UDim.new(0, 6)
-list.SortOrder = Enum.SortOrder.LayoutOrder
-list.Parent = column
 
-local tpBtn = button(column, "Teleporte", UDim2.fromOffset(104, 34))
-tpBtn.LayoutOrder = 1
-local cfgBtn = button(column, "Config", UDim2.fromOffset(104, 34))
-cfgBtn.LayoutOrder = 2
-local adminBtn = button(column, "Auroras", UDim2.fromOffset(104, 34))
-adminBtn.LayoutOrder = 3
-adminBtn.Visible = false
-adminBtn.TextSize = 11
-local regenBtn = button(column, "Regen ∞: OFF", UDim2.fromOffset(104, 34))
-regenBtn.LayoutOrder = 4
-regenBtn.Visible = false
-regenBtn.TextSize = 11
-local nocdBtn = button(column, "Skill s/ intervalo: OFF", UDim2.fromOffset(104, 34))
-nocdBtn.LayoutOrder = 5
-nocdBtn.Visible = false
-nocdBtn.TextSize = 9
 
 local function panel(title, w, h)
 	local p = Instance.new("Frame")
@@ -581,98 +554,19 @@ local function refreshAll()
 	refreshQuality()
 end
 
----------------------------------------------------------------------------
--- Admin: auroras (so aparece para quem o servidor marcou; a permissao e checada de novo no servidor)
----------------------------------------------------------------------------
-local function refreshAdmin()
-	adminBtn.Visible = player:GetAttribute("IsAdmin") == true and adminFn ~= nil
-	regenBtn.Visible = adminBtn.Visible
-	nocdBtn.Visible = adminBtn.Visible
-	local nc = player:GetAttribute("AdminNoCooldown") == true
-	nocdBtn.Text = if nc then "Skill s/ intervalo: ON" else "Skill s/ intervalo: OFF"
-	nocdBtn.TextColor3 = if nc then THEME.on else THEME.text
-	local rg = player:GetAttribute("AdminInfiniteRegen") == true
-	regenBtn.Text = if rg then "Regen ∞: ON" else "Regen ∞: OFF"
-	regenBtn.TextColor3 = if rg then THEME.on else THEME.text
-	local st = ReplicatedStorage:GetAttribute("AuroraEventState") or "Idle"
-	local on = st ~= "Idle" and st ~= "Fading"
-	adminBtn.Text = if on then "Auroras: ON" else "Auroras: OFF"
-	adminBtn.TextColor3 = if on then THEME.on else THEME.text
+local function syncPanels()
+ local page=playerGui:GetAttribute("Janela")
+ tpPanel.Visible=page=="Viagem"
+ cfgPanel.Visible=page=="Ajustes"
+ if cfgPanel.Visible then refreshAll() end
 end
-player:GetAttributeChangedSignal("IsAdmin"):Connect(refreshAdmin)
-player:GetAttributeChangedSignal("AdminInfiniteRegen"):Connect(refreshAdmin)
-player:GetAttributeChangedSignal("AdminNoCooldown"):Connect(refreshAdmin)
-ReplicatedStorage:GetAttributeChangedSignal("AuroraEventState"):Connect(refreshAdmin)
-refreshAdmin()
-local adminBusy = false
-adminBtn.Activated:Connect(function()
-	if adminBusy or not adminFn then
-		return
-	end
-	adminBusy = true
-	adminBtn.Text = "..."
-	local ok, res = pcall(function()
-		return adminFn:InvokeServer("Toggle")
-	end)
-	if not ok or type(res) ~= "table" or not res.ok then
-		showToast("Auroras: " .. tostring(ok and type(res) == "table" and res.err or "falhou"))
-	else
-		showToast(if res.on then "Evento de auroras: ATIVADO" else "Evento de auroras: encerrando")
-	end
-	refreshAdmin()
-	task.wait(1.2)
-	adminBusy = false
-end)
-
--- Admin: regeneracao infinita (vida volta ao maximo mesmo tomando dano; validado no servidor)
-local regenBusy = false
-regenBtn.Activated:Connect(function()
-	if regenBusy or not adminFn then
-		return
-	end
-	regenBusy = true
-	local ok, res = pcall(function()
-		return adminFn:InvokeServer("ToggleRegen")
-	end)
-	if not ok or type(res) ~= "table" or not res.ok then
-		showToast("Regeneração: " .. tostring(ok and type(res) == "table" and res.err or "falhou"))
-	else
-		showToast(if res.regen then "Regeneração infinita: ATIVADA" else "Regeneração infinita: desativada")
-	end
-	refreshAdmin()
-	task.wait(0.6)
-	regenBusy = false
-end)
-
--- Admin: habilidades sem tempo de recarga (liga/desliga; validado no servidor)
-local nocdBusy = false
-nocdBtn.Activated:Connect(function()
-	if nocdBusy or not adminFn then
-		return
-	end
-	nocdBusy = true
-	local ok, res = pcall(function()
-		return adminFn:InvokeServer("ToggleNoCooldown")
-	end)
-	if not ok or type(res) ~= "table" or not res.ok then
-		showToast("Skills: " .. tostring(ok and type(res) == "table" and res.err or "falhou"))
-	else
-		showToast(if res.nocd then "Skills sem intervalo: ATIVADO" else "Skills sem intervalo: desativado")
-	end
-	refreshAdmin()
-	task.wait(0.6)
-	nocdBusy = false
-end)
-
-tpBtn.Activated:Connect(function()
-	cfgPanel.Visible = false
-	tpPanel.Visible = not tpPanel.Visible
-end)
-cfgBtn.Activated:Connect(function()
-	tpPanel.Visible = false
-	cfgPanel.Visible = not cfgPanel.Visible
-	refreshAll()
-end)
+for name,panelView in {Viagem=tpPanel,Ajustes=cfgPanel} do
+ panelView:GetPropertyChangedSignal("Visible"):Connect(function()
+  if not panelView.Visible and playerGui:GetAttribute("Janela")==name then playerGui:SetAttribute("Janela",nil) end
+ end)
+end
+playerGui:GetAttributeChangedSignal("Janela"):Connect(syncPanels)
+syncPanels()
 
 ---------------------------------------------------------------------------
 -- Inicio: aplica padrao imediatamente, depois o que estiver salvo

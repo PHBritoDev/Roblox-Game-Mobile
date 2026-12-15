@@ -31,7 +31,7 @@ end
 local title=label("WorldTitle",0.095,0.07,28,"FLORESTA SAKURA")
 title.Font=Enum.Font.GothamBold
 local subtitle=label("WorldSubtitle",0.167,0.06,15,"Mundo I  ·  Santuário das Pétalas")
-local hint=label("WorldHint",0.835,0.05,14,"Siga a trilha até a Grande Sakura das Memórias")
+local hint=label("WorldHint",0.67,0.09,14,"Siga a trilha até a Grande Sakura das Memórias")
 -- V30: nao declarar falha apenas porque assets/terrain ainda estao gerando.
 -- O cliente observa explicitamente Ready/Failed e apresenta estado de progresso.
 hint.Text="Preparando a floresta Sakura…"
@@ -125,7 +125,7 @@ else
   end
  end)
 end
-subtitle.Text=string.format("Mundo I · V%s · Roblox %s",tostring(ReplicatedStorage:GetAttribute("ForestVersion") or "?"),tostring(game.PlaceVersion))
+subtitle.Text="Mundo I  •  Santuário das Pétalas"
 for _,t in ipairs({title,subtitle,hint}) do
  TweenService:Create(t,TweenInfo.new(1.6,Enum.EasingStyle.Sine,Enum.EasingDirection.Out),{TextTransparency=0}):Play()
 end
@@ -136,7 +136,7 @@ task.spawn(function()
   task.wait(1)
  end
  -- Erros definitivos tambem liberam a tela; progresso lento continua visivel.
- task.wait(10)
+ task.wait(3.5)
  if not gui.Parent then return end
  for _,t in ipairs({title,subtitle,hint}) do
   TweenService:Create(t,TweenInfo.new(2,Enum.EasingStyle.Sine,Enum.EasingDirection.In),{TextTransparency=1}):Play()

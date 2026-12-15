@@ -1,6 +1,6 @@
 -- Controlador client-side de animacoes articuladas de corpo inteiro (60 FPS) para:
 -- Jogador (Tung Tung Sahur), NPC Encapuzado, Inimigos No 2-3, Mini Boss No 4 (caudas duplas articuladas)
--- e Boss Final No 5 (asas articuladas + halo runico).
+-- e Boss Final No 5 (asas articuladas).
 -- CORRECAO ESTRUTURAL CRITICA: aplica poses via `Motor6D.C0 = BaseC0 * curTransform` com `Transform = identity`,
 -- garantindo que o Animator interno do Roblox NUNCA sobrescreva nem congele os rigs articulados!
 local Players = game:GetService("Players")
@@ -35,7 +35,7 @@ local animStates = {}
 local tailATmpl = SakuraMeshes.createTemplate("MiniBossTailSegA", Enum.Material.SmoothPlastic, true)
 local tailBTmpl = SakuraMeshes.createTemplate("MiniBossTailSegB", Enum.Material.SmoothPlastic, true)
 local wingTmpl = SakuraMeshes.createTemplate("FinalBossWing", Enum.Material.Neon, true)
-local haloTmpl = SakuraMeshes.createTemplate("BossRuneHalo3D", Enum.Material.Neon, true)
+
 local npcStaffTmpl = SakuraMeshes.createTemplate("QuestNPCStaff3D", Enum.Material.SmoothPlastic, false)
 
 local attachFolder = Workspace:FindFirstChild("DreamcoreArticulatedAttachments")
@@ -159,7 +159,7 @@ local function ensureEntry(model, rigKey)
 				pe.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1.6), NumberSequenceKeypoint.new(0.5, 2.4), NumberSequenceKeypoint.new(1, 0) })
 				pe.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.25), NumberSequenceKeypoint.new(0.6, 0.5), NumberSequenceKeypoint.new(1, 1) })
 				pe.Lifetime = NumberRange.new(0.4, 0.75)
-				pe.Rate = 6
+				pe.Rate = 0
 				pe.Speed = NumberRange.new(0.5, 2)
 				pe.Acceleration = Vector3.new(0, 4, 0)
 				pe.VelocityInheritance = 0.3
@@ -172,14 +172,7 @@ local function ensureEntry(model, rigKey)
 			local lw, lpe = wing("FinalBossLeftWing3D")
 			table.insert(rec.attachments, { kind = "Wings", rightWing = rw, leftWing = lw, plumes = { rpe, lpe }, celestial = true })
 		end
-		if haloTmpl and haloTmpl.template then
-			local halo = haloTmpl.template:Clone()
-			halo.Name = "FinalBossHalo3D"
-			halo.Size = haloTmpl.size * 1.12
-			halo.Color = Color3.fromRGB(255, 128, 218)
-			halo.Parent = attachFolder
-			table.insert(rec.attachments, { kind = "Halo", mesh = halo })
-		end
+
 	elseif rigKey == "MysteriousQuestNPC" and npcStaffTmpl and npcStaffTmpl.template then
 		local staff = npcStaffTmpl.template:Clone()
 		staff.Name = "QuestNPCStaff3D"
@@ -391,7 +384,7 @@ local function updateSpecialAttachments(model, motors, rec, state, clock, isVisi
 				att.leftWing.Color = wingColor
 				if att.plumes then
 					for _, pe in ipairs(att.plumes) do
-						pe.Rate = if fury then 42 else 6
+						pe.Rate = 0
 						pe.Brightness = if fury then 7 else 3
 					end
 				end
@@ -411,16 +404,7 @@ local function updateSpecialAttachments(model, motors, rec, state, clock, isVisi
 					* CFrame.Angles(math.rad(-10), math.pi + math.rad(22) + flap, math.rad(-12) - flap * 0.45)
 					* CFrame.new(7.4 * spread, 1.8, 0)
 			end
-		elseif att.kind == "Halo" then
-			if not isVisible then
-				att.mesh.Transparency = 1
-			else
-				att.mesh.Transparency = if phase == 2 then 0.04 else 0.14
-				local spin = clock * (if phase == 2 then 1.45 else 0.55)
-				att.mesh.CFrame = torso.CFrame
-					* CFrame.new(0, 6.2, 1.55)
-					* CFrame.Angles(math.rad(90), 0, spin)
-			end
+
 		elseif att.kind == "NPCStaff" then
 			local lArm = model:FindFirstChild("Rig_LeftArm")
 			if lArm and lArm:IsA("BasePart") then

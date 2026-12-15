@@ -296,6 +296,51 @@ local function getCombatAimDir(root)
 	return Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z).Unit
 end
 
+-- Impulso exclusivo da esquiva. No fim, orienta a saída sem acumular velocidade lateral.
+local function dashMove(root,hum,dir)
+ local duration=CombatConfig.PLAYER.DashDuration
+ local speed=CombatConfig.PLAYER.DashSpeed
+ local flat=Vector3.new(dir.X,0,dir.Z)
+ if flat.Magnitude<.05 then return end
+ local forward=flat.Unit
+ local side=Vector3.new(-forward.Z,0,forward.X)
+ local att=root:FindFirstChild("CombatMoveAttach") or Instance.new("Attachment")
+ att.Name="CombatMoveAttach"
+ att.Parent=root
+ local lv=Instance.new("LinearVelocity")
+ lv.Name="DashMotion"
+ lv.Attachment0=att
+ lv.MaxForce=68000
+ lv.RelativeTo=Enum.ActuatorRelativeTo.World
+ lv.VelocityConstraintMode=Enum.VelocityConstraintMode.Plane
+ lv.PrimaryTangentAxis=Vector3.xAxis
+ lv.SecondaryTangentAxis=Vector3.zAxis
+ lv.PlaneVelocity=Vector2.new(forward.X,forward.Z)*speed
+ lv.Parent=root
+ local elapsed=0
+ local link
+ local function finish()
+  link:Disconnect()
+  lv:Destroy()
+  if root.Parent and hum.Parent and hum.Health>0 then
+   local v=root.AssemblyLinearVelocity
+   local h=Vector3.new(v.X,0,v.Z)
+   local cap=CombatConfig.PLAYER.RunSpeed
+   if h.Magnitude>cap then root.AssemblyLinearVelocity=h.Unit*cap+Vector3.yAxis*v.Y end
+  end
+ end
+ link=RunService.PreSimulation:Connect(function(dt)
+  if not root.Parent or not lv.Parent or not hum.Parent or hum.Health<=0 or elapsed>=duration-1e-5 then finish() return end
+  if dt<=0 then return end
+  local slice=math.min(dt,duration-elapsed)
+  local u=math.clamp((elapsed+slice*.5-duration+.06)/.06,0,1)
+  local angle=math.rad(32)*hum.MoveDirection:Dot(side)*u*u*(3-2*u)
+  local steer=forward*math.cos(angle)+side*math.sin(angle)
+  lv.PlaneVelocity=Vector2.new(steer.X,steer.Z)*(speed*slice/dt)
+  elapsed+=slice
+ end)
+end
+
 local function triggerDash()
 	local now = os.clock()
 	if now - lastDashAt < getDashCooldown() then
@@ -314,10 +359,10 @@ local function triggerDash()
 	local moveDir = hum.MoveDirection
 	local dashDir = if moveDir.Magnitude > 0.1 then moveDir.Unit else getCombatAimDir(root)
 	root.CFrame = CFrame.lookAt(root.Position, root.Position + dashDir)
-	applyDirectionalImpulse(root, dashDir, CombatConfig.PLAYER.DashSpeed, CombatConfig.PLAYER.DashDuration)
+	dashMove(root,hum,dashDir)
 	-- dash de tinta local (sem esperar a rede); o servidor replica para os outros jogadores
 	char:SetAttribute("InkLocalAt", os.clock())
-	InkDash.forCharacter(char, CombatConfig.PLAYER.DashDuration + 0.04)
+	InkDash.forCharacter(char, math.max(.09, CombatConfig.PLAYER.DashDuration - .056))
 	CombatAction:FireServer("Dash", dashDir)
 end
 
@@ -634,7 +679,8 @@ local function actionBtn(name, text, size, pos, bg, callback)
 	c.CornerRadius = UDim.new(1, 0)
 	c.Parent = b
 	local s = Instance.new("UIStroke")
-	s.Color = Color3.fromRGB(255, 184, 232)
+	s.ApplyStrokeMode=Enum.ApplyStrokeMode.Border
+ s.Color = Color3.fromRGB(255, 184, 232)
 	s.Thickness = 1.6
 	s.Parent = b
 	b.Activated:Connect(callback)
@@ -659,64 +705,15 @@ wavesCdLbl.TextStrokeTransparency = 0.3
 wavesCdLbl.Text = ""
 wavesCdLbl.Parent = wavesBtn
 
--- Painel da Casa de Melhorias
-local upgradeModal = roundedFrame("UpgradeModal", UDim2.fromOffset(360, 315), UDim2.new(0.5, -180, 0.5, -158), Color3.fromRGB(24, 16, 36), 0.08, gui)
-upgradeModal.Visible = false
-local upTitle = Instance.new("TextLabel")
-upTitle.Size = UDim2.new(1, -50, 0, 36)
-upTitle.Position = UDim2.fromOffset(14, 8)
-upTitle.BackgroundTransparency = 1
-upTitle.TextXAlignment = Enum.TextXAlignment.Left
-upTitle.Font = Enum.Font.GothamBold
-upTitle.TextSize = 18
-upTitle.TextColor3 = Color3.fromRGB(255, 224, 176)
-upTitle.Text = "Casa de Melhorias Sakura"
-upTitle.Parent = upgradeModal
-
-local closeUp = Instance.new("TextButton")
-closeUp.Size = UDim2.fromOffset(32, 32)
-closeUp.Position = UDim2.new(1, -40, 0, 8)
-closeUp.Text = "X"
-closeUp.Font = Enum.Font.GothamBold
-closeUp.TextSize = 16
-closeUp.BackgroundColor3 = Color3.fromRGB(132, 46, 78)
-closeUp.TextColor3 = Color3.new(1, 1, 1)
-closeUp.Parent = upgradeModal
-Instance.new("UICorner", closeUp).CornerRadius = UDim.new(0, 8)
-closeUp.Activated:Connect(function() upgradeModal.Visible = false end)
-
-local upgradeRows = {}
-for idx, key in ipairs({ "Damage", "Health", "Speed", "Dash" }) do
-	local spec = CombatConfig.UPGRADES[key]
-	local row = roundedFrame("Row_" .. key, UDim2.new(1, -24, 0, 54), UDim2.fromOffset(12, 48 + (idx - 1) * 62), Color3.fromRGB(38, 26, 56), 0.2, upgradeModal)
-	local info = Instance.new("TextLabel")
-	info.Size = UDim2.new(0.66, 0, 1, 0)
-	info.Position = UDim2.fromOffset(10, 0)
-	info.BackgroundTransparency = 1
-	info.TextXAlignment = Enum.TextXAlignment.Left
-	info.TextWrapped = true
-	info.Font = Enum.Font.Gotham
-	info.TextSize = 12
-	info.TextColor3 = Color3.fromRGB(246, 236, 255)
-	info.Parent = row
-	local buy = Instance.new("TextButton")
-	buy.Size = UDim2.new(0.28, 0, 0, 34)
-	buy.Position = UDim2.new(0.69, 0, 0.5, -17)
-	buy.BackgroundColor3 = Color3.fromRGB(192, 74, 148)
-	buy.Font = Enum.Font.GothamBold
-	buy.TextSize = 12
-	buy.TextColor3 = Color3.new(1, 1, 1)
-	buy.Parent = row
-	Instance.new("UICorner", buy).CornerRadius = UDim.new(0, 8)
-	buy.Activated:Connect(function()
-		UpgradeAction:FireServer(key)
-	end)
-	upgradeRows[key] = { info = info, buy = buy, spec = spec }
-end
+statusCard.Visible=false
+questLbl.Name="Objetivo"
 
 -- Painel de Missoes do NPC Encapuzado
 local questModal = roundedFrame("QuestModal", UDim2.fromOffset(380, 225), UDim2.new(0.5, -190, 0.5, -112), Color3.fromRGB(22, 16, 36), 0.08, gui)
 questModal.Visible = false
+gui.Parent:GetAttributeChangedSignal("Janela"):Connect(function()
+ if gui.Parent:GetAttribute("Janela") then questModal.Visible=false end
+end)
 local qTitle = Instance.new("TextLabel")
 qTitle.Size = UDim2.new(1, -50, 0, 34)
 qTitle.Position = UDim2.fromOffset(14, 8)
@@ -785,13 +782,6 @@ local function refreshUI()
 		qBtn.Text = "Aceitar Missao"
 	end
 
-	for key, row in pairs(upgradeRows) do
-		local lvl = tonumber(localPlayer:GetAttribute("Upgrade_" .. key)) or 0
-		local spec = row.spec
-		local cost = spec.baseCost + lvl * spec.costStep
-		row.info.Text = string.format("%s (Nv. %d/%d)\n%s", spec.name, lvl, spec.maxLevel, spec.desc)
-		row.buy.Text = if lvl >= spec.maxLevel then "MAX" else (tostring(cost) .. " Ess.")
-	end
 
 	local bossName = tostring(localPlayer:GetAttribute("ActiveBossName") or "")
 	if bossName ~= "" then
@@ -812,10 +802,9 @@ ProximityPromptService.PromptTriggered:Connect(function(prompt, triggerPlayer)
 	end
 	if prompt.Name == "UpgradeHousePrompt" then
 		questModal.Visible = false
-		upgradeModal.Visible = true
-		refreshUI()
+		gui.Parent:SetAttribute("Janela","Poderes")
 	elseif prompt.Name == "QuestNPCPrompt" then
-		upgradeModal.Visible = false
+  gui.Parent:SetAttribute("Janela",nil)
 		questModal.Visible = true
 		refreshUI()
 	end
@@ -823,10 +812,8 @@ end)
 
 -- Entradas PC (Shift correr, Q/Ctrl Dash, F/Click Golpe, E Especial, Tab/MiddleClick Foco, Space Salto Duplo)
 UserInputService.InputBegan:Connect(function(input, processed)
-	if processed then
-		return
-	end
-	if input.KeyCode == Enum.KeyCode.LeftShift then
+	if processed or gui.Parent:GetAttribute("MenuAberto") then return end
+ if input.KeyCode == Enum.KeyCode.LeftShift then
 		isSprinting = true
 	elseif input.KeyCode == Enum.KeyCode.Q or input.KeyCode == Enum.KeyCode.LeftControl then
 		triggerDash()
@@ -913,6 +900,10 @@ local function bindCharacter(character)
 			canDoubleJump = false
 		elseif newState == Enum.HumanoidStateType.Jumping then
 			jumpCount = 1
+			local signal = ReplicatedStorage:FindFirstChild("LocalVFXSignal")
+			if signal and signal:IsA("BindableEvent") then
+				signal:Fire("PlayerJump", character:GetPivot().Position)
+			end
 			task.delay(0.14, function()
 				if jumpCount == 1 then
 					canDoubleJump = true
@@ -1051,8 +1042,12 @@ RunService.RenderStepped:Connect(function(dt)
 
 	local cam = Workspace.CurrentCamera
 	if cam then
-		local targetFov = if now < dashActiveUntil then 84 elseif isSprinting and moving then 76 elseif lockedEnemyModel then 73 else 70
-		cam.FieldOfView += (targetFov - cam.FieldOfView) * math.clamp(stepDt * 7, 0, 1)
+		local baseFov = if isSprinting and moving then 76 elseif lockedEnemyModel then 73 else 70
+		local exit = math.clamp((dashActiveUntil-now)/.065,0,1)
+		if localPlayer:GetAttribute("Flying") then baseFov+=8*math.clamp(((localPlayer:GetAttribute("AirBoostUntil") or 0)-Workspace:GetServerTimeNow())/.4,0,1) end
+		local targetFov = baseFov+(81-baseFov)*exit*exit*(3-2*exit)
+		local rate = if exit>0 then 19 elseif now<dashActiveUntil+.24 then 14 else 7
+		cam.FieldOfView += (targetFov-cam.FieldOfView)*(1-math.exp(-rate*dt))
 
 		-- Camera cinematografica com ASSISTENCIA de enquadramento (nunca 100% travada):
 		-- gira suavemente o yaw para enquadrar jogador + alvo apenas quando o jogador nao esta girando a camera.

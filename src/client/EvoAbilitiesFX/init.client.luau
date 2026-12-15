@@ -2829,10 +2829,10 @@ local function locked()
 end
 local function cast(slot)
 	local ab = EvoAbilities.get(myEvo(), slot)
-	if not ab or locked() then
+	if not ab or lp:GetAttribute("Spell"..slot)~=ab.id or lp.PlayerGui:GetAttribute("MenuAberto") or locked() then
 		return
 	end
-	local ready = tonumber(lp:GetAttribute("AbReady" .. slot)) or 0
+	local ready = tonumber(lp:GetAttribute("Ready_" .. ab.id)) or 0
 	if Workspace:GetServerTimeNow() < ready - 0.05 then
 		return
 	end
@@ -2876,7 +2876,8 @@ local function ensureButtons()
 			cr.CornerRadius = UDim.new(1, 0)
 			cr.Parent = b
 			local st = Instance.new("UIStroke")
-			st.Thickness = 1.8
+			st.Thickness = 1.4
+   st.ApplyStrokeMode=Enum.ApplyStrokeMode.Border
 			st.Parent = b
 			local cd = Instance.new("TextLabel")
 			cd.Name = "Cooldown"
@@ -2918,13 +2919,15 @@ RunService.RenderStepped:Connect(function(dt)
 		local b = buttons[slot]
 		local ab = EvoAbilities.get(evo, slot)
 		if b then
-			b.Visible = ab ~= nil
+			b.Visible = ab ~= nil and lp:GetAttribute('Spell'..slot)==ab.id
 			if ab then
-				b.Text = ab.short .. "\n[" .. (b:GetAttribute("Key") or "") .. "]"
-				local left = (tonumber(lp:GetAttribute("AbReady" .. slot)) or 0) - now
+				b.Text = if b:FindFirstChild("Icone") then "" else ab.short
+				local left = (tonumber(lp:GetAttribute("Ready_" .. ab.id)) or 0) - now
 				local cdl = b:FindFirstChild("Cooldown")
 				if cdl then
 					cdl.Text = if left > 0 then tostring(math.ceil(left)) else ""
+     cdl.BackgroundColor3=Color3.fromRGB(14,12,31)
+     cdl.BackgroundTransparency=if left>0 then .35 else 1
 				end
 				local ok = left <= 0 and energy >= ab.energy
 				b.BackgroundColor3 = if ok then ab.color:Lerp(Color3.fromRGB(40, 20, 40), 0.35) else Color3.fromRGB(60, 50, 60)

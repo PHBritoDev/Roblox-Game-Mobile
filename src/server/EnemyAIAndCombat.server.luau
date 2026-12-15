@@ -594,7 +594,7 @@ local function setEnemyState(e, state, timer)
 end
 
 -- Aplica dano validado no servidor a um inimigo; retorna o dano efetivo
-local function applyHitToEnemy(player, e, rawDmg, isCrit, heavyHit, pushDir)
+local function applyHitToEnemy(player, e, rawDmg, isCrit, heavyHit, pushDir, periodic)
 	if not e.alive then
 		return 0
 	end
@@ -604,7 +604,7 @@ local function applyHitToEnemy(player, e, rawDmg, isCrit, heavyHit, pushDir)
 		return 0
 	end
 	-- choque de armas: o golpe do jogador encontrou a lamina do inimigo no meio do golpe dele
-	if e.skin and e.sk then
+	if not periodic and e.skin and e.sk then
 		local proot = player and player.Character and player.Character:FindFirstChild("HumanoidRootPart")
 		if proot and SkinnedAI.tryClash(e, player, proot) then
 			return 0
@@ -626,17 +626,19 @@ local function applyHitToEnemy(player, e, rawDmg, isCrit, heavyHit, pushDir)
 	e.humanoid.Health = math.min(e.humanoid.MaxHealth, e.health)
 	e.model:SetAttribute("Health", e.health)
 
+	if not periodic then
 	local prevHitN = tonumber(e.model:GetAttribute("HitReactNonce")) or 0
 	e.model:SetAttribute("HitReactHeavy", heavyHit)
 	e.model:SetAttribute("HitReactNonce", prevHitN + 1)
+	end
 	if heavyHit and e.spec.tier <= 3 and (e.state == "Chase" or e.state == "Observe" or e.state == "Flank" or e.state == "Patrol") then
 		setEnemyState(e, "Recover", 0.34)
 	end
 	local bb = refreshEnemyBar(e)
 
-	CombatVFXEvent:FireAllClients("HitImpact", e.root.Position, e.spec.vfxColor, dmg, isCrit)
+	if not periodic then CombatVFXEvent:FireAllClients("HitImpact", e.root.Position, e.spec.vfxColor, dmg, isCrit) end
 	CombatVFXEvent:FireAllClients("DamageNumber", e.root.Position + Vector3.new(0, e.root.Size.Y * 0.52, 0),
-		if isCrit then Color3.fromRGB(255, 224, 102) else Color3.fromRGB(255, 255, 255), dmg, isCrit)
+		if periodic then Color3.fromRGB(255,112,31) elseif isCrit then Color3.fromRGB(255, 224, 102) else Color3.fromRGB(255, 255, 255), dmg, isCrit)
 
 	local maxH = enemyMaxHealth(e)
 	if e.skin then
@@ -969,6 +971,7 @@ end
 						for _, info in ipairs(enemiesInArc(r2.Position, look, AR * (mv.reach or 1), arcDot)) do
 							local dmgX = math.floor(baseDmg * (mv.dmg or 0.7) * 0.9 + 0.5)
 							if applyHitToEnemy(player, info.e, dmgX, false, mv.heavy == true, nil) > 0 then
+								EvoAbilityServer.bladeHit(player,char,info.e)
 								hitAny = true
 							end
 						end
@@ -1007,6 +1010,7 @@ end
 		local heavyHit = isCrit or isSpecial or (comboAtSwing >= 4)
 		local pushDir = if (isSpecial or comboAtSwing == 5) and info.dist > 0.1 then info.flat else nil
 		if applyHitToEnemy(player, e, dmg, isCrit, heavyHit, pushDir) > 0 then
+			if not isSpecial then EvoAbilityServer.bladeHit(player,char,e) end
 			landed = true
 			firstTarget = firstTarget or e
 		end
