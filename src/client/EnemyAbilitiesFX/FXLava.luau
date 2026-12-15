@@ -148,7 +148,7 @@ return function(E)
 			table.insert(slabs, { p = p, cf = cfg })
 		end
 		local glow = own(token, part({ Shape = Enum.PartType.Cylinder, Size = V3(0.08, w * 1.7, w * 1.7), Color = MAGMA, Material = Enum.Material.Neon,
-			Transparency = 0.45, CFrame = CF(base + V3(0, 0.04, 0)) * CFrame.Angles(0, 0, math.pi / 2) }))
+			Transparency = 1, CFrame = CF(base + V3(0, 0.04, 0)) * CFrame.Angles(0, 0, math.pi / 2) }))
 		local at = anchor(token, base + V3(0, 0.6, 0))
 		local lt = light(at, MAGMA, if big then 22 else 14, 0)
 		-- estouro: faiscas, fumaca escura, respingos de lava
@@ -199,7 +199,7 @@ return function(E)
 			for _, v in ipairs(veins) do
 				v.Color = vc
 			end
-			glow.Transparency = 0.45 + 0.55 * cool
+			glow.Transparency = 1
 			glow.Color = vc
 			lt.Brightness = (if t < 0.12 then 6 else 3) * (1 - cool)
 			if t > life - crumbleT then
@@ -227,6 +227,10 @@ return function(E)
 
 	-- fissura incandescente entre dois pontos do chao (o magma correndo por baixo da terra)
 	local function fissure(token, a, b, width, grow, hold)
+		-- 15/12: criador proibiu cores no chao nos impactos (fendas neon desligadas em todos os inimigos)
+		if true then
+			return
+		end
 		local mid = (a + b) * 0.5
 		local len = flat(b - a).Magnitude
 		if len < 0.2 then
@@ -289,8 +293,8 @@ return function(E)
 		})
 		every(token, dur, function(a, _, t)
 			local pulse = 0.5 + 0.5 * math.sin(t * (10 + 30 * a))
-			glow.Transparency = 0.93 - 0.3 * a - 0.08 * pulse
-			img.ImageTransparency = 1 - smooth(a * 2) * (0.75 + 0.25 * pulse)
+			glow.Transparency = 1
+			img.ImageTransparency = 1
 			img.ImageColor3 = MAGMA:Lerp(MAGMA_W, a * pulse)
 			glow.Size = V3(0.06, r * 2 * (0.6 + 0.4 * a), r * 2 * (0.6 + 0.4 * a))
 			spurt.Rate = 12 + 50 * a
@@ -535,7 +539,7 @@ return function(E)
 			pe.Rate = 26
 			table.insert(tongues, { p = p, pe = pe, d = V3(math.cos(a), 0, math.sin(a)) })
 		end
-		local scorch = own(token, part({ Shape = Enum.PartType.Cylinder, Size = V3(0.05, 1, 1), Color = Color3.fromRGB(20, 18, 26), Transparency = 0.3,
+		local scorch = own(token, part({ Shape = Enum.PartType.Cylinder, Size = V3(0.05, 1, 1), Color = Color3.fromRGB(20, 18, 26), Transparency = 1,
 			Material = Enum.Material.Slate, CFrame = CF(gpos + V3(0, 0.03, 0)) * CFrame.Angles(0, 0, math.pi / 2) }))
 		every(token, 1.6, function(_, _, t)
 			local fa = clamp(t / 0.14, 0, 1)
@@ -550,7 +554,7 @@ return function(E)
 			end
 			local sr = r * 2 * clamp(t / 0.32, 0, 1)
 			scorch.Size = V3(0.05, sr, sr)
-			scorch.Transparency = 0.3 + 0.7 * clamp((t - 0.6) / 1, 0, 1)
+			scorch.Transparency = 1
 		end, function()
 			flash:Destroy()
 			scorch:Destroy()
@@ -643,7 +647,7 @@ return function(E)
 				beam.Width1 = 2.2 * (1 - fade * 0.8)
 				beam.Transparency = ns(0.15 + 0.85 * fade, 0.05 + 0.6 * fade)
 			end
-			img.ImageTransparency = 0.1 + 0.9 * fade
+			img.ImageTransparency = 1
 			img.ImageColor3 = B_MID:Lerp(Color3.fromRGB(30, 30, 60), fade)
 		end, function()
 			cleanup(token)
@@ -2774,50 +2778,126 @@ return function(E)
 	end
 
 	FX["LavaGeyser:erupt"] = function(d, token)
+		-- 15/12 (criador: "efeito de cone, generico"): a erupcao agora e LIQUIDA. Nada de cilindro: um chafariz de
+		-- gotas de lava (cada uma esticada na direcao do movimento, com rastro curto, esfriando do branco ao vermelho
+		-- escuro), coroa de respingo na base (petalas de lava que sobem e tombam), respingos que grudam no chao e
+		-- esfriam, chama e fumaca so como calor em volta. Referencias: coroa de respingo (crown splash), jato de rocha
+		-- fina expulsa por pressao (tutorial de vulcao da Roblox).
 		local c = castOf(token)
 		c.data.erupted = true
 		c.data.eruptT = os.clock() - c.t0
 		local pos, Rr, H = d.pos, d.r or 8, d.h or 34
 		c.data.pos = pos
 		local tk = token .. "e"
-		shake(pos, 1)
+		shake(pos, 1.1)
 		sfx(SFX.HeavyImpact, pos, 1, 0.55)
-		pcall(E.VFXKit.impact, pos, MAGMA, 2.5)
+		pcall(E.VFXKit.impact, pos, MAGMA, 2.2)
 		local cam = Workspace.CurrentCamera
 		if cam and (cam.CFrame.Position - pos).Magnitude < 60 then
 			impactFrame(0.7)
 		end
-		-- coluna: nucleo neon que sobe e cai + chama em volume + jatos laterais + gotas
-		local col = own(tk, part({ Shape = Enum.PartType.Cylinder, Size = V3(1, Rr * 1.1, Rr * 1.1), Color = MAGMA_W, Material = Enum.Material.Neon }))
-		local skin = own(tk, part({ Shape = Enum.PartType.Cylinder, Size = V3(1, Rr * 1.5, Rr * 1.5), Color = MAGMA, Material = Enum.Material.Neon, Transparency = 0.35 }))
-		local fh = own(tk, part({ Transparency = 1, Size = V3(Rr * 1.4, H, Rr * 1.4), CFrame = CF(pos + V3(0, H * 0.5, 0)) }))
-		local fl = orangeFlame(fh, Rr * 0.9, 90, { Shape = Enum.ParticleEmitterShape.Box, ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume,
-			Speed = NumberRange.new(10, 24), Lifetime = NumberRange.new(0.4, 0.7), EmissionDirection = Enum.NormalId.Top })
+		local hi = RT.detail(pos) > 0.5
+		local g = 72
+		local vUp = math.sqrt(2 * g * H) -- altura do jato = H
+		local drops = {}
+		local splats = {}
+		local function spawnDrop(t, power, core)
+			local a = rand() * TAU
+			-- core = coluna continua (gotas grandes sobrepostas quase sem abertura); demais = respingos do chafariz
+			local spread = if core then 0.025 * rand() else (0.08 + rand() * 0.22) * (if power then 1.6 else 1)
+			local v = V3(math.cos(a) * spread, 1, math.sin(a) * spread).Unit * vUp * (if core then 0.85 + rand() * 0.2 else (0.55 + rand() * 0.5) * (if power then 1.05 else 1))
+			local s = if core then Rr * (0.24 + rand() * 0.08) else Rr * (0.06 + rand() * 0.07)
+			local p = own(tk, (ellipsoid({ Size = V3(s, s, s), Color = MAGMA_W, Material = Enum.Material.Neon, CFrame = CF(pos) })))
+			local tr = hi and R.trail(p, s * 0.8, { Color = cs(MAGMA_W, MAGMA, MAGMA_D), Transparency = ns(0.15, 1), Lifetime = 0.12, LightEmission = 1,
+				FaceCamera = true, WidthScale = ns(1, 0.2) })
+			table.insert(drops, { p = p, v = v, pos = pos + V3((rand() - 0.5) * Rr * 0.5, 0.5, (rand() - 0.5) * Rr * 0.5), s = s, t0 = t, tr = tr })
+		end
+		-- coroa de respingo na base: petalas de lava que abrem e tombam
+		local petals = {}
+		local np = if hi then 14 else 8
+		for i = 1, np do
+			local a = (i / np) * TAU
+			local p = own(tk, (ellipsoid({ Size = V3(1, 1, 1), Color = MAGMA, Material = Enum.Material.Neon })))
+			table.insert(petals, { p = p, a = a, h = 0.7 + rand() * 0.6 })
+		end
+		local fh = own(tk, part({ Transparency = 1, Size = V3(Rr * 1.2, H * 0.5, Rr * 1.2), CFrame = CF(pos + V3(0, H * 0.25, 0)) }))
+		local heat = orangeFlame(fh, Rr * 0.6, 30, { Shape = Enum.ParticleEmitterShape.Box, ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume,
+			Speed = NumberRange.new(6, 14), Lifetime = NumberRange.new(0.35, 0.6), EmissionDirection = Enum.NormalId.Top })
 		local at = anchor(tk, pos + V3(0, 1, 0))
-		local splash = emitter(at, {
-			Texture = TEX.Spark, Color = cs(MAGMA_W, MAGMA), Size = ns(0.8, 0), Lifetime = NumberRange.new(0.6, 1.1), Speed = NumberRange.new(30, 60),
-			SpreadAngle = Vector2.new(35, 35), Acceleration = V3(0, -60, 0), Brightness = 3, EmissionDirection = Enum.NormalId.Top,
+		local steam = emitter(at, {
+			Texture = TEX.Smoke, Color = cs(Color3.fromRGB(120, 80, 64), Color3.fromRGB(40, 32, 30)), LightEmission = 0, Size = ns(Rr * 0.6, Rr * 1.8),
+			Transparency = ns(0.35, 1), Lifetime = NumberRange.new(1.2, 1.8), Speed = NumberRange.new(14, 26), SpreadAngle = Vector2.new(25, 25),
+			Rotation = NumberRange.new(0, 360), EmissionDirection = Enum.NormalId.Top, Drag = 1.5,
 		})
-		splash:Emit(60)
-		debris(tk, pos + V3(0, 2, 0), 12, { color = MAGMA, material = Enum.Material.Neon, size = 1.4, speed = 18, up = 70, life = 1.8, drop = true })
-		debris(tk, pos + V3(0, 1, 0), 8, { size = 1.4, speed = 22, up = 30, life = 1.3 })
+		steam:Emit(8)
+		local lt = light(at, MAGMA, 60, 10)
 		for i = 1, 8 do
 			local a = (i / 8) * TAU + rand() * 0.4
 			fissure(tk, pos, pos + V3(math.cos(a), 0, math.sin(a)) * Rr * (1.3 + rand() * 0.5), 0.45, 0.08, 3)
 		end
-		local lt = light(at, MAGMA, 60, 10)
-		every(tk, 2.2, function(_, _, t)
-			local up = if t < 0.18 then R.backOut(t / 0.18) else (if t < 0.9 then 1 else 1 - smooth((t - 0.9) / 0.7))
-			local h = math.max(0.1, H * up)
-			local wob = 1 + 0.08 * math.sin(t * 40)
-			col.Size = V3(h, Rr * 1.1 * wob, Rr * 1.1 * wob)
-			skin.Size = V3(h * 1.05, Rr * 1.5 * wob, Rr * 1.5 * wob)
-			col.CFrame = CF(pos + V3(0, h * 0.5, 0)) * CFrame.Angles(0, 0, math.pi / 2)
-			skin.CFrame = col.CFrame
-			col.Transparency = if t > 1.4 then (t - 1.4) / 0.8 else 0
-			skin.Transparency = 0.35 + 0.65 * clamp((t - 1.2) / 0.8, 0, 1)
-			fl.Rate = if t < 1 then 90 else 0
-			lt.Brightness = 10 * (1 - clamp(t / 2, 0, 1))
+		-- rajada inicial forte + jato sustentado
+		for _ = 1, (if hi then 26 else 14) do
+			spawnDrop(0, true)
+		end
+		local acc = 0
+		local rate = if hi then 70 else 36
+		every(tk, 3.4, function(_, dt, t)
+			if t < 0.9 then
+				acc += dt * rate
+				while acc >= 1 do
+					acc -= 1
+					spawnDrop(t, false, rand() < 0.45)
+				end
+			end
+			heat.Rate = if t < 1 then 30 else 0
+			lt.Brightness = 10 * math.max(0, 1 - t / 1.8)
+			local parts, cfs = {}, {}
+			for i = #drops, 1, -1 do
+				local dr = drops[i]
+				dr.v += V3(0, -g * dt, 0)
+				local np2 = dr.pos + dr.v * dt
+				local gy = pos.Y
+				if np2.Y <= gy + 0.2 and dr.v.Y < 0 then
+					-- caiu: respingo achatado que gruda e esfria
+					local sp = own(tk, (ellipsoid({ Size = V3(dr.s * 2.2, dr.s * 0.25, dr.s * 2.2), Color = MAGMA, Material = Enum.Material.Neon,
+						CFrame = CF(np2.X, gy + 0.08, np2.Z) })))
+					table.insert(splats, { p = sp, t0 = t })
+					dr.p:Destroy()
+					table.remove(drops, i)
+				else
+					dr.pos = np2
+					-- gota esticada na direcao do movimento (le como liquido) e esfriando
+					local sp = dr.v.Magnitude
+					local stretch = 1 + math.min(2.2, sp / 30)
+					dr.p.Size = V3(dr.s, dr.s, dr.s * stretch)
+					local age = t - dr.t0
+					dr.p.Color = Color3.fromRGB(255, 200, 110):Lerp(MAGMA, clamp(age / 0.35, 0, 1)):Lerp(MAGMA_D, clamp((age - 0.5) / 0.8, 0, 1))
+					table.insert(parts, dr.p)
+					table.insert(cfs, CFrame.lookAt(np2, np2 + dr.v))
+				end
+			end
+			for _, pt in ipairs(petals) do
+				-- abre rapido, sobe, tomba para fora e afunda
+				local k = clamp(t / 0.55, 0, 1)
+				local rr = Rr * (0.3 + 0.9 * smooth(k))
+				local hh = Rr * 0.9 * pt.h * math.sin(math.pi * k)
+				local tilt = rad(10 + 70 * k)
+				local p = pos + V3(math.cos(pt.a) * rr, hh * 0.5, math.sin(pt.a) * rr)
+				pt.p.Size = V3(Rr * 0.22, math.max(0.1, hh), Rr * 0.12)
+				pt.p.Transparency = if t > 0.55 then 1 else 0.1
+				pt.p.Color = MAGMA_W:Lerp(MAGMA, k)
+				table.insert(parts, pt.p)
+				table.insert(cfs, CF(p) * CFrame.Angles(0, -pt.a, 0) * CFrame.Angles(0, 0, -tilt))
+			end
+			if #parts > 0 then
+				Workspace:BulkMoveTo(parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
+			end
+			for _, s in ipairs(splats) do
+				local age = t - s.t0
+				s.p.Color = MAGMA:Lerp(Color3.fromRGB(40, 20, 14), clamp(age / 1.6, 0, 1))
+				s.p.Material = if age > 1.6 then Enum.Material.Basalt else Enum.Material.Neon
+				s.p.Transparency = clamp((age - 1.8) / 0.6, 0, 1)
+			end
 		end, function()
 			cleanup(tk)
 		end)

@@ -106,6 +106,10 @@ return function(E)
 
 	-- fenda violeta no chao (textura de rachadura que brilha)
 	local function crackGlow(token, pos, size, dur, col)
+		-- 15/12: sem cores no chao (pedido do criador)
+		if true then
+			return Instance.new("ImageLabel")
+		end
 		local plate = own(token, part({ Transparency = 1, Size = V3(size, 0.05, size), CFrame = CF(pos + V3(0, 0.08, 0)) * CFrame.Angles(0, rand() * TAU, 0) }))
 		local sg = Instance.new("SurfaceGui")
 		sg.Face = Enum.NormalId.Top
