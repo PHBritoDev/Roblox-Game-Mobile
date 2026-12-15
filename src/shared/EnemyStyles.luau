@@ -271,7 +271,10 @@ S.E03.antiAir = "AntiAirSlam"
 S.E03.powers = {
 	{ id = "MeteorIntercept", cd = 9, minD = 0, maxD = 160, chance = 0.6 },
 	{ id = "MagmaExecution", cd = 11, minD = 0, maxD = 160, chance = 0.55 }, -- alcance 4x
+	{ id = "FirePhoenix", cd = 16, minD = 14, maxD = 120, chance = 0.5 },
 }
+S.E03.furyFire = true -- furia: cabeca e espada em chamas, erros deixam fogo, acertos queimam
+S.E03.airChase = true -- controle de arena: alvo fugindo pelo ar => poderes aereos voltam mais rapido
 S.E03.ai.sight = 2.8 -- enxerga voadores longe (alcance dos poderes aereos)
 -- Lava boss — Ignivar: foice (ceifa longa, giro), cauda (chicote invertido, martelo) e asas
 S.E04.combos = {

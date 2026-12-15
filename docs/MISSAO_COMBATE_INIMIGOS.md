@@ -79,7 +79,8 @@ Branch: `v45-combate-inimigos`. Base comum: `src/server/EnemyAbilities.luau`. Ha
 ## Exigências técnicas
 Arquitetura compartilhada (já iniciada em EnemyAbilities), diagnóstico, testes, chefes que mudam de estratégia (não só de números), validação técnica, visual e de gameplay, limpeza de efeitos, limites de arena e cliente/servidor corretos.
 
-## Retomar aqui (15/12, sessão 2d)
-- REGRA: antes de cada poder, reler o texto original do criador (grep -a no transcript c2b4b911, ex. "3.3. Mini boss do Vulcão") e pesquisar referências. Escala grande e impacto exagerado; piso de qualidade = poderes das evoluções. Ao fim: salvar, Play aberto e personagem perto dos inimigos com poderes.
-- E03 refeito: Meteoro 16 studs, explosão colossal compartilhada (`bigImpact`: quadro de impacto, bola de fogo em cogumelo, onda de poeira, fragmentos, placas da borda, fendas, espinhos, fogo e fumaça que ficam). Execução Aérea conforme o texto: some, reaparece ACIMA do jogador, corte colossal, jogador arremessado direto ao chão (cliente dono aplica a queda), cratera onde ele bate; alcance 4x (160, `ai.sight` 2.8).
-- Lugar salvo (versão 193). **Aguardando avaliação.** Próximo: E03 Fênix de Fogo, controle de arena e fúria (ver texto original).
+## Retomar aqui (15/12, sessão 2e)
+- REGRA: reler o texto original (grep -a no transcript c2b4b911) + pesquisar referências (impacto, câmera, tela) antes de cada poder. Escala grande. Ao fim: salvar, Play aberto com o personagem perto dos inimigos com poderes.
+- Execução: corta o voo no servidor (Progression.setFlying) e o cliente do jogador empurra para baixo a cada quadro até o chão. Meteoro/impactos: clarão branco + soco de FOV, cortina de ejeção, onda de ar atrasada que empurra, cratera REAL no terreno (restaurada em 12-14 s).
+- E03 Fênix de Fogo completa (arco, fênix 6 s, esfera giratória, 10 flechas). Fúria <50% (cabeça e espada em chamas, erros deixam fogo, acertos queimam). Controle de arena: alvo fugindo pelo ar => poderes aéreos voltam 55% mais rápido.
+- Lugar salvo (versão 195). **Aguardando avaliação.** Próximo: E04 (ler "3.4. Boss final do Vulcão" no transcript: corrigir IA aérea antes, Sol Cruel, Dragão Serpentino).

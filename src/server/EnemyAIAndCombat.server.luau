@@ -1827,6 +1827,8 @@ SkinnedAI.init({
 		return EnemyAbilities.start(e, id, { player = player, root = root, dist = dist })
 	end,
 	onEnemyHit = LavaAbilities.onEnemyHit,
+	onEnemyMiss = LavaAbilities.onEnemyMiss,
+	onFury = LavaAbilities.onFury,
 	checkObstacleAhead = checkObstacleAhead,
 	groundYAt = groundYAt,
 	playersNear = playersNear,

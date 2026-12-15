@@ -99,6 +99,10 @@ end
 
 local function stopMove(e)
 	local sk = e.sk
+	-- golpe com janela de dano que terminou sem acertar ninguem (furia do Colosso deixa fogo onde bateu)
+	if sk.move and sk.move.hits and next(sk.hitDone) == nil and not sk.noHit and api.onEnemyMiss then
+		pcall(api.onEnemyMiss, e, sk.move)
+	end
 	sk.move = nil
 	sk.moveName = ""
 	sk.jumpH = nil
@@ -447,6 +451,12 @@ function AI.tryPower(e, sk, style, now, dist, r, target, targetRoot)
 		return false
 	end
 	local m = api.enemyCooldownMult(e)
+	-- controle de arena: alvo fugindo pelo ar e longe -> poderes aereos voltam bem mais rapido (perseguicao a distancia,
+	-- sem teleporte nem parede invisivel)
+	if style.airChase and targetRoot and targetRoot.Position.Y - api.groundYAt(targetRoot.Position.X, targetRoot.Position.Z) > 8
+		and dist > (style.ai.reach or 10) * 2 then
+		m *= 0.45
+	end
 	sk.powerCd[pw.id] = now + (pw.cd or 10) * m
 	sk.powerReadyAt = now + 3.5 * m
 	sk.lastPower = pw.id
@@ -505,6 +515,9 @@ function AI.enterFury(e)
 		return
 	end
 	sk.fury = true
+	if api.onFury then
+		pcall(api.onFury, e)
+	end
 	table.clear(sk.chain)
 	sk.flying = false
 	sk.flyTarget = 0

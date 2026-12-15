@@ -1001,15 +1001,74 @@ return function(E)
 	end
 
 	local RT = R
+	-- clarao que cega (branco total por 2-3 quadros) e soco de FOV: o contato do impacto (referencias: clarao de
+	-- Chelyabinsk antes da onda; hit-stop de 60-120 ms e pulso de FOV dos guias de game feel)
+	local function whiteout(strength)
+		local pg = E.lp and E.lp:FindFirstChildOfClass("PlayerGui")
+		if not pg then
+			return
+		end
+		local sg = Instance.new("ScreenGui")
+		sg.IgnoreGuiInset = true
+		sg.DisplayOrder = 50
+		local f = Instance.new("Frame")
+		f.Size = UDim2.fromScale(1, 1)
+		f.BackgroundColor3 = Color3.fromRGB(255, 246, 228)
+		f.BorderSizePixel = 0
+		f.Parent = sg
+		sg.Parent = pg
+		local cam = Workspace.CurrentCamera
+		local fov0 = cam and cam.FieldOfView or 70
+		every(nil, 0.7, function(_, _, t)
+			f.BackgroundTransparency = if t < 0.08 then 1 - strength else 1 - strength * math.max(0, 1 - (t - 0.08) / 0.4)
+			if cam then
+				local k = if t < 0.1 then t / 0.1 else math.max(0, 1 - (t - 0.1) / 0.55)
+				cam.FieldOfView = fov0 + 14 * strength * k
+			end
+		end, function()
+			sg:Destroy()
+			if cam then
+				cam.FieldOfView = fov0
+			end
+		end)
+	end
+
 	local function bigImpact(token, pos, R, opts)
 		opts = opts or {}
 		local air = opts.air
 		local hi = RT.detail(pos) > 0.5
 		local cam = Workspace.CurrentCamera
 		local camD = if cam then (cam.CFrame.Position - pos).Magnitude else 999
-		if camD < R * 3.5 then
-			impactFrame(clamp(1.4 - camD / (R * 3.5), 0.4, 1))
+		if camD < R * 5 then
+			local s = clamp(1.5 - camD / (R * 5), 0.35, 1)
+			whiteout(s)
+			impactFrame(s)
 		end
+		-- cortina de ejecao: cone de rocha e poeira subindo a ~50 graus para fora (fase de escavacao da cratera)
+		if not air then
+			local ej = own(token, part({ Transparency = 1, Size = V3(1, 1, 1), CFrame = CF(pos + V3(0, 1, 0)) }))
+			local curtain = emitter(ej, {
+				Texture = TEX.Smoke, Color = cs(Color3.fromRGB(150, 110, 90), Color3.fromRGB(70, 54, 46)), LightEmission = 0, Size = ns(R * 0.25, R * 0.7),
+				Transparency = ns(0.2, 1), Lifetime = NumberRange.new(1.2, 1.8), Speed = NumberRange.new(R * 2.2, R * 3.2), SpreadAngle = Vector2.new(50, 50),
+				Acceleration = V3(0, -R * 1.6, 0), Drag = 1.2, Rotation = NumberRange.new(0, 360), EmissionDirection = Enum.NormalId.Top,
+				Shape = Enum.ParticleEmitterShape.Disc, ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface,
+			})
+			curtain:Emit(if hi then 40 else 20)
+			debris(token, pos + V3(0, 2, 0), if hi then 18 else 9, { size = R * 0.1, speed = R * 1.6, up = R * 3.2, life = 2.2 })
+		end
+		-- onda de ar atrasada: anel de linhas de vento que passa pelo jogador
+		task.delay(0.2, function()
+			local wv = own(token, part({ Transparency = 1, Size = V3(R * 0.7, 2, R * 0.7), CFrame = CF(pos + V3(0, 3, 0)) }))
+			local wl = emitter(wv, {
+				Texture = TEX.SpeedLines, Color = cs(Color3.fromRGB(255, 236, 210)), LightEmission = 0.6, Size = ns(R * 0.5, R * 0.2),
+				Transparency = ns(0.3, 1), Lifetime = NumberRange.new(0.35, 0.5), Speed = NumberRange.new(R * 5, R * 6), SpreadAngle = Vector2.new(0, 6),
+				Orientation = Enum.ParticleOrientation.VelocityParallel, EmissionDirection = Enum.NormalId.Top,
+				-- cilindro com emissao para fora = anel radial horizontal
+				Shape = Enum.ParticleEmitterShape.Cylinder, ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface, ShapeInOut = Enum.ParticleEmitterShapeInOut.Outward,
+			})
+			wl:Emit(if hi then 60 else 30)
+			shake(pos, 1)
+		end)
 		shake(pos, 1.6)
 		sfx(SFX.HeavyImpact, pos, 1, 0.42)
 		sfx(SFX.Hit, pos, 0.8, 0.6)
@@ -1333,9 +1392,24 @@ return function(E)
 		end
 		local me = ch == (E.lp and E.lp.Character)
 		if me then
-			-- o servidor decidiu o acerto; o cliente dono do corpo aplica a queda (a fisica do personagem e dele)
-			r.AssemblyLinearVelocity = V3(0, -(d.speed or 230), 0)
+			-- o servidor decidiu o acerto (e ja cortou o voo); o cliente dono do corpo empurra para baixo a cada quadro
+			-- ate tocar o chao, porque o controle de voo/pulo sobrescreveria uma velocidade aplicada uma vez so
 			impactFrame(1)
+			local sp = d.speed or 230
+			local hum = ch:FindFirstChildOfClass("Humanoid")
+			every(nil, 1.6, function(_, _, t)
+				if not r.Parent then
+					return
+				end
+				local gy = E.groundY(r.Position)
+				if r.Position.Y - gy > 3.5 then
+					local v = r.AssemblyLinearVelocity
+					r.AssemblyLinearVelocity = V3(v.X * 0.2, -sp, v.Z * 0.2)
+					if hum and t < 0.05 then
+						hum:ChangeState(Enum.HumanoidStateType.Freefall)
+					end
+				end
+			end)
 		end
 		local att = Instance.new("Attachment")
 		att.Parent = r
@@ -1378,6 +1452,528 @@ return function(E)
 			cleanup(tk)
 		end)
 	end
+
+	-- =====================================================================================
+	-- FENIX DE FOGO (E03). Referencias: asas de fogo que se abrem, penas individuais que acompanham o bater das asas,
+	-- rastros que se apagam sozinhos. Corpo e asas sao FORMAS (pecas neon em camadas), o fogo veste as formas.
+	-- =====================================================================================
+	local PH_W = Color3.fromRGB(255, 246, 210)
+	local PH_G = Color3.fromRGB(255, 196, 80)
+	local PH_O = Color3.fromRGB(255, 120, 30)
+	local PH_R = Color3.fromRGB(200, 40, 12)
+
+	local function hideWeapon(model, on)
+		local w = weaponOf(model)
+		if not w then
+			return
+		end
+		for _, d in ipairs(w:GetDescendants()) do
+			if d:IsA("BasePart") then
+				d.LocalTransparencyModifier = if on then 1 else 0
+			elseif d:IsA("ParticleEmitter") or d:IsA("Trail") then
+				d.Enabled = not on
+			end
+		end
+		w.LocalTransparencyModifier = if on then 1 else 0
+	end
+
+	FX["FirePhoenix:bow"] = function(d, token)
+		local c = castOf(token)
+		c.keep = true
+		c.maxLife = 14
+		local model = d.enemy
+		local vis = typeof(model) == "Instance" and model:FindFirstChild("SkinVisual")
+		local hand = vis and vis:FindFirstChild("LeftHand", true)
+		local root = rootOf(model)
+		if not hand or not root then
+			return
+		end
+		hideWeapon(model, true)
+		c.onEnd = function()
+			if model.Parent then
+				hideWeapon(model, false)
+			end
+		end
+		-- arco: dois bracos curvos de chama solida (segmentos neon) + corda de luz; nasce do centro para as pontas
+		local segs = {}
+		local n = 9
+		for i = 1, n do
+			local col = if i == 5 then PH_W elseif i % 2 == 0 then PH_G else PH_O
+			local p = own(token, part({ Size = V3(0.35, 0.35, 1.5), Color = col, Material = Enum.Material.Neon }))
+			table.insert(segs, p)
+		end
+		local tipA = own(token, part({ Transparency = 1, Size = V3(0.2, 0.2, 0.2) }))
+		local tipB = own(token, part({ Transparency = 1, Size = V3(0.2, 0.2, 0.2) }))
+		local a0, a1 = Instance.new("Attachment"), Instance.new("Attachment")
+		a0.Parent, a1.Parent = tipA, tipB
+		local str = Instance.new("Beam")
+		str.Attachment0, str.Attachment1 = a0, a1
+		str.Width0, str.Width1 = 0.15, 0.15
+		str.Color = cs(PH_W)
+		str.LightEmission = 1
+		str.FaceCamera = true
+		str.Parent = tipA
+		local fl = orangeFlame(segs[5], 1.4, 30, { Shape = Enum.ParticleEmitterShape.Box })
+		local fl2 = orangeFlame(segs[1], 1, 16, {})
+		local fl3 = orangeFlame(segs[n], 1, 16, {})
+		local lt = light(segs[5], PH_O, 22, 4)
+		local R0 = 5.2
+		every(token, d.dur + 0.6, function(_, _, t)
+			if not hand.Parent or not root.Parent then
+				return
+			end
+			local grow = smooth(clamp(t / 0.35, 0, 1))
+			local fwd = root.CFrame.LookVector
+			local right = root.CFrame.RightVector
+			local hp = hand.TransformedWorldCFrame.Position
+			-- arco na vertical, plano formado por cima e pela frente; curva para tras do jogador alvo
+			local parts, cfs = {}, {}
+			for i = 1, n do
+				local u = ((i - 1) / (n - 1) - 0.5) * 2 -- -1..1
+				local ang = u * math.rad(70) * grow
+				local p = hp + V3(0, math.sin(ang) * R0, 0) - fwd * ((1 - math.cos(ang)) * R0 * 0.55) + right * 0.2
+				local tang = V3(0, math.cos(ang), 0) + fwd * math.sin(ang) * 0.55
+				table.insert(parts, segs[i])
+				table.insert(cfs, CFrame.lookAt(p, p + tang))
+				if i == 1 then
+					table.insert(parts, tipA)
+					table.insert(cfs, CF(p))
+				elseif i == n then
+					table.insert(parts, tipB)
+					table.insert(cfs, CF(p))
+				end
+			end
+			Workspace:BulkMoveTo(parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
+		end, function()
+			for _, s in ipairs(segs) do
+				s:Destroy()
+			end
+			tipA:Destroy()
+			tipB:Destroy()
+			if model.Parent then
+				hideWeapon(model, false)
+			end
+		end)
+		sfx(SFX.Swing, root.Position, 0.7, 0.5)
+	end
+
+	FX["FirePhoenix:release"] = function(d, token)
+		local pos = d.pos
+		local tk = token .. "r"
+		shake(pos, 0.7)
+		sfx(SFX.HeavyImpact, pos, 0.8, 1.1)
+		pcall(E.VFXKit.impact, pos, PH_O, 3)
+		local at = anchor(tk, pos)
+		at.CFrame = CFrame.lookAt(pos, pos + (d.dir or V3(0, 0, -1)))
+		local b = orangeFlame(at, 7, 0, { SpreadAngle = Vector2.new(35, 35), Speed = NumberRange.new(30, 50), Drag = 4, EmissionDirection = Enum.NormalId.Front,
+			Lifetime = NumberRange.new(0.3, 0.5) })
+		b:Emit(26)
+		every(tk, 1.2, function() end, function()
+			cleanup(tk)
+		end)
+	end
+
+	FX["FirePhoenix:phoenix"] = function(d, token)
+		local c = castOf(token)
+		c.keep = true
+		c.maxLife = 14
+		local anc = d.anchor
+		if typeof(anc) ~= "Instance" then
+			return
+		end
+		local K = 1.25
+		local P = {} -- { p, rel(t) }
+		local function add(props, relFn)
+			local p = own(token, part(props))
+			table.insert(P, { p = p, rel = relFn })
+			return p
+		end
+		local function addE(props, relFn)
+			local p = own(token, (ellipsoid(props)))
+			table.insert(P, { p = p, rel = relFn })
+			return p
+		end
+		-- corpo, peito, pescoco, cabeca, bico, crista
+		local body = addE({ Size = V3(2.2, 2.2, 6.5) * K, Color = PH_O, Material = Enum.Material.Neon }, function() return CF() end)
+		addE({ Size = V3(1.5, 1.5, 3.6) * K, Color = PH_W, Material = Enum.Material.Neon, Transparency = 0.2 }, function() return CF(0, 0.2 * K, -1 * K) end)
+		addE({ Size = V3(1.1, 1.1, 2.6) * K, Color = PH_G, Material = Enum.Material.Neon }, function(t)
+			return CF(0, 1 * K, -3.6 * K) * CFrame.Angles(math.rad(-25 + 6 * math.sin(t * 6)), 0, 0)
+		end)
+		local head = addE({ Size = V3(1.3, 1.2, 1.9) * K, Color = PH_W, Material = Enum.Material.Neon }, function(t)
+			return CF(0, 1.9 * K, -4.9 * K) * CFrame.Angles(math.rad(4 * math.sin(t * 6)), 0, 0)
+		end)
+		add({ Size = V3(0.5, 0.4, 1.4) * K, Color = PH_G, Material = Enum.Material.Neon, Shape = Enum.PartType.Wedge }, function(t)
+			return CF(0, 1.75 * K, -6.1 * K) * CFrame.Angles(math.rad(180), 0, 0)
+		end)
+		for i = -1, 1 do
+			add({ Size = V3(0.18, 0.18, 2.4) * K, Color = PH_G, Material = Enum.Material.Neon }, function(t)
+				return CF(i * 0.35 * K, 2.6 * K, -4.4 * K) * CFrame.Angles(math.rad(35 + 8 * math.sin(t * 9 + i)), math.rad(i * 14), 0) * CF(0, 0, 1.1 * K)
+			end)
+		end
+		-- asas: 3 gomos por lado + penas primarias penduradas; bater com atraso entre gomos (onda ao longo da asa)
+		local tips = {}
+		for _, sgn in ipairs({ -1, 1 }) do
+			local chain = {}
+			local lens = { 6, 5.5, 4.5 }
+			for s = 1, 3 do
+				local L = lens[s] * K
+				-- osso da asa fino e translucido: a forma da asa e lida pelas penas e pelo fogo, nao por um bloco
+				local seg = add({ Size = V3(L, 0.22 * K, (1.6 - s * 0.3) * K), Color = if s == 3 then PH_O else (if s == 2 then PH_G else PH_W),
+					Material = Enum.Material.Neon, Transparency = 0.35 }, function() return CF() end)
+				chain[s] = { p = seg, L = L }
+				orangeFlame(seg, 3.8 * K, if RT.detail(anc.Position) > 0.5 then 30 else 12, { Shape = Enum.ParticleEmitterShape.Box,
+					Acceleration = V3(0, 2, 0), Speed = NumberRange.new(1, 3), Lifetime = NumberRange.new(0.3, 0.5) })
+				for f = 1, 3 do
+					-- pena: lamina afilada (cunha) que vai do amarelo-branco na raiz ao vermelho na ponta
+					local fe = add({ Size = V3(0.12, 0.6, (3.6 - s * 0.4) * K) * V3(1, K, 1), Color = if s == 3 then PH_R elseif f == 2 then PH_G else PH_O,
+						Material = Enum.Material.Neon, Shape = Enum.PartType.Wedge, Transparency = 0.15 }, function() return CF() end)
+					chain[s]["f" .. f] = fe
+				end
+			end
+			-- relativos calculados em conjunto (cadeia)
+			for s = 1, 3 do
+				local idx = s
+				local function segCF(t)
+					local cf = CF(sgn * 1.1 * K, 0.5 * K, -0.4 * K)
+					for j = 1, idx do
+						local ph = t * 6.3 - (j - 1) * 0.65
+						local flap = math.rad((if j == 1 then 34 else (if j == 2 then 20 else 16)) * math.sin(ph) + (if j == 1 then 8 else 0))
+						cf = cf * CFrame.Angles(0, 0, sgn * flap) * CFrame.Angles(0, sgn * math.rad(if j == 1 then -10 else -6), 0)
+						if j < idx then
+							cf = cf * CF(sgn * chain[j].L, 0, 0)
+						end
+					end
+					return cf * CF(sgn * chain[idx].L * 0.5, 0, 0)
+				end
+				P[#P + 1] = nil
+				for _, rec in ipairs(P) do
+					if rec.p == chain[s].p then
+						rec.rel = segCF
+					end
+					for f = 1, 3 do
+						if rec.p == chain[s]["f" .. f] then
+							local ff = f
+							rec.rel = function(t)
+								return segCF(t) * CF(sgn * (ff - 2) * chain[s].L * 0.3, -0.1, 1.3 * K) * CFrame.Angles(math.rad(-8 + 6 * math.sin(t * 6.3 - s - ff)), 0, 0)
+							end
+						end
+					end
+				end
+				if s == 3 then
+					local tip = add({ Transparency = 1, Size = V3(0.2, 0.2, 0.2) }, function(t) return segCF(t) * CF(sgn * chain[3].L * 0.5, 0, 0) end)
+					table.insert(tips, tip)
+				end
+			end
+		end
+		for _, tp in ipairs(tips) do
+			R.trail(tp, 2.2 * K, { Color = cs(PH_W, PH_O, PH_R), Transparency = ns(0.1, 1), Lifetime = 0.7, LightEmission = 1, FaceCamera = true, WidthScale = ns(1, 0.1) })
+		end
+		-- cauda: tres fitas longas de fogo que se apagam sozinhas
+		for i = -1, 1 do
+			local tb = add({ Transparency = 1, Size = V3(0.2, 0.2, 0.2) }, function(t)
+				return CF(i * 0.9 * K, 0.1 * K + 0.4 * math.sin(t * 5 + i), 3.6 * K)
+			end)
+			R.trail(tb, (if i == 0 then 3 else 2.2) * K, { Color = cs(PH_W, PH_G, PH_O, PH_R), Transparency = ns(0.05, 0.4, 1), Lifetime = 1.3,
+				LightEmission = 1, FaceCamera = true, WidthScale = ns(1, 0.6, 0) })
+		end
+		orangeFlame(body, 7 * K, 50, { Shape = Enum.ParticleEmitterShape.Box, Acceleration = V3(0, 3, 0), Speed = NumberRange.new(1, 4) })
+		emitter(body, {
+			Texture = TEX.Spark, Color = cs(PH_W, PH_O), Size = ns(0.5, 0), Lifetime = NumberRange.new(0.6, 1.1), Speed = NumberRange.new(3, 8),
+			SpreadAngle = Vector2.new(180, 180), Rate = 30, Brightness = 3, Shape = Enum.ParticleEmitterShape.Box,
+		})
+		light(body, PH_O, 45, 5)
+		c.data.phx = P
+		c.data.anc = anc
+		local cur = anc.CFrame
+		local lastYaw = select(2, cur:ToOrientation())
+		local roll = 0
+		sfx(SFX.Dash, anc.Position, 1, 0.5)
+		every(token, (d.life or 6) + 2.5, function(_, dt, t)
+			if c.data.dead then
+				return
+			end
+			if anc.Parent then
+				cur = cur:Lerp(anc.CFrame, clamp(dt * 10, 0, 1))
+			end
+			local yaw = select(2, cur:ToOrientation())
+			local dyaw = ((yaw - lastYaw + math.pi) % (math.pi * 2)) - math.pi
+			lastYaw = yaw
+			roll += (clamp(-dyaw / math.max(dt, 1e-3) * 0.35, -0.9, 0.9) - roll) * clamp(dt * 4, 0, 1)
+			local base = cur * CFrame.Angles(0, 0, roll)
+			local parts, cfs = {}, {}
+			for _, rec in ipairs(P) do
+				table.insert(parts, rec.p)
+				table.insert(cfs, base * rec.rel(t))
+			end
+			Workspace:BulkMoveTo(parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
+			c.data.headPos = head.Position
+		end)
+	end
+
+	local function phoenixDie(c, token)
+		c.data.dead = true
+		for _, rec in ipairs(c.data.phx or {}) do
+			for _, d in ipairs(rec.p:GetDescendants()) do
+				if d:IsA("ParticleEmitter") or d:IsA("Trail") then
+					d.Enabled = false
+				end
+			end
+			rec.p.Transparency = 1
+		end
+	end
+
+	FX["FirePhoenix:pboom"] = function(d, token)
+		local c = castOf(token)
+		phoenixDie(c, token)
+		local pos = d.pos
+		local air = pos.Y - E.groundY(pos) > 6
+		bigImpact(token .. "pb", pos, d.r or 22, { air = air })
+		-- penas de fogo espalhadas pela explosao
+		local at = anchor(token, pos)
+		local fe = emitter(at, {
+			Texture = TEX.AuraFlame or TEX.Flame, Color = cs(PH_W, PH_O, PH_R), Size = ns(2.5, 1.2, 0), Transparency = ns(0, 0.3, 1),
+			Lifetime = NumberRange.new(1.2, 2), Speed = NumberRange.new(30, 60), SpreadAngle = Vector2.new(180, 180), Drag = 2,
+			Acceleration = V3(0, -6, 0), RotSpeed = NumberRange.new(-200, 200), Rotation = NumberRange.new(0, 360), LightEmission = 0.6, Brightness = 2,
+		})
+		fe:Emit(40)
+		task.delay(6, function()
+			cleanup(token)
+		end)
+	end
+
+	FX["FirePhoenix:pfade"] = function(d, token)
+		local c = castOf(token)
+		phoenixDie(c, token)
+		task.delay(1.5, function()
+			cleanup(token)
+		end)
+	end
+
+	-- esfera de fogo GIRANDO na boca: tres aneis de chama em eixos diferentes + nucleo turbulento
+	local function orbBuild(token, size)
+		local rings = {}
+		for r = 1, 3 do
+			local ring = {}
+			for i = 1, 12 do
+				local p = own(token, part({ Size = V3(0.3, 0.3, 0.9) * size, Color = if i % 3 == 0 then PH_W else PH_O, Material = Enum.Material.Neon }))
+				table.insert(ring, p)
+			end
+			rings[r] = ring
+		end
+		local core = own(token, (ellipsoid({ Size = V3(2.4, 2.4, 2.4) * size, Color = PH_W, Material = Enum.Material.Neon })))
+		local fl = orangeFlame(core, 2.6 * size, 50, { Shape = Enum.ParticleEmitterShape.Sphere, Acceleration = V3(), Speed = NumberRange.new(1, 3) })
+		local lt = light(core, PH_O, 35, 5)
+		local axes = { CFrame.Angles(0, 0, 0), CFrame.Angles(math.rad(70), 0, 0), CFrame.Angles(0, 0, math.rad(70)) }
+		local function place(center, t, scale)
+			local parts, cfs = { core }, { CF(center) }
+			core.Size = V3(2.4, 2.4, 2.4) * size * scale
+			for r = 1, 3 do
+				local spin = CFrame.Angles(0, t * (6 + r * 2) * (if r == 2 then -1 else 1), 0)
+				for i, p in ipairs(rings[r]) do
+					local a = (i / 12) * TAU
+					local rad0 = 2.2 * size * scale
+					local local_ = axes[r] * spin * CF(math.cos(a) * rad0, 0, math.sin(a) * rad0) * CFrame.Angles(0, -a, 0)
+					table.insert(parts, p)
+					table.insert(cfs, CF(center) * local_)
+				end
+			end
+			Workspace:BulkMoveTo(parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
+		end
+		local all = { core }
+		for r = 1, 3 do
+			for _, p in ipairs(rings[r]) do
+				table.insert(all, p)
+			end
+		end
+		return place, all
+	end
+
+	FX["FirePhoenix:orb"] = function(d, token)
+		local c = castOf(token)
+		local place, all = orbBuild(token, 1)
+		c.data.orbPlace = place
+		c.data.orbParts = all
+		every(token, (d.dur or 0.9) + 0.1, function(a, _, t)
+			local hp = c.data.headPos
+			if hp then
+				local anc = c.data.anc
+				local fwd = if anc and anc.Parent then anc.CFrame.LookVector else V3(0, 0, -1)
+				place(hp + fwd * 2.5, t, 0.3 + 0.7 * a)
+			end
+		end)
+		sfx(SFX.Swing, c.data.headPos or V3(), 0.6, 0.6)
+	end
+
+	FX["FirePhoenix:orbshot"] = function(d, token)
+		local c = castOf(token)
+		phoenixDie(c, token)
+		local place = c.data.orbPlace
+		if not place then
+			place, c.data.orbParts = orbBuild(token, 1)
+		end
+		local pos, vel = d.from, d.vel
+		local host = own(token, part({ Transparency = 1, Size = V3(0.5, 0.5, 0.5), CFrame = CF(pos) }))
+		R.trail(host, 3, { Color = cs(PH_W, PH_O, PH_R), Transparency = ns(0.05, 1), Lifetime = 0.5, LightEmission = 1, FaceCamera = true })
+		every(token, 2.6, function(_, dt, t)
+			if c.data.orbDone then
+				return
+			end
+			pos += vel * dt
+			host.CFrame = CF(pos)
+			place(pos, t + 1, 1)
+		end)
+	end
+
+	FX["FirePhoenix:orbboom"] = function(d, token)
+		local c = castOf(token)
+		c.data.orbDone = true
+		for _, p in ipairs(c.data.orbParts or {}) do
+			p:Destroy()
+		end
+		c.data.orbParts = nil
+		local pos = d.pos
+		bigImpact(token .. "ob", pos, d.r or 14, { air = pos.Y - E.groundY(pos) > 6 })
+		task.delay(8, function()
+			cleanup(token)
+		end)
+	end
+
+	FX["FirePhoenix:arrows"] = function(d, token)
+		local c = castOf(token)
+		c.keep = true
+		c.maxLife = 14
+		local from, up = d.from, d.up or 20
+		for i, ar in ipairs(d.list or {}) do
+			local tk = token .. "a" .. i
+			local shaft = own(tk, part({ Size = V3(0.3, 0.3, 3.6), Color = PH_G, Material = Enum.Material.Neon }))
+			local headp = own(tk, part({ Size = V3(0.6, 0.6, 1), Color = PH_W, Material = Enum.Material.Neon, Shape = Enum.PartType.Wedge }))
+			R.trail(shaft, 1.2, { Color = cs(PH_W, PH_O, PH_R), Transparency = ns(0.05, 1), Lifetime = 0.35, LightEmission = 1, FaceCamera = true })
+			orangeFlame(shaft, 1.6, 26, { Acceleration = V3(), Speed = NumberRange.new(0, 1), Lifetime = NumberRange.new(0.2, 0.35) })
+			local apex = from + V3((rand() - 0.5) * 6, up, (rand() - 0.5) * 6)
+			local rise, hold, fall = 0.4, ar.delay - 0.4, 0.42
+			local warned = false
+			every(tk, ar.delay + fall + 0.05, function(_, _, t)
+				local p, dir
+				if t < rise then
+					local k = 1 - (1 - t / rise) ^ 2
+					p = from:Lerp(apex, k)
+					dir = (apex - from).Unit
+				elseif t < rise + hold then
+					p = apex + V3(0, math.sin(t * 8) * 0.3, 0)
+					dir = (ar.to - apex).Unit
+				else
+					local k = clamp((t - rise - hold) / fall, 0, 1)
+					p = apex:Lerp(ar.to, k * k)
+					dir = (ar.to - apex).Unit
+					if not warned then
+						warned = true
+						warnSpot(tk, ar.to, 3, fall)
+					end
+				end
+				local cf = CFrame.lookAt(p, p + dir)
+				Workspace:BulkMoveTo({ shaft, headp }, { cf, cf * CF(0, 0, -2.2) * CFrame.Angles(math.rad(-90), 0, 0) }, Enum.BulkMoveMode.FireCFrameChanged)
+			end, function()
+				shaft:Destroy()
+				headp:Destroy()
+				task.delay(0.6, function()
+					cleanup(tk)
+				end)
+			end)
+		end
+	end
+
+	FX["FirePhoenix:arrowhit"] = function(d, token)
+		local tk = token .. "h" .. tostring(d.i)
+		local pos = d.pos
+		shake(pos, 0.25)
+		sfx(SFX.Hit, pos, 0.5, 0.9 + rand() * 0.2)
+		pcall(E.VFXKit.impact, pos, PH_O, 1.3)
+		for k = 1, 4 do
+			local a = (k / 4) * TAU + rand()
+			fissure(tk, pos, pos + V3(math.cos(a), 0, math.sin(a)) * 3, 0.3, 0.06, 2.4)
+		end
+		debris(tk, pos + V3(0, 0.5, 0), 3, { size = 0.6, speed = 10, up = 16, life = 0.8 })
+		local host = own(tk, part({ Transparency = 1, Size = V3(4, 0.3, 4), CFrame = CF(pos + V3(0, 0.3, 0)) }))
+		local gf = orangeFlame(host, 1.8, 18, { Shape = Enum.ParticleEmitterShape.Box, EmissionDirection = Enum.NormalId.Top })
+		every(tk, 3.4, function(a)
+			gf.Rate = 18 * (1 - a)
+		end, function()
+			cleanup(tk)
+		end)
+	end
+
+	FX["FirePhoenix:furyscar"] = function(d, token)
+		local pos = d.pos
+		if not R.near(pos, 160) then
+			return
+		end
+		for k = 1, 5 do
+			local a = (k / 5) * TAU + rand()
+			fissure(token, pos, pos + V3(math.cos(a), 0, math.sin(a)) * 5, 0.4, 0.08, 3.4)
+		end
+		local host = own(token, part({ Transparency = 1, Size = V3(8, 0.3, 8), CFrame = CF(pos + V3(0, 0.3, 0)) }))
+		local gf = orangeFlame(host, 2.6, 26, { Shape = Enum.ParticleEmitterShape.Box, EmissionDirection = Enum.NormalId.Top })
+		every(token, 4, function(a)
+			gf.Rate = 26 * (1 - a * a)
+		end, function()
+			cleanup(token)
+		end)
+	end
+
+	-- FURIA do Colosso: cabeca e espada em chamas enquanto o atributo InfernoFury existir
+	local furyOn = {}
+	local function furyStart(m)
+		local vis = m:FindFirstChild("SkinVisual")
+		local head = vis and vis:FindFirstChild("Head", true)
+		local w = weaponOf(m)
+		if not head and not w then
+			return false
+		end
+		local em = {}
+		if head then
+			table.insert(em, orangeFlame(head, 5, 40, { Lifetime = NumberRange.new(0.4, 0.7), Speed = NumberRange.new(3, 6), Acceleration = V3(0, 16, 0) }))
+			table.insert(em, emitter(head, {
+				Texture = TEX.Spark, Color = cs(MAGMA_W, MAGMA), Size = ns(0.4, 0), Lifetime = NumberRange.new(0.6, 1), Speed = NumberRange.new(4, 9),
+				SpreadAngle = Vector2.new(40, 40), Acceleration = V3(0, 10, 0), Rate = 16, Brightness = 3, EmissionDirection = Enum.NormalId.Top,
+			}))
+		end
+		if w then
+			table.insert(em, orangeFlame(w, 3.2, 60, { Shape = Enum.ParticleEmitterShape.Box, ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume }))
+		end
+		local lt = head and light(head, MAGMA, 26, 3)
+		furyOn[m] = { em = em, lt = lt }
+		return true
+	end
+	local fAcc = 0
+	RunService.Heartbeat:Connect(function(dt)
+		fAcc += dt
+		if fAcc < 0.3 then
+			return
+		end
+		fAcc = 0
+		local folder = Workspace:FindFirstChild("DreamcoreRPGEnemies")
+		if folder then
+			for _, m in ipairs(folder:GetChildren()) do
+				local on = m:GetAttribute("InfernoFury") == true and (m:GetAttribute("Health") or 1) > 0
+				if on and not furyOn[m] then
+					furyStart(m)
+				elseif not on and furyOn[m] then
+					for _, e in ipairs(furyOn[m].em) do
+						e:Destroy()
+					end
+					if furyOn[m].lt then
+						furyOn[m].lt:Destroy()
+					end
+					furyOn[m] = nil
+				end
+			end
+		end
+		for m, st in pairs(furyOn) do
+			if not m.Parent then
+				furyOn[m] = nil
+			end
+		end
+	end)
 
 	-- corpo e machado em chama azul enquanto o atributo BlueFire (tempo do servidor) estiver valendo
 	local burning = {} -- [model] = { objs }

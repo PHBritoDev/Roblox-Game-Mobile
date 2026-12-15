@@ -4,8 +4,29 @@
 local Workspace = game:GetService("Workspace")
 local EA = require(script.Parent:WaitForChild("EnemyAbilities"))
 
+-- cratera real no terreno (impactos colossais): cava, guarda os voxels e restaura depois (o mapa nao fica marcado)
+local Terrain = Workspace.Terrain
+local function carveCrater(pos, r, restoreAfter)
+	local ok, err = pcall(function()
+		local reg = Region3.new(pos - Vector3.new(r + 4, r + 4, r + 4), pos + Vector3.new(r + 4, r * 0.6, r + 4)):ExpandToGrid(4)
+		local mats, occ = Terrain:ReadVoxels(reg, 4)
+		Terrain:FillBall(pos + Vector3.new(0, r * 0.35, 0), r, Enum.Material.Air)
+		-- piso da cratera em basalto queimado (a borda continua sendo o terreno original)
+		Terrain:FillBall(pos - Vector3.new(0, r * 0.62, 0), r * 0.55, Enum.Material.Basalt)
+		task.delay(restoreAfter, function()
+			pcall(function()
+				Terrain:WriteVoxels(reg, 4, mats, occ)
+			end)
+		end)
+	end)
+	if not ok then
+		warn("[Lava] cratera", err)
+	end
+end
+
 return function(api)
 	local flat = EA.flat
+	local Progression = require(script.Parent:WaitForChild("Progression"))
 	local V3 = Vector3.new
 
 	local function unitFlat(v, fallback)
@@ -390,6 +411,19 @@ return function(api)
 						EA.applyStatus(info.player, "Burn", 3.5, e.spec.damage * 0.1 * api.enemyDamageMult(e), BURN)
 					end
 				end
+				-- onda de choque atrasada (o ar chega depois do clarao): empurra quem esta longe do centro
+				task.delay(0.22, function()
+					for _, info in ipairs(EA.playersInSphere(pos, MT.blast * 2.3)) do
+						if info.dist > MT.blast * 0.8 then
+							local kd = unitFlat(info.root.Position - pos, away)
+							ctx:hitPlayer(info.player, 0.25, "wave", kd, true)
+						end
+					end
+				end)
+				if not air then
+					local g = EA.groundAt(pos + V3(0, 2, 0), api.groundYAt(pos.X, pos.Z))
+					carveCrater(g, MT.blast * 0.5, 14)
+				end
 				if not air then
 					pos = EA.groundAt(pos + V3(0, 2, 0), api.groundYAt(pos.X, pos.Z))
 					EA.addHazard({ pos = pos, r = MT.fireR, h = 6, dur = MT.fireLife, tick = 0.5, dps = 0,
@@ -492,7 +526,9 @@ return function(api)
 			for _, info in ipairs(EA.playersInSphere(c, AX.hitR)) do
 				if ctx:hitPlayer(info.player, AX.dmg, "exec", nil, true) then
 					victim = victim or info
-					-- direto para baixo (nao sai do territorio): a queda e vertical
+					-- corta o voo (senao o controle de voo segura o corpo no ar) e joga direto para baixo:
+					-- a queda e vertical, entao o jogador cai dentro do territorio do chefe
+					pcall(Progression.setFlying, info.player, false, "Executado")
 					info.root.AssemblyLinearVelocity = V3(0, -AX.slam, 0)
 					ctx:fx("smash", { victim = info.player.Character, speed = AX.slam })
 				end
@@ -523,6 +559,7 @@ return function(api)
 				local r = victim.root
 				local g = EA.groundAt(r.Position + V3(0, 2, 0), api.groundYAt(r.Position.X, r.Position.Z))
 				ctx:fx("crater", { pos = g, r = AX.craterR })
+				carveCrater(g, AX.craterR * 0.4, 12)
 				ctx:hitSphere(g + V3(0, 2, 0), AX.craterR * 0.5, AX.craterDmg, "crater", { push = true, heavy = true })
 			end
 			if not ctx:at(t0 + 0.75) then
@@ -537,6 +574,198 @@ return function(api)
 		end,
 	})
 
+	-- =================================================================================
+	-- E03 — FENIX DE FOGO (texto do criador: espada some, arco de fogo invocado, postura de arqueiro; ao disparar
+	-- surge uma fenix GRANDE e viva, com voo e rastros de fogo, que segue o jogador no chao ou no ar por EXATAMENTE
+	-- 6 s. Alcancou: explosao colossal, fogo no chao e queimadura. Nao alcancou: esfera de fogo girando na boca,
+	-- lancada no jogador; acertou = explosao + queimadura; errou = 10 flechas sobem ~20 studs e caem espalhadas ao
+	-- redor do jogador, cada uma com impacto pequeno, rastro de fogo no chao e queimadura se acertar).
+	-- =================================================================================
+	local PX = { draw = 1.05, life = 6, speed = 50, turn = 2.3, catchR = 8, boomR = 22, dmg = 1.9, orbForm = 0.9, orbSpeed = 95, orbR = 14,
+		arrows = 10, arrowUp = 20, arrowSpread = 16, arrowR = 4.5 }
+	local function burnOf(e, dur)
+		return { kind = "Burn", dur = dur or 4, dps = e.spec.damage * 0.12 * api.enemyDamageMult(e), color = BURN }
+	end
+	local function groundFire(e, pos, r, life)
+		local g = EA.groundAt(pos + V3(0, 3, 0), api.groundYAt(pos.X, pos.Z))
+		EA.addHazard({ pos = g, r = r, h = 5, dur = life, tick = 0.5, dps = 0, status = burnOf(e, 2.5) })
+		return g
+	end
+	local fxFolder = Workspace:FindFirstChild("EnemyAbilityFX") or Instance.new("Folder")
+	fxFolder.Name = "EnemyAbilityFX"
+	fxFolder.Parent = Workspace
+
+	local function phoenixFlight(ctx, e, start, target)
+		local fx = function(stage, data)
+			ctx:fx(stage, data)
+		end
+		-- ancora replicada: o cliente le o CFrame dela a cada quadro (a fenix e desenhada em volta)
+		local anchor = Instance.new("Part")
+		anchor.Name = "PhoenixAnchor"
+		anchor.Anchored, anchor.CanCollide, anchor.CanQuery, anchor.CanTouch = true, false, false, false
+		anchor.Transparency = 1
+		anchor.Size = V3(1, 1, 1)
+		anchor.CFrame = CFrame.lookAt(start, start + e.root.CFrame.LookVector)
+		anchor.Parent = fxFolder
+		fx("phoenix", { anchor = anchor, life = PX.life })
+		local pos = start
+		local vel = e.root.CFrame.LookVector * PX.speed + V3(0, 14, 0)
+		local t0 = os.clock()
+		local caught = nil
+		while os.clock() - t0 < PX.life do
+			task.wait(0.05)
+			local dt = 0.05
+			local r = target and target.Parent and target
+			if not r then
+				break
+			end
+			-- persegue com curva limitada (da para despistar com dash/mudanca brusca) e vai ganhando velocidade
+			local want = (r.Position + V3(0, 1.5, 0) - pos)
+			local sp = PX.speed * (1 + 0.35 * (os.clock() - t0) / PX.life)
+			if want.Magnitude > 0.1 then
+				local cur = vel.Unit
+				local ang = math.acos(math.clamp(cur:Dot(want.Unit), -1, 1))
+				local k = if ang > 1e-3 then math.min(1, PX.turn * dt / ang) else 1
+				vel = cur:Lerp(want.Unit, k).Unit * sp
+			end
+			pos += vel * dt
+			local gy = api.groundYAt(pos.X, pos.Z)
+			if pos.Y < gy + 3 then
+				pos = V3(pos.X, gy + 3, pos.Z)
+			end
+			anchor.CFrame = CFrame.lookAt(pos, pos + vel)
+			if (r.Position - pos).Magnitude < PX.catchR then
+				caught = r
+				break
+			end
+		end
+		if caught then
+			fx("pboom", { pos = pos, r = PX.boomR })
+			for _, info in ipairs(EA.playersInSphere(pos, PX.boomR)) do
+				local kd = unitFlat(info.root.Position - pos)
+				if ctx:hitPlayer(info.player, PX.dmg, "phoenix", kd, true) then
+					local st = burnOf(e, 5)
+					EA.applyStatus(info.player, st.kind, st.dur, st.dps, st.color)
+				end
+			end
+			-- rastros de fogo no chao (sob o impacto e espalhados)
+			for i = 0, 4 do
+				local a = i / 5 * math.pi * 2
+				groundFire(e, pos + (if i == 0 then V3() else V3(math.cos(a), 0, math.sin(a)) * 9), if i == 0 then 9 else 5, 5)
+			end
+			anchor:Destroy()
+			return
+		end
+		-- 6 s sem alcancar: para, forma a esfera giratoria na boca e cospe
+		fx("orb", { anchor = anchor, dur = PX.orbForm })
+		local t1 = os.clock()
+		while os.clock() - t1 < PX.orbForm do
+			task.wait(0.05)
+			if target and target.Parent then
+				anchor.CFrame = CFrame.lookAt(pos, target.Position)
+			end
+		end
+		local mouth = (anchor.CFrame * CFrame.new(0, 1, -5)).Position
+		anchor:Destroy()
+		if not (target and target.Parent) then
+			fx("pfade", {})
+			return
+		end
+		local tv = target.AssemblyLinearVelocity
+		local aim = target.Position + tv * math.min((target.Position - mouth).Magnitude / PX.orbSpeed, 0.8)
+		local v = (aim - mouth).Unit * PX.orbSpeed
+		fx("orbshot", { from = mouth, vel = v })
+		EA.spawnProjectile({
+			pos = mouth, vel = v, radius = 2.6, life = 2.5,
+			onPlayer = function(info, p)
+				fx("orbboom", { pos = p, r = PX.orbR, hit = true })
+				for _, inf in ipairs(EA.playersInSphere(p, PX.orbR)) do
+					if ctx:hitPlayer(inf.player, 1.5, "orb", unitFlat(inf.root.Position - p), true) then
+						local st = burnOf(e, 4)
+						EA.applyStatus(inf.player, st.kind, st.dur, st.dps, st.color)
+					end
+				end
+			end,
+			onWorld = function(hit)
+				local p = hit.Position
+				fx("orbboom", { pos = p, r = PX.orbR * 0.7 })
+				groundFire(e, p, 6, 4)
+				-- 10 flechas: sobem do ponto do estouro e caem em volta de onde o jogador esta
+				local center = if target.Parent then target.Position else p
+				local arrows = {}
+				for i = 1, PX.arrows do
+					local a = (i / PX.arrows) * math.pi * 2 + math.random() * 0.5
+					local rr = 4 + math.random() * (PX.arrowSpread - 4)
+					local spot = V3(center.X + math.cos(a) * rr, center.Y, center.Z + math.sin(a) * rr)
+					spot = EA.groundAt(spot + V3(0, 6, 0), api.groundYAt(spot.X, spot.Z))
+					table.insert(arrows, { to = spot, delay = 0.55 + i * 0.07 })
+				end
+				fx("arrows", { from = p, up = PX.arrowUp, list = arrows })
+				for i, ar in ipairs(arrows) do
+					task.delay(ar.delay + 0.42, function()
+						fx("arrowhit", { pos = ar.to, i = i })
+						groundFire(e, ar.to, 3.5, 3)
+						for _, inf in ipairs(EA.playersInSphere(ar.to + V3(0, 1.5, 0), PX.arrowR)) do
+							if ctx:hitPlayer(inf.player, 0.5, "arrow" .. i, nil, false) then
+								local st = burnOf(e, 3)
+								EA.applyStatus(inf.player, st.kind, st.dur, st.dps, st.color)
+							end
+						end
+					end)
+				end
+			end,
+			onExpire = function(p)
+				fx("orbboom", { pos = p, r = PX.orbR * 0.6 })
+			end,
+		})
+	end
+
+	EA.register({
+		id = "FirePhoenix",
+		cooldown = 0,
+		maxTime = 3,
+		canStart = function(e, root)
+			return root ~= nil
+		end,
+		run = function(ctx)
+			local e = ctx.e
+			EA.faceTo(e, ctx:targetPos())
+			api.playAnim(e, "E03_BowDraw", 1, true)
+			ctx:fx("bow", { dur = PX.draw })
+			ctx.onTick = function(dt)
+				EA.faceTo(e, ctx:targetPos(), dt * 5)
+			end
+			if not ctx:at(PX.draw) then
+				return
+			end
+			ctx.onTick = nil
+			local look = e.root.CFrame.LookVector
+			local start = e.root.Position + look * 6 + V3(0, e.H * 0.25, 0)
+			ctx:fx("release", { pos = start, dir = look })
+			local target = ctx.targetRoot
+			task.spawn(phoenixFlight, ctx, e, start, target)
+			ctx:at(PX.draw + 0.5)
+			ctx.recover = 0.3
+		end,
+	})
+
+	-- FURIA do Colosso (<50%): cabeca e espada em chamas; golpes errados deixam fogo onde bateram; acertos queimam
+	local function onFury(e)
+		if e.style and e.style.furyFire then
+			e.model:SetAttribute("InfernoFury", true)
+		end
+	end
+	local function onEnemyMiss(e, mv)
+		if not (e.sk and e.sk.fury and e.style.furyFire) then
+			return
+		end
+		local look = unitFlat(e.root.CFrame.LookVector)
+		local reach = (mv.reach or 1) * e.H * 0.7 + 3
+		local p = e.pos + look * reach
+		local g = groundFire(e, p, 5, 4)
+		api.vfxAll("EnemyAb", g, BURN, "FirePhoenix:furyscar", { token = "FS" .. tostring(os.clock()), pos = g, t = Workspace:GetServerTimeNow() })
+	end
+
 	-- golpe comum do rig acertou: com a combustao ativa, acende o jogador
 	return {
 		onEnemyHit = function(e, player)
@@ -544,6 +773,12 @@ return function(api)
 				local st = blueStatus(e)
 				EA.applyStatus(player, st.kind, st.dur, st.dps, st.color)
 			end
+			if e.sk and e.sk.fury and e.style.furyFire then
+				local st = burnOf(e, 3.5)
+				EA.applyStatus(player, st.kind, st.dur, st.dps, st.color)
+			end
 		end,
+		onEnemyMiss = onEnemyMiss,
+		onFury = onFury,
 	}
 end
