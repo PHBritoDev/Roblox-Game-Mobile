@@ -52,7 +52,7 @@ function AI.newState()
 		nextThink = 0, attackReadyAt = os.clock() + 0.8, evadeReadyAt = 0, gapReadyAt = 0, dashReadyAt = 0,
 		strafeFlipAt = 0, roaredAt = -999, engaged = false, poise = 0, poiseAt = 0, patrolGoal = nil, pauseUntil = 0,
 		lungeDir = Vector3.new(0, 0, -1), airReadyAt = 0, flyReadyAt = os.clock() + 4, flying = false, flyH = 0,
-		flyTarget = 0, flyUntil = 0, retreatUntil = 0, dashSeq = 0, fury = false,
+		flyTarget = 0, flyUntil = 0, retreatUntil = 0, dashSeq = 0, fury = false, powerReadyAt = os.clock() + 3,
 	}
 end
 
@@ -260,7 +260,7 @@ function AI.tryClash(e, player, proot)
 end
 
 local function strikeCheck(e, mv, t0, t1)
-	if not mv.hits then
+	if not mv.hits or e.sk.noHit then
 		return
 	end
 	local ai = e.style.ai
@@ -297,6 +297,9 @@ local function strikeCheck(e, mv, t0, t1)
 						end
 						if landed then
 							api.vfx("HitImpact", pr.root.Position, e.style.fx.a, math.floor(dmg + 0.5), false)
+							if api.onEnemyHit then
+								api.onEnemyHit(e, pr.player)
+							end
 						end
 					end
 				end
@@ -415,6 +418,13 @@ local function runMove(e, dt, targetRoot)
 		return false
 	end
 	return true
+end
+
+-- 15/12: poderes (EnemyAbilities) tocam golpes do proprio repertorio como animacao; noHit = sem dano do golpe
+function AI.playExternal(e, name, ts, noHit)
+	local ok = play(e, name, ts or 1)
+	e.sk.noHit = noHit == true
+	return ok
 end
 
 function AI.onHit(e, dmg, heavy)
@@ -566,6 +576,16 @@ function AI.step(e, dt, now)
 	-- agressividade efetiva: aurora (+0.15) e furia (+0.25)
 	local aggr = math.min(1, ai.aggr + (if e.eventBuffed then 0.15 else 0) + (if sk.fury then 0.25 else 0))
 
+	-- poder em andamento: ele guia posicao e golpes (animacao do repertorio sem dano proprio)
+	if e.abil and api.tickAbility then
+		api.tickAbility(e, dt)
+		if sk.move then
+			runMove(e, dt, nil)
+		end
+		AI.applyTransform(e, dt)
+		return
+	end
+	sk.noHit = false
 	local target, targetRoot, dist = api.findNearestPlayer(e.pos, spec.aggroRange * (if e.eventBuffed then 1.15 else 1))
 	if target and api.getPlayerCombat(target).thrownUntil > now then
 		target, targetRoot = nil, nil
@@ -744,6 +764,12 @@ function AI.step(e, dt, now)
 					end
 					play(e, table.remove(sk.chain, 1), 1.08)
 					claimAttack(target, e, now, 1.5)
+				-- 4b) poder proprio do inimigo (Espinhos de Magma, Combustao Azul...): recarga propria, nunca no ar
+				elseif style.power and api.startPower and not sk.flying and now >= (sk.powerReadyAt or (sk.powerReadyAt0 or 0))
+					and dist >= (style.power.minD or 0) and dist <= (style.power.maxD or 30) and r < (style.power.chance or 0.5)
+					and (not style.power.ready or style.power.ready(e, now)) and api.startPower(e, style.power.id, target, targetRoot, dist) then
+					sk.powerReadyAt = now + (style.power.cd or 10) * api.enemyCooldownMult(e)
+					table.clear(sk.chain)
 				-- 5) combo normal quando em alcance (respeita a fila de atacantes)
 				elseif not sk.flying and dist <= reach * 1.0 and now >= sk.attackReadyAt and crowd < maxCrowd then
 					if patient and math.random() < 0.4 then
@@ -863,16 +889,24 @@ function AI.step(e, dt, now)
 		end
 	end
 
+	e.model:SetAttribute("Strafe", strafe)
+	AI.applyTransform(e, dt)
+end
+
+-- altura de voo/salto e CFrame final (compartilhado pela IA e pelos poderes)
+function AI.applyTransform(e, dt)
+	local sk = e.sk
 	if e.airVelY > 0 and not sk.move and not sk.flying then
 		e.airVelY = 0
 		play(e, "Jump", 1)
 	end
 	e.airVelY = 0
 
-	e.state = if sk.engaged then "Chase" else "Patrol"
-	e.model:SetAttribute("Engaged", sk.engaged)
-	e.model:SetAttribute("Strafe", strafe)
-	e.model:SetAttribute("ActionState", if sk.engaged then "Chase" else "Patrol")
+	if not e.abil then
+		e.state = if sk.engaged then "Chase" else "Patrol"
+		e.model:SetAttribute("Engaged", sk.engaged)
+		e.model:SetAttribute("ActionState", if sk.engaged then "Chase" else "Patrol")
+	end
 	if sk.move and sk.moveName:sub(1, 4) == "Dash" then
 		e.moveSpeedNorm = 1
 	end
