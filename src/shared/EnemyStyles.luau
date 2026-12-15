@@ -252,8 +252,7 @@ S.E02.ai.tempo, S.E02.ai.comboGap, S.E02.ai.think, S.E02.ai.cancel, S.E02.ai.gap
 S.E02.fx.sig = "lava_quake"
 -- poderes proprios (EnemyAbilitiesLava): recarga propria; a IA decide pela distancia
 S.E01.powers = {
-	{ id = "MagmaSpikes", cd = 11, minD = 12, maxD = 40, chance = 0.5 },
-	{ id = "EmberScrape", cd = 9, minD = 7, maxD = 26, chance = 0.45 },
+	{ id = "MagmaSpikes", cd = 11, minD = 12, maxD = 120, chance = 0.5 }, -- alcance 3x (pedido do criador 15/12)
 }
 S.E02.powers = {
 	{ id = "BlueCombustion", cd = 20, minD = 0, maxD = 18, chance = 0.55 },
@@ -261,12 +260,18 @@ S.E02.powers = {
 }
 -- E01: animacao estava lenta (relato do criador 14/12): golpes e passo mais vivos
 S.E01.ai.tempo, S.E01.ai.speed = 1.22, 1.1
+S.E01.ai.sight = 2.6 -- enxerga o jogador de longe para lancar os Espinhos (alcance 3x)
 -- Lava mini boss — Colosso da Erupcao: investida e corte carregado, salto anti-voo
 S.E03.combos = {
 	{ "M_E03_Investida", "Cleave", "M_E03_CorteCarregado" }, { "Overhead", "Rising", "M_E03_CorteCarregado" }, { "JumpSlash", "Backhand", "Spin" },
 	{ "Cleave", "Backhand", "Spin", "LeapSlam" }, { "Feint", "M_E03_CorteCarregado", "LeapSlam" }, { "M_E03_Investida", "Overhead" },
 }
 S.E03.antiAir = "AntiAirSlam"
+-- poderes do Colosso (EnemyAbilitiesLava): ambos so contra jogador no ar
+S.E03.powers = {
+	{ id = "MeteorIntercept", cd = 9, minD = 0, maxD = 90, chance = 0.6 },
+	{ id = "MagmaExecution", cd = 11, minD = 0, maxD = 40, chance = 0.55 },
+}
 -- Lava boss — Ignivar: foice (ceifa longa, giro), cauda (chicote invertido, martelo) e asas
 S.E04.combos = {
 	{ "Reap", "SpinRev", "M_E04_GiroFoice" }, { "M_E04_Ceifa", "TailSlam" }, { "TailLash", "SpinRev", "LeapSlam" },

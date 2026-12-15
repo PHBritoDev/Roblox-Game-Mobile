@@ -55,7 +55,7 @@ return function(api)
 			-- linha: do impacto ate onde o jogador esta agora (maximo 8 espinhos)
 			local tgt = ctx:targetPos()
 			local d = flat(tgt - slamP).Magnitude
-			local n = math.clamp(math.floor(d / SP.gap + 0.5), 2, 6)
+			local n = math.clamp(math.floor(d / SP.gap + 0.5), 2, 17) -- alcance 3x (ate ~120 studs)
 			local line = {}
 			local rel0 = ctx:elapsed()
 			for i = 1, n do
@@ -89,7 +89,7 @@ return function(api)
 					local tp2 = ctx:targetPos()
 					local gp = ground(tp2)
 					-- so marca se o alvo ainda esta perto do chao e ao alcance (nao persegue no ar)
-					if tp2.Y - gp.Y < 6 and flat(gp - e.pos).Magnitude < 44 then
+					if tp2.Y - gp.Y < 6 and flat(gp - e.pos).Magnitude < 125 then
 						core = { pos = gp, h = 7 * SP.size, rk = 1.3, erupt = SP.markAt + SP.markWarn }
 						ctx:fx("mark", { pos = gp, warn = SP.markWarn, at = core.erupt, dir = dir, h = core.h, k = SP.size, t0 = Workspace:GetServerTimeNow() - ctx:elapsed() })
 						table.insert(events, { t = core.erupt, s = core, key = "core", dmg = SP.coreDmg })
@@ -119,7 +119,7 @@ return function(api)
 	-- ficar colado nele transmite o fogo e as pegadas deixam rastro de chama azul que queima quem pisar.
 	-- =================================================================================
 	local BLUE = Color3.fromRGB(80, 160, 255)
-	local BC = { dur = 9, blastR = 7, near = 5.2, nearTime = 0.5, burnDur = 3.5, trailStep = 3.2, trailLife = 3.5 }
+	local BC = { dur = 9, blastR = 14, near = 8, nearTime = 0.5, burnDur = 3.5, trailStep = 3.2, trailLife = 3.5 }
 
 	local function blueStatus(e, dur)
 		return { kind = "BlueBurn", dur = dur or BC.burnDur, dps = e.spec.damage * 0.16 * api.enemyDamageMult(e), color = BLUE }
@@ -269,7 +269,7 @@ return function(api)
 	-- chama de alturas diferentes, crista que rola) e para ao bater em arvore/rocha. Pular por cima ou dash lateral
 	-- evita. Com a Combustao Azul ativa, a onda sai azul.
 	-- =================================================================================
-	local FW = { charge = 1.25, speed = 38, life = 1.35, width = 15, height = 11, dmg = 1.3 }
+	local FW = { charge = 1.25, speed = 46, life = 2.2, width = 30, height = 22, dmg = 1.4 }
 	EA.register({
 		id = "FireWall",
 		cooldown = 0,
@@ -337,6 +337,189 @@ return function(api)
 				ctx:fx("fade", {})
 			end
 			ctx.recover = 0.3
+		end,
+	})
+
+	-- =================================================================================
+	-- E03 (Colosso da Erupcao, mini boss) — METEORO INTERCEPTADOR
+	-- So contra alvo no ar. Ergue a lamina ao ceu: um ponto incandescente rasga as nuvens acima e atras do jogador
+	-- (aviso). O meteoro cai mirando ONDE o jogador vai estar (antecipa a velocidade dele) e corrige pouco a rota:
+	-- da para escapar mudando de direcao. Acerto = explosao no ar; erro = cratera em chamas no chao.
+	-- =================================================================================
+	-- escala grande (pedido do criador: nada minusculo; referencia = poderes das evolucoes)
+	local MT = { call = 0.85, height = 120, speed = 130, homing = 1.3, radius = 6, blast = 18, dmg = 1.6, fireR = 16, fireLife = 5 }
+	local function airborne(root, minH)
+		if not root then
+			return false
+		end
+		local gy = EA.groundAt(root.Position, api.groundYAt(root.Position.X, root.Position.Z), true).Y
+		return root.Position.Y - gy > (minH or 7)
+	end
+	EA.register({
+		id = "MeteorIntercept",
+		cooldown = 0,
+		maxTime = 6,
+		canStart = function(e, root)
+			return airborne(root, 7)
+		end,
+		run = function(ctx)
+			local e = ctx.e
+			EA.faceTo(e, ctx:targetPos())
+			api.playAnim(e, "Rising", 0.55, true)
+			local tp = ctx:targetPos()
+			local away = unitFlat(tp - e.pos, e.root.CFrame.LookVector)
+			local sky = tp + V3(0, MT.height, 0) - away * 30 + V3(-away.Z, 0, away.X) * (math.random() * 30 - 15)
+			ctx:fx("call", { sky = sky, dur = MT.call })
+			if not ctx:at(MT.call) then
+				return
+			end
+			-- interceptacao: posicao prevista do alvo no tempo de voo (duas iteracoes)
+			local root = ctx.targetRoot
+			local vel = if root and root.Parent then root.AssemblyLinearVelocity else Vector3.zero
+			local aim = ctx:targetPos()
+			for _ = 1, 2 do
+				local T = (aim - sky).Magnitude / MT.speed
+				aim = ctx:targetPos() + vel * math.min(T, 1.2)
+			end
+			local v = (aim - sky).Unit * MT.speed
+			local function boom(pos, air)
+				ctx:fx("boom", { pos = pos, air = air })
+				for _, info in ipairs(EA.playersInSphere(pos, MT.blast)) do
+					local kd = unitFlat(info.root.Position - pos, away)
+					if ctx:hitPlayer(info.player, MT.dmg, "meteor", kd, true) then
+						EA.applyStatus(info.player, "Burn", 3.5, e.spec.damage * 0.1 * api.enemyDamageMult(e), BURN)
+					end
+				end
+				if not air then
+					pos = EA.groundAt(pos + V3(0, 2, 0), api.groundYAt(pos.X, pos.Z))
+					EA.addHazard({ pos = pos, r = MT.fireR, h = 6, dur = MT.fireLife, tick = 0.5, dps = 0,
+						status = { kind = "Burn", dur = 2, dps = e.spec.damage * 0.1 * api.enemyDamageMult(e), color = BURN } })
+				end
+			end
+			ctx:fx("fall", { from = sky, vel = v, homing = MT.homing, target = if root then root.Parent else nil })
+			local done = false
+			EA.spawnProjectile({
+				pos = sky, vel = v, radius = MT.radius, life = 2.6, homing = { target = root, rate = MT.homing },
+				onPlayer = function(info, pos)
+					done = true
+					boom(pos, true)
+				end,
+				onWorld = function(hit)
+					done = true
+					boom(hit.Position, false)
+				end,
+				onExpire = function(pos)
+					done = true
+					boom(EA.groundAt(pos, api.groundYAt(pos.X, pos.Z)), false)
+				end,
+			})
+			ctx.recover = 0.3
+			-- o efeito (cratera) continua depois que o Colosso volta a lutar
+			local t = ctx:elapsed()
+			while not done and ctx:at(t + 0.1) do
+				t += 0.1
+				if t > MT.call + 2.7 then
+					break
+				end
+			end
+		end,
+	})
+
+	-- =================================================================================
+	-- E03 — EXECUCAO AEREA (so contra jogador voando)
+	-- Agacha e o chao sob ele racha (aviso); uma coluna de erupcao o arremessa ate a altura do jogador. No alto, a
+	-- espada desce num corte vertical que crava o jogador de volta no chao. Ele despenca e o pouso abre uma cratera.
+	-- =================================================================================
+	local AX = { crouch = 0.55, rise = 0.5, maxH = 60, reachH = 15, dmg = 1.8, landR = 22, landDmg = 0.7 }
+	EA.register({
+		id = "MagmaExecution",
+		cooldown = 0,
+		maxTime = 5,
+		canStart = function(e, root)
+			if not airborne(root, 10) then
+				return false
+			end
+			local gy = api.groundYAt(e.pos.X, e.pos.Z)
+			return root.Position.Y - gy < AX.maxH + e.H
+		end,
+		run = function(ctx)
+			local e = ctx.e
+			local sk = e.sk
+			ctx.onEnd = function()
+				sk.jumpH = nil
+			end
+			EA.faceTo(e, ctx:targetPos())
+			api.playAnim(e, "Bash", 0.5, true)
+			local g0 = ground(e.pos)
+			ctx:fx("crouch", { pos = g0, dur = AX.crouch, r = e.H * 0.45 })
+			if not ctx:at(AX.crouch) then
+				return
+			end
+			api.playAnim(e, "Rising", 0.9, true)
+			ctx:fx("launch", { pos = g0 })
+			local apexT = AX.crouch + AX.rise
+			local h0 = 0
+			local goalH = 0
+			local struck = false
+			local landT = nil
+			local fallFrom = 0
+			ctx.onTick = function(dt, t)
+				local tp = ctx:targetPos()
+				local gy = api.groundYAt(e.pos.X, e.pos.Z)
+				if t < apexT then
+					-- sobe ate a altura do alvo (corpo centrado no alvo), avancando ate ele
+					goalH = math.clamp(tp.Y - gy - e.H * 0.45, 4, AX.maxH)
+					local f = (t - AX.crouch) / AX.rise
+					local k = 1 - (1 - f) ^ 3
+					sk.jumpH = h0 + (goalH - h0) * k
+					local d = flat(tp - e.pos)
+					if d.Magnitude > e.H * 0.5 then
+						e.pos += d.Unit * math.min(d.Magnitude - e.H * 0.5, 60 * dt)
+					end
+					EA.faceTo(e, tp)
+				elseif not landT then
+					sk.jumpH = goalH
+					EA.faceTo(e, tp, dt * 4)
+				else
+					-- queda: acelera ate o chao
+					local f = math.clamp((t - landT) / 0.4, 0, 1)
+					sk.jumpH = fallFrom * (1 - f * f)
+				end
+			end
+			if not ctx:at(apexT) then
+				return
+			end
+			api.playAnim(e, "Overhead", 1.5, true)
+			-- quadro do corte (Overhead 0.6 s / ritmo)
+			if not ctx:at(apexT + 0.3) then
+				return
+			end
+			local look = unitFlat(e.root.CFrame.LookVector)
+			local c = e.root.Position + look * (e.H * 0.5) + V3(0, e.H * 0.1, 0)
+			ctx:fx("cut", { pos = c, dir = look })
+			for _, info in ipairs(EA.playersInSphere(c, AX.reachH)) do
+				if ctx:hitPlayer(info.player, AX.dmg, "exec", nil, true) then
+					struck = true
+					-- crava o jogador no chao: velocidade para baixo + leve recuo
+					info.root.AssemblyLinearVelocity = look * 20 + V3(0, -140, 0)
+					ctx:fx("spike", { player = info.player.Character, pos = info.root.Position })
+				end
+			end
+			if not ctx:at(apexT + 0.55) then
+				return
+			end
+			landT = ctx:elapsed()
+			fallFrom = sk.jumpH or goalH
+			if not ctx:at(landT + 0.4) then
+				return
+			end
+			sk.jumpH = nil
+			ctx.onTick = nil
+			local lp = ground(e.pos)
+			ctx:fx("land", { pos = lp, r = AX.landR, struck = struck })
+			ctx:hitSphere(lp + V3(0, 1.5, 0), AX.landR, AX.landDmg, "land", { push = true })
+			ctx:at(landT + 0.4 + 0.5)
+			ctx.recover = 0.45
 		end,
 	})
 

@@ -79,8 +79,8 @@ Branch: `v45-combate-inimigos`. Base comum: `src/server/EnemyAbilities.luau`. Ha
 ## Exigências técnicas
 Arquitetura compartilhada (já iniciada em EnemyAbilities), diagnóstico, testes, chefes que mudam de estratégia (não só de números), validação técnica, visual e de gameplay, limpeza de efeitos, limites de arena e cliente/servidor corretos.
 
-## Retomar aqui (15/12, sessão 2b)
-- Vulcão E01: Espinhos de Magma (3x maiores) + **Raspão de Brasas** (2ª habilidade). E02: Combustão Azul (rastro refeito: faixa de chama + fenda azul; Chama Azul no jogador maior) + **Parede de Fogo**.
-- E02 "arma saindo da mão": causa real = malha sem pesos nos braços (braços colados em Head/Hips). Repesada no Blender (auto weights) e reenviada: asset 125140812588204, MeshId 118293859521155 (`EnemySkins/E02.model.json`, `assets/enemies/reweight/`).
-- Esgrima própria: `EnemyMoves` E01_Jab/Sweep/Hook/Popper e E02_Drag/Shoulder/Wheel; combos novos em `EnemyStyles`. Vários poderes por inimigo: `style.powers` + `SkinnedEnemyAI.tryPower`.
-- Lugar salvo (versão 190). **Aguardando avaliação do criador.** Próximo: E03 (mini boss).
+## Retomar aqui (15/12, sessão 2c)
+- Criador: usar os poderes das EVOLUÇÕES (EvoAbilitiesFX/FXVolcano etc.) como referência de nível; nada pequeno, alcance grande. Silêncio total; ao fim deixar o Play aberto.
+- E01: Espinhos com alcance 3x (até ~120, `ai.sight` 2.6). Raspão de Brasas removido dos poderes (não foi pedido; código fica inativo).
+- E02: Parede de Fogo e Combustão Azul ampliadas. E03: **Meteoro Interceptador** e **Execução do Colosso** (`MagmaExecution`), só contra jogador no ar, prioridade sobre o anti-aéreo comum.
+- Lugar salvo (versão 192). **Aguardando avaliação.** Próximo: E03 Fênix de Fogo + fúria/controle de arena.

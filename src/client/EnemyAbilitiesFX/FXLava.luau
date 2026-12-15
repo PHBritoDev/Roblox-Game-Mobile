@@ -839,7 +839,7 @@ return function(E)
 		local hi = R.detail(start) > 0.5
 		shake(start, 0.6)
 		sfx(SFX.HeavyImpact, start, 0.9, 0.55)
-		local n = if hi then 7 else 4
+		local n = if hi then 11 else 6
 		local cols = {}
 		for i = 1, n do
 			local off = ((i - 1) / (n - 1) - 0.5) * W
@@ -966,6 +966,265 @@ return function(E)
 		if c then
 			c.data.stop = true
 		end
+	end
+
+	-- =====================================================================================
+	-- METEORO INTERCEPTADOR (E03): rocha de basalto rachada em brasa, cauda de fogo e fumaca; explosao com volume
+	-- =====================================================================================
+	local function rockCluster(token, size)
+		local pieces = {}
+		for i = 1, 6 do
+			local s = size * (0.42 + rand() * 0.3)
+			local p = own(token, part({ Size = V3(s, s * (0.7 + rand() * 0.4), s * (0.8 + rand() * 0.3)), Color = if i % 2 == 0 then BASALT2 else BASALT,
+				Material = Enum.Material.Basalt }))
+			local dirp = V3(rand() - 0.5, rand() - 0.5, rand() - 0.5).Unit
+			table.insert(pieces, { p = p, rel = CF(dirp * size * 0.32)
+				* CFrame.Angles(rand() * 6, rand() * 6, rand() * 6) })
+		end
+		-- nucleo de magma visivel pelas frestas
+		-- placas de crosta separadas por fendas: o nucleo (quase do tamanho da rocha) aparece entre elas
+		local core = own(token, (ellipsoid({ Size = V3(size * 0.92, size * 0.85, size * 0.9), Color = MAGMA, Material = Enum.Material.Neon })))
+		table.insert(pieces, { p = core, rel = CFrame.Angles(0.5, 0.7, 0) })
+		return pieces, core
+	end
+
+	FX["MeteorIntercept:call"] = function(d, token)
+		local c = castOf(token)
+		c.keep = true
+		c.maxLife = 8
+		local sky = d.sky
+		local at = anchor(token, sky)
+		local glow = own(token, (ellipsoid({ Size = V3(1, 1, 1), Color = MAGMA_W, Material = Enum.Material.Neon, CFrame = CF(sky) })))
+		local lt = light(at, MAGMA, 60, 0)
+		local swirl = emitter(at, {
+			Texture = TEX.Smoke, Color = cs(Color3.fromRGB(150, 50, 20), Color3.fromRGB(40, 20, 18)), LightEmission = 0.2, Size = ns(6, 16),
+			Transparency = ns(0.4, 1), Lifetime = NumberRange.new(0.8, 1.2), Speed = NumberRange.new(6, 12), SpreadAngle = Vector2.new(180, 20),
+			Rotation = NumberRange.new(0, 360), RotSpeed = NumberRange.new(-90, 90), Rate = 18, Drag = 2,
+		})
+		every(token, d.dur or 0.75, function(a)
+			glow.Size = V3(1, 1, 1) * (1 + 4 * a)
+			glow.Transparency = 0.1 + 0.2 * math.sin(a * 30)
+			lt.Brightness = 6 * a
+		end, function()
+			swirl.Enabled = false
+			glow:Destroy()
+		end)
+		sfx(SFX.HeavyImpact, sky, 0.4, 0.5)
+	end
+
+	FX["MeteorIntercept:fall"] = function(d, token)
+		local c = castOf(token)
+		c.keep = true
+		local size = 11
+		local pieces, core = rockCluster(token, size)
+		local host = own(token, part({ Transparency = 1, Size = V3(1, 1, 1), CFrame = CF(d.from) }))
+		local fl = orangeFlame(host, 15, 60, { Lifetime = NumberRange.new(0.3, 0.5), Speed = NumberRange.new(0, 2), Acceleration = V3() })
+		local sm = emitter(host, {
+			Texture = TEX.Smoke, Color = cs(Color3.fromRGB(70, 40, 30), Color3.fromRGB(20, 16, 16)), LightEmission = 0, Size = ns(4, 10),
+			Transparency = ns(0.3, 1), Lifetime = NumberRange.new(1.2, 2), Speed = NumberRange.new(0, 2), Rate = 30, Size = ns(9, 24),
+			Rotation = NumberRange.new(0, 360), RotSpeed = NumberRange.new(-40, 40),
+		})
+		local tr = R.trail(host, size * 1.6, { Color = cs(MAGMA_W, MAGMA, MAGMA_D), Transparency = ns(0.05, 1), Lifetime = 0.35, LightEmission = 1,
+			FaceCamera = true, WidthScale = ns(1, 0.1) })
+		light(host, MAGMA, 60, 6)
+		local pos, vel = d.from, d.vel
+		local tgt = d.target
+		local spin = CFrame.identity
+		c.data.meteor = { host = host, pieces = pieces }
+		every(token, 2.8, function(_, dt)
+			if c.data.exploded then
+				return
+			end
+			local r = tgt and typeof(tgt) == "Instance" and tgt:FindFirstChild("HumanoidRootPart")
+			if r then
+				local want = r.Position - pos
+				if want.Magnitude > 0.5 then
+					local sp = vel.Magnitude
+					vel = vel.Unit:Lerp(want.Unit, clamp(dt * (d.homing or 1.3), 0, 1)).Unit * sp
+				end
+			end
+			pos += vel * dt
+			spin *= CFrame.Angles(dt * 3, dt * 2, 0)
+			local base = CF(pos) * spin
+			local parts, cfs = { host }, { CFrame.lookAt(pos, pos + vel) }
+			for _, pc in ipairs(pieces) do
+				table.insert(parts, pc.p)
+				table.insert(cfs, base * pc.rel)
+			end
+			Workspace:BulkMoveTo(parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
+		end)
+	end
+
+	FX["MeteorIntercept:boom"] = function(d, token)
+		local c = castOf(token)
+		c.keep = true
+		c.data.exploded = true
+		local m = c.data.meteor
+		if m then
+			for _, pc in ipairs(m.pieces) do
+				pc.p.Transparency = 1
+			end
+			for _, ch in ipairs(m.host:GetDescendants()) do
+				if ch:IsA("ParticleEmitter") or ch:IsA("Trail") then
+					ch.Enabled = false
+				end
+			end
+		end
+		local pos = d.pos
+		shake(pos, 1.4)
+		sfx(SFX.HeavyImpact, pos, 1, 0.5)
+		pcall(E.VFXKit.impact, pos, MAGMA, 3.2)
+		local at = anchor(token, pos)
+		local flash = own(token, (ellipsoid({ Size = V3(2, 2, 2), Color = MAGMA_W, Material = Enum.Material.Neon, CFrame = CF(pos) })))
+		local burst = orangeFlame(at, 20, 0, { SpreadAngle = Vector2.new(180, 180), Speed = NumberRange.new(24, 50), Drag = 3,
+			Lifetime = NumberRange.new(0.5, 0.9), Acceleration = V3(0, 8, 0) })
+		burst:Emit(math.floor(26 * R.detail(pos)))
+		local smoke = emitter(at, {
+			Texture = TEX.Smoke, Color = cs(Color3.fromRGB(80, 50, 40), Color3.fromRGB(22, 18, 18)), LightEmission = 0, Size = ns(14, 34),
+			Transparency = ns(0.3, 1), Lifetime = NumberRange.new(1.4, 2.2), Speed = NumberRange.new(8, 18), SpreadAngle = Vector2.new(180, 180),
+			Drag = 3, Rotation = NumberRange.new(0, 360), RotSpeed = NumberRange.new(-30, 30), Acceleration = V3(0, 4, 0),
+		})
+		smoke:Emit(10)
+		debris(token, pos, 12, { size = 3, speed = 40, up = 36, life = 1.5 })
+		debris(token, pos, 10, { color = MAGMA, material = Enum.Material.Neon, size = 1.1, speed = 36, up = 44, life = 1.3, drop = true })
+		local lt = light(at, MAGMA, 60, 10)
+		if not d.air then
+			for i = 1, 9 do
+				local a = (i / 9) * TAU + rand() * 0.4
+				fissure(token, pos, pos + V3(math.cos(a), 0, math.sin(a)) * (12 + rand() * 6), 1.1, 0.12, 4.6)
+			end
+			for i = 1, 6 do
+				local a = (i / 6) * TAU + rand() * 0.5
+				local off = V3(math.cos(a), 0, math.sin(a))
+				spike(token, pos + off * 9, 7 + rand() * 5, 3.2, off * 0.55, 3.2, false)
+			end
+			local host = own(token, part({ Transparency = 1, Size = V3(24, 0.4, 24), CFrame = CF(pos + V3(0, 0.3, 0)) }))
+			local gf = orangeFlame(host, 5, 50, { Shape = Enum.ParticleEmitterShape.Box, EmissionDirection = Enum.NormalId.Top })
+			task.delay(4.5, function()
+				gf.Enabled = false
+			end)
+		end
+		every(token, 4.6, function(_, _, t)
+			local f = clamp(t / 0.2, 0, 1)
+			flash.Size = V3(1, 1, 1) * (4 + 40 * f)
+			flash.Transparency = f
+			lt.Brightness = 8 * math.max(0, 1 - t / 1.2)
+		end, function()
+			cleanup(token)
+		end)
+	end
+
+	-- =====================================================================================
+	-- EXECUCAO DO COLOSSO (E03): erupcao que o lanca ao ceu, corte que crava, pouso em cratera
+	-- =====================================================================================
+	FX["MagmaExecution:crouch"] = function(d, token)
+		local pos, r = d.pos, d.r or 6
+		for i = 1, 6 do
+			local a = (i / 6) * TAU + rand() * 0.5
+			fissure(token, pos, pos + V3(math.cos(a), 0, math.sin(a)) * r * (0.8 + rand() * 0.4), 0.4, d.dur or 0.5, 0.6)
+		end
+		warnSpot(token, pos, r * 0.6, d.dur or 0.5)
+	end
+
+	FX["MagmaExecution:launch"] = function(d, token)
+		local c = castOf(token)
+		c.keep = true
+		c.maxLife = 8
+		local pos = d.pos
+		shake(pos, 0.7)
+		sfx(SFX.HeavyImpact, pos, 0.9, 0.6)
+		-- coluna de erupcao: chama vertical densa + fumaca + pedras arremessadas
+		local col = own(token, part({ Transparency = 1, Size = V3(10, 56, 10), CFrame = CF(pos + V3(0, 28, 0)) }))
+		local fl = orangeFlame(col, 13, 90, { Shape = Enum.ParticleEmitterShape.Box, ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume,
+			Speed = NumberRange.new(20, 34), Acceleration = V3(0, 10, 0), Lifetime = NumberRange.new(0.4, 0.7), EmissionDirection = Enum.NormalId.Top })
+		local at = anchor(token, pos)
+		local sm = emitter(at, {
+			Texture = TEX.Smoke, Color = cs(Color3.fromRGB(70, 46, 40), Color3.fromRGB(22, 18, 18)), LightEmission = 0, Size = ns(5, 12),
+			Transparency = ns(0.35, 1), Lifetime = NumberRange.new(1.2, 1.8), Speed = NumberRange.new(16, 28), SpreadAngle = Vector2.new(18, 18),
+			Rotation = NumberRange.new(0, 360), EmissionDirection = Enum.NormalId.Top, Rate = 0,
+		})
+		sm:Emit(10)
+		debris(token, pos, 8, { size = 1.4, speed = 16, up = 40, life = 1.3 })
+		local lt = light(at, MAGMA, 40, 6)
+		every(token, 1.6, function(_, _, t)
+			fl.Rate = if t < 0.45 then 90 else 0
+			lt.Brightness = 6 * math.max(0, 1 - t / 1.2)
+		end)
+	end
+
+	FX["MagmaExecution:cut"] = function(d, token)
+		local pos, dir = d.pos, d.dir or V3(0, 0, -1)
+		local side = V3(-dir.Z, 0, dir.X)
+		shake(pos, 0.5)
+		sfx(SFX.Swing, pos, 0.9, 0.6)
+		-- lamina de fogo vertical (arco de chama solido, nao particula)
+		local arc = {}
+		for i = 0, 6 do
+			local a = math.rad(-70 + i * 23)
+			local p = pos + V3(0, math.sin(-a) * 16, 0) + dir * (math.cos(a) * 9)
+			local seg = own(token, part({ Size = V3(0.9, 0.9, 7.5), Color = if i % 2 == 0 then MAGMA_W else MAGMA, Material = Enum.Material.Neon,
+				CFrame = CFrame.lookAt(p, p + V3(0, -math.cos(a), 0) + dir * math.sin(a)) }))
+			table.insert(arc, seg)
+		end
+		every(token, 0.35, function(a)
+			for _, s in ipairs(arc) do
+				s.Transparency = a
+				s.Size = V3(0.9 * (1 - a) + 0.1, 0.9 * (1 - a) + 0.1, 7.5)
+			end
+		end, function()
+			for _, s in ipairs(arc) do
+				s:Destroy()
+			end
+		end)
+	end
+
+	FX["MagmaExecution:spike"] = function(d, token)
+		local ch = d.player
+		local r = typeof(ch) == "Instance" and ch:FindFirstChild("HumanoidRootPart")
+		if not r then
+			return
+		end
+		-- o jogador cai como um cometa: rastro de fogo preso ao corpo por um instante
+		local att = Instance.new("Attachment")
+		att.Parent = r
+		local fl = orangeFlame(att, 6, 60, { Lifetime = NumberRange.new(0.2, 0.35), Speed = NumberRange.new(0, 1), Acceleration = V3(0, 30, 0) })
+		task.delay(0.7, function()
+			fl.Enabled = false
+			task.delay(0.5, function()
+				att:Destroy()
+			end)
+		end)
+		if ch == (E.lp and E.lp.Character) then
+			shake(r.Position, 1)
+		end
+	end
+
+	FX["MagmaExecution:land"] = function(d, token)
+		local c = castOf(token)
+		c.keep = true
+		local pos, r = d.pos, d.r or 10
+		shake(pos, 0.9)
+		sfx(SFX.HeavyImpact, pos, 1, 0.5)
+		for i = 1, 8 do
+			local a = (i / 8) * TAU + rand() * 0.4
+			fissure(token, pos, pos + V3(math.cos(a), 0, math.sin(a)) * r * (0.7 + rand() * 0.5), 0.45, 0.1, 1.8)
+		end
+		pcall(E.VFXKit.impact, pos, MAGMA, 2.8)
+		for i = 1, 8 do
+			local a = (i / 8) * TAU + rand() * 0.6
+			local off = V3(math.cos(a), 0, math.sin(a))
+			spike(token, pos + off * r * 0.55, 9 + rand() * 6, 3.6, off * 0.5, 2.2, true)
+		end
+		local at = anchor(token, pos + V3(0, 0.5, 0))
+		local dust = emitter(at, {
+			Texture = TEX.Smoke, Color = cs(Color3.fromRGB(110, 86, 74), Color3.fromRGB(46, 38, 34)), LightEmission = 0, Size = ns(4, 9),
+			Transparency = ns(0.35, 1), Lifetime = NumberRange.new(1.1, 1.7), Speed = NumberRange.new(30, 50), SpreadAngle = Vector2.new(85, 85),
+			Drag = 5, Rotation = NumberRange.new(0, 360), EmissionDirection = Enum.NormalId.Top,
+		})
+		dust:Emit(14)
+		every(token, 2.4, function() end, function()
+			cleanup(token)
+		end)
 	end
 
 	-- corpo e machado em chama azul enquanto o atributo BlueFire (tempo do servidor) estiver valendo

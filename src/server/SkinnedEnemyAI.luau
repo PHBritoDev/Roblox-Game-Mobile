@@ -619,7 +619,7 @@ function AI.step(e, dt, now)
 		return
 	end
 	sk.noHit = false
-	local target, targetRoot, dist = api.findNearestPlayer(e.pos, spec.aggroRange * (if e.eventBuffed then 1.15 else 1))
+	local target, targetRoot, dist = api.findNearestPlayer(e.pos, spec.aggroRange * (if e.eventBuffed then 1.15 else 1) * (e.style.ai.sight or 1)) -- sight: conjuradores de longo alcance
 	if target and api.getPlayerCombat(target).thrownUntil > now then
 		target, targetRoot = nil, nil
 	end
@@ -751,6 +751,9 @@ function AI.step(e, dt, now)
 						sk.attackReadyAt = now + 0.4
 					end
 					sk.nextThink = now + (ai.comboGap or 0.1) * (if sk.fury then 0.5 else 1)
+				-- 2-) alvo no ar: poderes anti-aereos do proprio inimigo tem prioridade (Meteoro, Execucao do Colosso)
+				elseif targetAir and style.powers and api.startPower and not sk.flying and AI.tryPower(e, sk, style, now, dist, r, target, targetRoot) then
+					table.clear(sk.chain)
 				-- 2a) anti-voo (Garra do Abismo, Colosso): salto alto que rasga no ar e esmaga o chao ao descer
 				elseif targetAir and style.antiAir and not sk.flying and dist < reach * 2.4 and now >= (sk.antiAirAt or 0) and r < 0.7 then
 					sk.antiAirAt = now + (if tier >= 4 then 3.2 else 5)
